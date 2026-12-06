@@ -14,6 +14,9 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Tokens;
 using OpenNexus.Modules.Customers.Permissions;
 using OpenNexus.Modules.Customers.Persistence;
+using OpenNexus.Modules.Directory.Domain;
+using OpenNexus.Modules.Directory.Persistence;
+using OpenNexus.Modules.Directory.Services;
 using OpenNexus.Platform.Core.MultiTenancy;
 using Testcontainers.PostgreSql;
 
@@ -21,6 +24,9 @@ namespace OpenNexusApi.Tests.Infrastructure;
 
 public sealed class ApiFixture : IAsyncLifetime
 {
+    public const string Issuer = "opennexus-tests";
+    public const string OtherIssuer = "opennexus-tests-other";
+    public const string ProvisioningSubject = "provisioning-admin";
     private readonly PostgreSqlContainer database = new PostgreSqlBuilder("postgres:17-alpine").Build();
     private readonly byte[] signingKey = RandomNumberGenerator.GetBytes(64);
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
@@ -38,12 +44,18 @@ public sealed class ApiFixture : IAsyncLifetime
                 services.RemoveAll<IDbContextOptionsConfiguration<CustomersDbContext>>();
                 services.AddDbContext<CustomersDbContext>(options => options.UseNpgsql(database.GetConnectionString(),
                     postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "customers")));
+                services.RemoveAll<DbContextOptions<DirectoryDbContext>>();
+                services.RemoveAll<IDbContextOptionsConfiguration<DirectoryDbContext>>();
+                services.AddDbContext<DirectoryDbContext>(options => options.UseNpgsql(database.GetConnectionString(),
+                    postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "directory")));
+                services.PostConfigure<ProvisioningOptions>(options => options.ProvisioningAdministrators =
+                    [new ProvisioningIdentity(Issuer, ProvisioningSubject)]);
                 services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
                 {
                     options.MapInboundClaims = false;
                     options.TokenValidationParameters = new TokenValidationParameters
                     {
-                        ValidateIssuer = true, ValidIssuer = "opennexus-tests",
+                        ValidateIssuer = true, ValidIssuers = [Issuer, OtherIssuer],
                         ValidateAudience = true, ValidAudience = "opennexus-api-tests",
                         ValidateLifetime = true, ClockSkew = TimeSpan.Zero,
                         ValidateIssuerSigningKey = true, IssuerSigningKey = new SymmetricSecurityKey(signingKey)
@@ -55,24 +67,55 @@ public sealed class ApiFixture : IAsyncLifetime
         using var probe = Factory.CreateClient();
         ReadinessBeforeMigrations = (await probe.GetAsync("/health/ready")).StatusCode;
         using var scope = Factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<DirectoryDbContext>().Database.MigrateAsync();
         await scope.ServiceProvider.GetRequiredService<CustomersDbContext>().Database.MigrateAsync();
     }
 
     public HttpClient Client(Guid? tenantId, IEnumerable<string>? permissions = null)
     {
+        var subject = Guid.NewGuid().ToString();
+        if (tenantId is { } tenant && tenant != Guid.Empty)
+        {
+            using var db = DirectoryContext(tenant);
+            if (!db.Tenants.Any(entity => entity.Id == tenant)) db.Tenants.Add(new Tenant { Id = tenant, Name = "Test tenant" });
+            var profile = new UserProfile { Issuer = Issuer, Subject = subject, DisplayName = "Test user" };
+            var role = new Role { Name = "Role " + subject, Permissions = (permissions ?? CustomerPermissions.All).ToArray() };
+            db.Roles.Add(role);
+            db.Memberships.Add(new Membership
+            {
+                UserId = profile.Id, User = profile,
+                Roles = [new MembershipRole { RoleId = role.Id, Role = role }]
+            });
+            db.SaveChanges();
+        }
         var claims = new List<Claim>();
         if (tenantId is { } id)
         {
             claims.Add(new Claim("tenant_id", id.ToString()));
         }
         claims.AddRange((permissions ?? CustomerPermissions.All).Select(permission => new Claim("permission", permission)));
-        return ClientWithClaims(claims);
+        claims.Add(new Claim("sub", subject));
+        return TokenClient(claims);
     }
 
     public HttpClient ClientWithClaims(IEnumerable<Claim> claims)
     {
-        var token = new JwtSecurityToken("opennexus-tests", "opennexus-api-tests",
-            claims.Append(new Claim("sub", "test-user")), expires: DateTime.UtcNow.AddMinutes(5),
+        return TokenClient(claims.Append(new Claim("sub", "test-user")));
+    }
+
+    public HttpClient IdentityClient(string subject, Guid? tenantId = null, string issuer = Issuer,
+        IEnumerable<Claim>? additionalClaims = null)
+    {
+        var claims = new List<Claim> { new("sub", subject) };
+        if (tenantId is { } id) claims.Add(new Claim("tenant_id", id.ToString()));
+        if (additionalClaims is not null) claims.AddRange(additionalClaims);
+        return TokenClient(claims, issuer);
+    }
+
+    public HttpClient TokenClient(IEnumerable<Claim> claims, string issuer = Issuer)
+    {
+        var token = new JwtSecurityToken(issuer, "opennexus-api-tests",
+            claims, expires: DateTime.UtcNow.AddMinutes(5),
             signingCredentials: new SigningCredentials(new SymmetricSecurityKey(signingKey), SecurityAlgorithms.HmacSha256));
         var client = Factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", new JwtSecurityTokenHandler().WriteToken(token));
@@ -83,9 +126,14 @@ public sealed class ApiFixture : IAsyncLifetime
         new DbContextOptionsBuilder<CustomersDbContext>().UseNpgsql(database.GetConnectionString()).Options,
         new FixedTenantContext(tenantId));
 
+    public DirectoryDbContext DirectoryContext(Guid? tenantId) => new(
+        new DbContextOptionsBuilder<DirectoryDbContext>().UseNpgsql(database.GetConnectionString(),
+            postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "directory")).Options,
+        new FixedTenantContext(tenantId));
+
     public async Task DisposeAsync()
     {
-        await Factory.DisposeAsync();
+        if (Factory is not null) await Factory.DisposeAsync();
         await database.DisposeAsync();
     }
 

@@ -1,0 +1,77 @@
+@baseUrl = http://localhost:5080
+@token = replace-with-dotnet-user-jwts-token
+@tenantId = 11111111-1111-1111-1111-111111111111
+@roleId = 00000000-0000-0000-0000-000000000000
+@membershipId = 00000000-0000-0000-0000-000000000000
+
+### Requires a configured Directory:ProvisioningAdministrators identity. Run once.
+POST {{baseUrl}}/api/tenants
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "id": "{{tenantId}}",
+  "name": "Moja firma"
+}
+
+###
+GET {{baseUrl}}/api/me
+Authorization: Bearer {{token}}
+
+###
+PUT {{baseUrl}}/api/me
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "displayName": "Developer",
+  "email": "developer@example.com"
+}
+
+###
+GET {{baseUrl}}/api/tenants
+Authorization: Bearer {{token}}
+
+###
+GET {{baseUrl}}/api/permissions
+Authorization: Bearer {{token}}
+
+###
+GET {{baseUrl}}/api/roles
+Authorization: Bearer {{token}}
+
+###
+POST {{baseUrl}}/api/roles
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Customer reader",
+  "permissions": ["customers.read"]
+}
+
+### Replace roleId with the ID returned above. Identity values must match the member's IdP token.
+POST {{baseUrl}}/api/memberships
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "issuer": "dotnet-user-jwts",
+  "subject": "reader",
+  "displayName": "Reader",
+  "roleIds": ["{{roleId}}"]
+}
+
+###
+GET {{baseUrl}}/api/memberships
+Authorization: Bearer {{token}}
+
+### Revoke a membership; a subsequent request using its existing JWT loses access.
+PUT {{baseUrl}}/api/memberships/{{membershipId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "isActive": false,
+  "roleIds": ["{{roleId}}"]
+}

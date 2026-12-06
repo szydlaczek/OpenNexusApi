@@ -1,0 +1,67 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using OpenNexus.Modules.Directory.Domain;
+using OpenNexus.Platform.Core.MultiTenancy;
+using OpenNexus.Platform.Persistence;
+
+namespace OpenNexus.Modules.Directory.Persistence;
+
+public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> options, ITenantContext tenantContext)
+    : TenantDbContext(options, tenantContext)
+{
+    public DbSet<Tenant> Tenants => Set<Tenant>();
+    public DbSet<UserProfile> Users => Set<UserProfile>();
+    public DbSet<Membership> Memberships => Set<Membership>();
+    public DbSet<Role> Roles => Set<Role>();
+    public DbSet<MembershipRole> MembershipRoles => Set<MembershipRole>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.HasDefaultSchema("directory");
+        var tenant = modelBuilder.Entity<Tenant>();
+        tenant.ToTable("tenants", table => table.HasCheckConstraint("CK_tenants_nonempty",
+            "\"Id\" <> '00000000-0000-0000-0000-000000000000'::uuid"));
+        tenant.HasKey(entity => entity.Id);
+        tenant.Property(entity => entity.Name).HasMaxLength(200).IsRequired();
+
+        var user = modelBuilder.Entity<UserProfile>();
+        user.ToTable("users");
+        user.HasKey(entity => entity.Id);
+        user.Property(entity => entity.Issuer).HasMaxLength(512).IsRequired();
+        user.Property(entity => entity.Subject).HasMaxLength(256).IsRequired();
+        user.Property(entity => entity.DisplayName).HasMaxLength(200).IsRequired();
+        user.Property(entity => entity.Email).HasMaxLength(320);
+        user.HasIndex(entity => new { entity.Issuer, entity.Subject }).IsUnique();
+
+        var role = ConfigureTenantEntity(modelBuilder.Entity<Role>(), "roles");
+        role.Property(entity => entity.Name).HasMaxLength(100).IsRequired();
+        role.Property(entity => entity.Permissions).HasColumnType("text[]").IsRequired();
+        role.HasIndex(entity => new { entity.TenantId, entity.Name }).IsUnique();
+        role.HasIndex(entity => entity.TenantId).IsUnique().HasFilter("\"IsOwner\" = TRUE");
+
+        var membership = ConfigureTenantEntity(modelBuilder.Entity<Membership>(), "memberships");
+        membership.HasIndex(entity => new { entity.TenantId, entity.UserId }).IsUnique();
+        membership.HasOne(entity => entity.User).WithMany().HasForeignKey(entity => entity.UserId).OnDelete(DeleteBehavior.Restrict);
+
+        var assignment = ConfigureTenantEntity(modelBuilder.Entity<MembershipRole>(), "membership_roles");
+        assignment.HasIndex(entity => new { entity.TenantId, entity.MembershipId, entity.RoleId }).IsUnique();
+        assignment.HasOne<Membership>().WithMany(entity => entity.Roles)
+            .HasForeignKey(entity => new { entity.TenantId, entity.MembershipId })
+            .HasPrincipalKey(entity => new { entity.TenantId, entity.Id }).OnDelete(DeleteBehavior.Cascade);
+        assignment.HasOne(entity => entity.Role).WithMany()
+            .HasForeignKey(entity => new { entity.TenantId, entity.RoleId })
+            .HasPrincipalKey(entity => new { entity.TenantId, entity.Id }).OnDelete(DeleteBehavior.Restrict);
+    }
+
+    private EntityTypeBuilder<T> ConfigureTenantEntity<T>(EntityTypeBuilder<T> entity, string tableName) where T : TenantEntity
+    {
+        entity.ToTable(tableName, table => table.HasCheckConstraint($"CK_{tableName}_tenant_nonempty",
+            "\"TenantId\" <> '00000000-0000-0000-0000-000000000000'::uuid"));
+        entity.HasKey(value => value.Id);
+        entity.HasAlternateKey(value => new { value.TenantId, value.Id });
+        entity.Property(value => value.TenantId).IsConcurrencyToken();
+        entity.HasQueryFilter(value => value.TenantId == CurrentTenantId);
+        entity.HasOne<Tenant>().WithMany().HasForeignKey(value => value.TenantId).OnDelete(DeleteBehavior.Restrict);
+        return entity;
+    }
+}

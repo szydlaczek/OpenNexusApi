@@ -21,10 +21,13 @@ public abstract class TenantDbContext(DbContextOptions options, ITenantContext t
 
     private void EnforceTenantIsolation()
     {
+        var changes = ChangeTracker.Entries<TenantEntity>()
+            .Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted).ToArray();
+        // Global directory roots may be saved without an active tenant; tenant entities never may.
+        if (changes.Length == 0) return;
         var tenantId = CurrentTenantId;
         var now = DateTimeOffset.UtcNow;
-        foreach (var entry in ChangeTracker.Entries<TenantEntity>()
-                     .Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
+        foreach (var entry in changes)
         {
             if (entry.State == EntityState.Added && entry.Entity.TenantId == Guid.Empty)
             {

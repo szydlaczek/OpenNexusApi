@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using OpenNexus.Platform.Core.MultiTenancy;
 using OpenNexus.Platform.Core.Security;
 
 namespace OpenNexus.Platform.Security;
@@ -30,8 +29,15 @@ public static class SecurityExtensions
             options.TokenValidationParameters.NameClaimType = "sub";
             options.TokenValidationParameters.RoleClaimType = "role";
         });
-        services.AddAuthorizationBuilder().SetFallbackPolicy(new AuthorizationPolicyBuilder()
-            .RequireAuthenticatedUser().Build());
+        services.AddSingleton<PermissionCatalog>();
+        services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
+        var activeMembershipPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser()
+            .AddRequirements(new ActiveMembershipRequirement()).Build();
+        services.AddAuthorizationBuilder()
+            .AddPolicy(SecurityPolicies.AuthenticatedIdentity, policy => policy.RequireAuthenticatedUser()
+                .RequireAssertion(context => ExternalIdentity.From(context.User) is not null))
+            .SetDefaultPolicy(activeMembershipPolicy)
+            .SetFallbackPolicy(activeMembershipPolicy);
         return services;
     }
 
@@ -39,9 +45,18 @@ public static class SecurityExtensions
     {
         options.AddPolicy(permission, policy => policy
             .RequireAuthenticatedUser()
-            .RequireClaim(PlatformClaims.Permission, permission)
-            .RequireAssertion(context => context.Resource is Microsoft.AspNetCore.Http.HttpContext http &&
-                http.RequestServices.GetRequiredService<ITenantContext>().TenantId is { } id && id != Guid.Empty));
+            .AddRequirements(new PermissionRequirement(permission)));
         return options;
+    }
+
+    public static IServiceCollection AddPermissions(this IServiceCollection services, IEnumerable<string> permissions)
+    {
+        var names = permissions.ToArray();
+        foreach (var name in names) services.AddSingleton(new PermissionDefinition(name));
+        services.AddAuthorization(options =>
+        {
+            foreach (var name in names) options.AddPermission(name);
+        });
+        return services;
     }
 }

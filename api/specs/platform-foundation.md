@@ -10,7 +10,7 @@
 - Wspólny rdzeń zawiera kontrakty modułów, zdarzeń, tenantów i paginacji.
 - Odkrywanie modułów przez skanowanie bibliotek z prefiksem `OpenNexus.Modules.` z katalogu wyjściowego. Biblioteki są zaufanym kodem aplikacji, nie pluginami ładowanymi od użytkowników.
 - Endpointy wykonują jawne operacje command/query we własnych slice'ach. Nie wprowadzamy jeszcze MediatR ani własnego dispatchera.
-- Uwierzytelnianie JWT przez dostawcę tożsamości; autoryzacja przez uprawnienia wystawiane na podstawie ról u dostawcy. Bez lokalnego mechanizmu haseł i wydawania tokenów.
+- Uwierzytelnianie JWT przez dostawcę tożsamości; autoryzacja przez bieżące członkostwa i role w bazie Directory. Claimy permission nie nadają praw. Bez lokalnego mechanizmu haseł i wydawania tokenów. Zakres opisuje [Directory & Access](directory-access.md).
 - Tenant pochodzi z jednego podpisanego claimu `tenant_id`. Izolacja opiera się na query filter, kontroli zapisów i `TenantId` w predykacie SQL UPDATE/DELETE. Nowe relacje między encjami firmowymi wymagają kluczy obcych `(TenantId, Id)`.
 - SQL bezpośredni, `ExecuteUpdate`/`ExecuteDelete` oraz `IgnoreQueryFilters` nie są publiczną ścieżką dostępu do danych. Ich ewentualne użycie wymaga osobnego przeglądu izolacji i testów. PostgreSQL RLS pozostaje kolejnym możliwym poziomem ochrony.
 - Brak automatycznej migracji przy starcie hosta; jawne wdrażanie migracji przez EF CLI.
@@ -34,7 +34,7 @@
 
 ## Kolejne etapy z PDF
 
-1. Pełny katalog tenantów, członkostwa użytkowników, zarządzanie rolami i uprawnieniami, log audytowy; wybór dostawcy tożsamości.
+1. Katalog tenantów, profile użytkowników, członkostwa i role zostały zrealizowane w [Directory & Access MVP](directory-access.md). Pozostają log audytowy, zaproszenia i integracja wybranego dostawcy tożsamości w docelowym środowisku.
 2. Generyczny silnik CRUD oraz aplikacja Angular i współdzielone komponenty formularzy/tabel.
 3. Definicje i walidacja Custom Fields, uprawnienia do pól, filtrowanie i indeksowanie JSONB; rejestr rozszerzeń, widget injection, dynamiczne menu. Obecnie JSONB przyjmuje dowolny obiekt do 16384 znaków, bez konfiguratora pól.
 4. Szablony `dotnet new crm-module`, OpenSpec i dokładniejsze testy architektury (np. ArchUnitNET). Instrukcje agentów, 13 skilli oraz szablon specyfikacji są już dostępne; zakres opisuje [rozwój przez AI](ai-development.md).

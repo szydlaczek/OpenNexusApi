@@ -5,7 +5,8 @@ Fundament backendu CRM według dokumentu „Opis CRM w .NET.pdf”: .NET 10, ASP
 ## Co już działa
 
 - Automatyczne wykrywanie bibliotek `OpenNexus.Modules.*.dll`, interfejs `IModule` i rejestr modułów.
-- JWT Bearer oraz osobne uprawnienia `customers.read`, `customers.create`, `customers.update`, `customers.delete`.
+- JWT Bearer oraz uprawnienia z ról w bazie: m.in. `customers.read`, `customers.create`, `customers.update`, `customers.delete`.
+- Moduł `Directory`: firmy, profile identyfikowane przez issuer/subject, aktywne członkostwa, role, katalog uprawnień i ochrona ostatniego właściciela.
 - Tenant z pojedynczego, poprawnego claimu `tenant_id` podpisanego JWT. Nagłówki HTTP i dane formularza nie wybierają firmy.
 - Globalne filtry EF Core, kontrola tenantów przy zapisie i warunek współbieżności `TenantId` dla UPDATE/DELETE. Klucz alternatywny `(TenantId, Id)` przygotowuje relacje wewnątrz firmy.
 - Moduł `Customers`: tworzenie, szczegóły, lista, aktualizacja, usuwanie, paginacja, filtr statusu oraz wyszukiwanie po nazwie/emailu z uwzględnieniem wielkości liter.
@@ -14,7 +15,7 @@ Fundament backendu CRM według dokumentu „Opis CRM w .NET.pdf”: .NET 10, ASP
 - Wewnętrzny Event Bus i kontrakt `CustomerCreatedEvent` z przykładowym subskrybentem logującym identyfikatory.
 - OpenAPI w Development, plik `.http`, automatyczny start PostgreSQL/Redis/RabbitMQ z Docker Compose oraz testy xUnit/Testcontainers na PostgreSQL.
 
-To inicjalizacja platformy z jednym działającym modułem referencyjnym. Zakres i kolejne etapy opisuje [specyfikacja](specs/platform-foundation.md).
+Platforma zawiera moduł biznesowy Customers oraz Directory & Access. Zakres katalogu dostępu opisuje [specyfikacja Directory](specs/directory-access.md), a kolejne etapy [specyfikacja fundamentu](specs/platform-foundation.md).
 
 ## Struktura
 
@@ -36,6 +37,7 @@ api/
       Permissions/
       Persistence/Migrations/
       Subscribers/
+    Modules/Directory/          # Profile, tenanty, role, członkostwa i ich migracje
   tests/OpenNexusApi.Tests/{Architecture,Infrastructure,Integration}/
   specs/
 ```
@@ -70,6 +72,7 @@ docker compose up -d --wait
 dotnet restore
 dotnet tool restore
 $env:ASPNETCORE_ENVIRONMENT = 'Development'
+dotnet ef database update --project src/Modules/Directory --startup-project src/Host/OpenNexusApi --context DirectoryDbContext
 dotnet ef database update --project src/Modules/Customers --startup-project src/Host/OpenNexusApi --context CustomersDbContext
 dotnet run --project src/Host/OpenNexusApi --launch-profile http
 ```
@@ -86,24 +89,54 @@ dotnet user-secrets set 'ConnectionStrings:Postgres' 'Host=localhost;Port=5433;D
 
 `docker compose stop` zatrzymuje zależności. `docker compose down` usuwa kontenery i sieć, zachowując dane w nazwanych wolumenach. Szczegóły automatycznego startu opisuje [specyfikacja infrastruktury](specs/local-infrastructure.md).
 
-## Lokalny JWT i pierwsze żądanie
+## Pierwszy administrator, lokalny JWT i pierwsza firma
 
-W drugim terminalu, z katalogu `api`, utwórz token deweloperski. Narzędzie zapisuje konfigurację Bearer w pliku ustawień Development, a klucz podpisu w user secrets. Nie dodawaj tokenów ani kluczy do repozytorium. Po pierwszym utworzeniu tokenu uruchom ponownie API.
+Domyślnie nikt nie może tworzyć firm. Z katalogu `api` wskaż w user secrets parę issuer/subject pierwszego administratora i utwórz token deweloperski. Poniższe wartości odpowiadają `dotnet user-jwts --name developer`; przy zewnętrznym dostawcy użyj dokładnych `iss` i `sub` z jego tokenu.
 
 ```powershell
-dotnet user-jwts create --project src/Host/OpenNexusApi --name developer --audience http://localhost:5080 --valid-for 1h --claim 'tenant_id=11111111-1111-1111-1111-111111111111' --claim 'permission=customers.read' --claim 'permission=customers.create' --claim 'permission=customers.update' --claim 'permission=customers.delete'
+dotnet user-secrets set 'Directory:ProvisioningAdministrators:0:Issuer' 'dotnet-user-jwts' --project src/Host/OpenNexusApi
+dotnet user-secrets set 'Directory:ProvisioningAdministrators:0:Subject' 'developer' --project src/Host/OpenNexusApi
+dotnet user-jwts create --project src/Host/OpenNexusApi --name developer --audience http://localhost:5080 --valid-for 1h --claim 'tenant_id=11111111-1111-1111-1111-111111111111'
 ```
 
-Skopiuj token z wyniku do zmiennej poniżej lub do [OpenNexusApi.http](src/Host/OpenNexusApi/OpenNexusApi.http).
+Narzędzie zapisuje konfigurację Bearer w ustawieniach Development, a klucz podpisu w user secrets. Uruchom ponownie API po tej konfiguracji. Nie dodawaj tokenów ani kluczy do repozytorium. Skopiuj token z wyniku do zmiennej poniżej lub do [Directory.http](src/Host/OpenNexusApi/Directory.http).
 
 ```powershell
 $token = 'wklej-token'
 $headers = @{ Authorization = "Bearer $token" }
+Invoke-RestMethod 'http://localhost:5080/api/tenants' -Method Post -Headers $headers -ContentType 'application/json' -Body '{"id":"11111111-1111-1111-1111-111111111111","name":"Moja firma"}'
+Invoke-RestMethod 'http://localhost:5080/api/me' -Headers $headers
 Invoke-RestMethod 'http://localhost:5080/api/customers' -Method Post -Headers $headers -ContentType 'application/json' -Body '{"name":"Acme Ltd","email":"office@acme.com","customFields":{"nip":"1234567890"}}'
 Invoke-RestMethod 'http://localhost:5080/api/customers?page=1&pageSize=20' -Headers $headers
 ```
 
-Token drugiej firmy musi mieć inny `tenant_id`. Dane utworzone pierwszym tokenem nie będą dla niego widoczne. Brak lub niepoprawny token daje 401, brak uprawnienia albo poprawnego tenanta daje 403, a próba dostępu do klienta innej firmy daje 404.
+`POST /api/tenants` wykonuj raz dla danej firmy; ponowienie z tym samym ID zwróci 409. Utworzenie jest atomowe: powstają firma, profil twórcy, rola Owner i aktywne członkostwo. Opcjonalne ID pozwala zachować dostęp do klientów zapisanych wcześniej pod tym samym TenantId. Bez podanego ID serwer generuje nowe; kolejne tokeny muszą zawierać ten identyfikator.
+
+Administrator wskazany w konfiguracji może tworzyć firmy i przywracać ich aktywność. Sama konfiguracja nie daje dostępu do danych firm, w których nie ma członkostwa. Systemowa rola Owner obejmuje wszystkie zarejestrowane uprawnienia w jednej firmie. Nie można jej zmienić/usunąć ani wyłączyć lub zdegradować ostatniego aktywnego Owner.
+
+## Directory: użytkownicy, członkostwa i role
+
+| Metoda | Endpoint | Dostęp |
+| --- | --- | --- |
+| GET / PUT | `/api/me` | Własny profil i bieżący stan dostępu; JWT z poprawnym issuer/subject |
+| GET | `/api/tenants` i `/api/tenants/{id}` | Wyłącznie własne aktywne firmy, także bez aktywnego tenant_id w tokenie |
+| POST | `/api/tenants` | Tożsamość z `Directory:ProvisioningAdministrators` |
+| PUT | `/api/tenants/{id}` | `directory.tenants.manage` we własnej aktywnej firmie lub skonfigurowany provisioning administrator |
+| GET | `/api/permissions` | `directory.roles.read` |
+| GET | `/api/roles` i `/api/roles/{id}` | `directory.roles.read` |
+| POST / PUT / DELETE | `/api/roles`, `/api/roles/{id}` | `directory.roles.manage` |
+| GET | `/api/memberships` i `/api/memberships/{id}` | `directory.members.read` |
+| POST / PUT | `/api/memberships`, `/api/memberships/{id}` | `directory.members.manage` |
+
+Listy firm, ról i członkostw zwracają `PagedResult` i przyjmują `page` (od 1) oraz `pageSize` (1..100). Profile są globalne dla pary `(Issuer, Subject)`, natomiast role i członkostwa należą do konkretnej firmy. Użytkownik może mieć członkostwa w wielu firmach. Dodawanie członka wymaga dokładnego issuer i subject; e-mail nie jest używany do automatycznego łączenia kont.
+
+Przykłady tworzenia roli i dodania członka są w [Directory.http](src/Host/OpenNexusApi/Directory.http). `PUT` członkostwa zastępuje jego zestaw `roleIds` i stan `isActive`. Nie można przypisać roli obcej firmy, nadać szerszych praw niż własne ani usunąć używanej roli. Tylko Owner może nadać innemu członkowi rolę Owner.
+
+JWT służy do uwierzytelnienia i wyboru tenanta. **Claimy `permission` i `role` w tokenie nie nadają dostępu**: rozstrzyga aktualny stan firmy, członkostwa i ról w bazie. Odebranie członkostwa, zmiana uprawnień roli lub wyłączenie firmy obowiązuje od następnego żądania, również dla tego samego tokenu. Zlecone wcześniej, trwające operacje nie są retroaktywnie anulowane. Dane dostępu nie są cache'owane między żądaniami.
+
+Zmiana aktywnej firmy wymaga tokenu dostawcy z innym podpisanym `tenant_id`; API nie wydaje własnych tokenów i nie akceptuje wyboru firmy przez nagłówek. Brak/niepoprawny JWT daje 401, brak aktualnego dostępu 403, a próba odczytu lub zmiany obcego rekordu 404. Konflikty, np. duplikat członkostwa lub usunięcie ostatniego Owner, dają 409.
+
+Przy aktualizacji istniejącej instalacji zastosuj migrację Directory i skonfiguruj właściciela firmy. Dotychczasowy token zawierający tylko uprawnienia bez członkostwa przestaje wystarczać do pracy z Customers.
 
 ## Konfiguracja poza Development
 
@@ -115,7 +148,7 @@ Authentication__Schemes__Bearer__Authority=https://twoj-dostawca-tozsamosci
 Authentication__Schemes__Bearer__Audience=opennexus-api
 ```
 
-Host wymaga Authority przez HTTPS i Audience poza Development. Dostawca tożsamości odpowiada za logowanie, użytkowników, role, członkostwo w firmie oraz wydawanie podpisanych claimów `tenant_id` i `permission`. API weryfikuje token i uprawnienia. Lokalny katalog użytkowników, ról i tenantów nie jest jeszcze zaimplementowany. Publiczny ruch powinien korzystać z HTTPS; przy reverse proxy trzeba skonfigurować zaufane proxy i forwarded headers przed middleware HTTPS.
+Host wymaga Authority przez HTTPS i Audience poza Development. Dostawca tożsamości odpowiada za logowanie oraz podpisane `iss`, `sub` i aktywny `tenant_id`. API zarządza profilami, firmami, członkostwami i rolami oraz sprawdza aktualny dostęp w bazie. Pierwszego administratora konfiguruj przez `Directory__ProvisioningAdministrators__0__Issuer` i `Directory__ProvisioningAdministrators__0__Subject` (kolejne osoby mają kolejne indeksy). Nie dodawaj rzeczywistych tożsamości administratorów do wersjonowanych ustawień. Publiczny ruch powinien korzystać z HTTPS; przy reverse proxy trzeba skonfigurować zaufane proxy i forwarded headers przed middleware HTTPS.
 
 ## Testy i kompilacja
 
@@ -124,7 +157,7 @@ dotnet build OpenNexusApi.slnx
 dotnet test OpenNexusApi.slnx
 ```
 
-Testy same tworzą i usuwają tymczasową bazę PostgreSQL przez Testcontainers; nie potrzebują uruchomionego Compose ani lokalnych danych. Weryfikują CRUD, JSONB, walidację, JWT, uprawnienia, izolację odczytów i zapisów, próby nadpisania tenanta oraz granice zależności projektów. Testy architektury na tym etapie analizują referencje projektów.
+Testy same tworzą i usuwają tymczasową bazę PostgreSQL przez Testcontainers oraz stosują migracje obu modułów; nie potrzebują uruchomionego Compose ani lokalnych danych. Weryfikują CRUD, JSONB, walidację JWT, bieżące uprawnienia z bazy, izolację odczytów i zapisów, odwołanie członkostwa, wyłączenie firmy, ochronę ostatniego Owner przy równoległych operacjach, zakaz eskalacji praw i klucze obce między tenantami. Testy architektury na tym etapie analizują referencje projektów.
 
 Wersje pakietów znajdują się w `Directory.Packages.props`. Repozytorium używa Git SHA-1, zgodnego z Fork i mechanizmem SourceLink w SDK .NET 10; dodatkowe obejście konfiguracji Git nie jest potrzebne.
 
@@ -139,7 +172,7 @@ Szablon nowej specyfikacji: [specs/_template.md](specs/_template.md). Skille fro
 1. Zapisz wymagania i kryteria akceptacji w `specs/`.
 2. Utwórz bibliotekę `src/Modules/<Nazwa>/OpenNexus.Modules.<Nazwa>.csproj` i dodaj ją do solution oraz referencji hosta.
 3. Zaimplementuj publiczny, bezparametrowy `IModule`; jego `Id` musi być unikalne. Host sam wykryje bibliotekę, bez zmian w `Program.cs`.
-4. Dodaj własny DbContext, schemat bazy, migracje, polityki uprawnień, endpointy Vertical Slice i testy izolacji tenantów.
+4. Dodaj własny DbContext, schemat bazy, migracje, uprawnienia przez `services.AddPermissions(...)`, endpointy Vertical Slice i testy izolacji tenantów. Owner automatycznie otrzymuje wszystkie uprawnienia z rejestru; zwykłym rolom przypisz nowe uprawnienia jawnie.
 5. Publikuj kontrakty i zdarzenia w `Contracts/`. Nie odwołuj się do DbContext ani encji innego modułu. Dla komunikacji między modułami wydziel osobne biblioteki kontraktów.
 
 Obecny Event Bus działa sekwencyjnie w pamięci, po zapisie klienta. Nie gwarantuje ponowienia ani atomowości zapisu i publikacji. Operacje biznesowe wymagające niezawodnej dostawy muszą najpierw otrzymać Transactional Outbox.

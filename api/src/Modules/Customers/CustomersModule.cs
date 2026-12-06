@@ -33,13 +33,7 @@ public sealed class CustomersModule : IModule
         services.AddScoped<IValidator<CustomerInput>, CustomerInputValidator>();
         services.AddScoped<IEventHandler<CustomerCreatedEvent>, CustomerCreatedLogger>();
         services.AddHealthChecks().AddCheck<CustomersDatabaseHealthCheck>("customers-postgres", tags: ["ready"]);
-        services.AddAuthorization(options =>
-        {
-            foreach (var permission in CustomerPermissions.All)
-            {
-                options.AddPermission(permission);
-            }
-        });
+        services.AddPermissions(CustomerPermissions.All);
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)

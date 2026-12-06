@@ -16,6 +16,7 @@
   </Folder>
   <Folder Name="/Modules/">
     <Project Path="src/Modules/Customers/OpenNexus.Modules.Customers.csproj" />
+    <Project Path="src/Modules/Directory/OpenNexus.Modules.Directory.csproj" />
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="tests/OpenNexusApi.Tests/OpenNexusApi.Tests.csproj" />
