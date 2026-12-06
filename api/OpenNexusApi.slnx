@@ -1,0 +1,23 @@
+<Solution>
+  <Folder Name="/Infrastructure/">
+    <File Path="compose.yaml" />
+    <File Path=".env.example" />
+    <File Path="specs/local-infrastructure.md" />
+  </Folder>
+  <Folder Name="/Host/">
+    <Project Path="src/Host/OpenNexusApi/OpenNexusApi.csproj" />
+  </Folder>
+  <Folder Name="/Platform/">
+    <Project Path="src/Platform/OpenNexus.Platform.Core/OpenNexus.Platform.Core.csproj" />
+    <Project Path="src/Platform/OpenNexus.Platform.MultiTenancy/OpenNexus.Platform.MultiTenancy.csproj" />
+    <Project Path="src/Platform/OpenNexus.Platform.Security/OpenNexus.Platform.Security.csproj" />
+    <Project Path="src/Platform/OpenNexus.Platform.Persistence/OpenNexus.Platform.Persistence.csproj" />
+    <Project Path="src/Platform/OpenNexus.Platform.Events/OpenNexus.Platform.Events.csproj" />
+  </Folder>
+  <Folder Name="/Modules/">
+    <Project Path="src/Modules/Customers/OpenNexus.Modules.Customers.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="tests/OpenNexusApi.Tests/OpenNexusApi.Tests.csproj" />
+  </Folder>
+</Solution>

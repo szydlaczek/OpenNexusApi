@@ -1,0 +1,40 @@
+@baseUrl = http://localhost:5080
+@token = replace-with-dotnet-user-jwts-token
+@customerId = 00000000-0000-0000-0000-000000000000
+
+GET {{baseUrl}}/health/live
+
+###
+GET {{baseUrl}}/api/modules
+Authorization: Bearer {{token}}
+
+###
+GET {{baseUrl}}/api/customers?page=1&pageSize=20&status=Lead
+Authorization: Bearer {{token}}
+
+###
+POST {{baseUrl}}/api/customers
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Acme Ltd",
+  "email": "office@acme.com",
+  "status": "Lead",
+  "customFields": { "nip": "1234567890" }
+}
+
+###
+PUT {{baseUrl}}/api/customers/{{customerId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Acme Ltd",
+  "status": "Active",
+  "customFields": { "nip": "1234567890" }
+}
+
+###
+DELETE {{baseUrl}}/api/customers/{{customerId}}
+Authorization: Bearer {{token}}

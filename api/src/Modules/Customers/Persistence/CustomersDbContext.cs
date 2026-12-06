@@ -1,0 +1,32 @@
+using Microsoft.EntityFrameworkCore;
+using OpenNexus.Modules.Customers.Domain;
+using OpenNexus.Platform.Core.MultiTenancy;
+using OpenNexus.Platform.Persistence;
+
+namespace OpenNexus.Modules.Customers.Persistence;
+
+public sealed class CustomersDbContext(
+    DbContextOptions<CustomersDbContext> options, ITenantContext tenantContext)
+    : TenantDbContext(options, tenantContext)
+{
+    public DbSet<Customer> Customers => Set<Customer>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.HasDefaultSchema("customers");
+        var customer = modelBuilder.Entity<Customer>();
+        customer.ToTable("customers", table => table.HasCheckConstraint(
+            "CK_customers_tenant_nonempty", "\"TenantId\" <> '00000000-0000-0000-0000-000000000000'::uuid"));
+        customer.HasKey(entity => entity.Id);
+        customer.HasAlternateKey(entity => new { entity.TenantId, entity.Id });
+        // Ensures even detached UPDATE/DELETE statements include the original tenant in WHERE.
+        customer.Property(entity => entity.TenantId).IsConcurrencyToken();
+        customer.HasQueryFilter(entity => entity.TenantId == CurrentTenantId);
+        customer.Property(entity => entity.Name).HasMaxLength(200).IsRequired();
+        customer.Property(entity => entity.Email).HasMaxLength(320);
+        customer.Property(entity => entity.Phone).HasMaxLength(50);
+        customer.Property(entity => entity.Status).HasMaxLength(20).IsRequired();
+        customer.Property(entity => entity.CustomFields).HasColumnType("jsonb").IsRequired();
+        customer.HasIndex(entity => new { entity.TenantId, entity.Name });
+    }
+}

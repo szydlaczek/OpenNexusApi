@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <UserSecretsId>OpenNexusApi-Development</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Platform/OpenNexus.Platform.Core/OpenNexus.Platform.Core.csproj" />
+    <ProjectReference Include="../../Platform/OpenNexus.Platform.MultiTenancy/OpenNexus.Platform.MultiTenancy.csproj" />
+    <ProjectReference Include="../../Platform/OpenNexus.Platform.Security/OpenNexus.Platform.Security.csproj" />
+    <ProjectReference Include="../../Platform/OpenNexus.Platform.Events/OpenNexus.Platform.Events.csproj" />
+    <ProjectReference Include="../../Modules/Customers/OpenNexus.Modules.Customers.csproj" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+</Project>

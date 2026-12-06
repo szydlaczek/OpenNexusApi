@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../Platform/OpenNexus.Platform.Core/OpenNexus.Platform.Core.csproj" />
+    <ProjectReference Include="../../Platform/OpenNexus.Platform.Persistence/OpenNexus.Platform.Persistence.csproj" />
+    <ProjectReference Include="../../Platform/OpenNexus.Platform.Security/OpenNexus.Platform.Security.csproj" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="FluentValidation" />
+  </ItemGroup>
+</Project>
