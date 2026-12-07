@@ -1,17 +1,17 @@
 ---
 name: crm-create-search
-description: Dodaj wyszukiwanie lub indeksowanie danych OpenNexus, uwzględniając kontrakt dostawcy, uprawnienia i izolację tenantów w wynikach.
+description: Add OpenNexus search or indexing with an explicit provider contract, permission enforcement and tenant isolation in results.
 ---
 
-# Wyszukiwanie i indeksowanie
+# Search and indexing
 
-Przeczytaj [konwencje](../../../api/AGENTS.md), specyfikację i [aktualny plan platformy](../../../api/specs/platform-foundation.md).
+Read the [conventions](../../../api/AGENTS.md), specification and [current platform plan](../../../api/specs/platform-foundation.md).
 
-- Sprawdź wymagany tryb wyszukiwania: istniejący filtr Customers wykonuje wyszukiwanie fragmentu nazwy/emaila w PostgreSQL. `ISearchProvider`, rejestr definicji, OpenSearch i wyszukiwanie wektorowe nie są jeszcze zaimplementowane.
-- Przy rozszerzeniu pojedynczej listy pozostań w jej slice i zakresie. Wspólny silnik dodawaj, gdy zadanie go wymaga; oddziel kontrakt dostawcy od jego implementacji i od definicji wyszukiwania modułu.
-- Zdefiniuj dokument indeksu, identyfikator encji, TenantId, dozwolone pola i wymagane uprawnienia. Nie indeksuj danych wrażliwych bez potrzeby ani całego JSONB z założeniem, że wszystkie pola są publiczne.
-- Egzekwuj tenant i uprawnienia przed paginacją, liczeniem wyników, agregacjami, sugestiami i fragmentami trafień. Filtr po pobraniu strony z globalnego indeksu nie zapewnia izolacji; identyfikator tenanta pochodzi z zaufanego kontekstu.
-- Dla asynchronicznego indeksowania opisz aktualizację, usuwanie, odbudowę i zachowanie przy opóźnieniu lub awarii dostawcy. Niezawodne indeksowanie po zmianie danych wymaga trwałego zdarzenia/Outbox.
-- Jeśli wynik prowadzi do rekordu, jego API ponownie weryfikuje dostęp. Klucze cache wyszukiwania muszą uwzględniać tenant i kontekst uprawnień.
+- Determine the required search mode: the existing Customers search filter matches name/email substrings in PostgreSQL. `ISearchProvider`, a search-definition registry, OpenSearch and vector search are not implemented yet.
+- When extending a single list, stay within its slice and scope. Add a shared engine when the task requires one; separate the provider contract from its implementation and module search definitions.
+- Define the index document, entity identifier, TenantId, allowed fields and required permissions. Do not index unnecessary sensitive data or the entire JSONB object under the assumption that all fields are public.
+- Enforce tenant and permissions before pagination, counts, aggregations, suggestions and result snippets. Filtering a page already fetched from a global index does not provide isolation; obtain the tenant identifier from trusted context.
+- For asynchronous indexing, describe updates, deletion, rebuilding and behavior when the provider is delayed or unavailable. Reliable indexing after data changes requires durable events/an Outbox.
+- If a result links to a record, its API must verify access again. Search cache keys must include the tenant and permission context.
 
-Sprawdź izolację dwóch firm i użytkowników z różnymi uprawnieniami, także w total count i sugestiach. Weryfikuj aktualizacje i usuwanie dokumentów oraz zachowanie po awarii, jeśli dostawca jest częścią implementacji. Nie deklaruj wyszukiwania full-text lub wektorowego na podstawie samego filtra SQL.
+Test isolation between two tenants and users with different permissions, including total counts and suggestions. Verify document updates/deletion and failure behavior when a provider is part of the implementation. A SQL substring filter alone does not constitute full-text or vector search.

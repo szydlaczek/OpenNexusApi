@@ -1,19 +1,20 @@
 ---
 name: crm-create-module
-description: Utwórz nowy moduł biznesowy backendu OpenNexus z własną rejestracją, granicami danych i endpointami według modularnego monolitu.
+description: Create an OpenNexus backend business module with its own registration, data boundaries and endpoints within the modular monolith.
 ---
 
-# Moduł biznesowy
+# Business modules
 
-Przeczytaj [konwencje](../../../api/AGENTS.md) i specyfikację funkcji. Za wzorzec przyjmij [CustomersModule](../../../api/src/Modules/Customers/CustomersModule.cs), dopasowując zakres do potrzeb nowego modułu.
+Read the [conventions](../../../api/AGENTS.md) and feature specification. Use [CustomersModule](../../../api/src/Modules/Customers/CustomersModule.cs) as a reference, adapting its scope to the new module's needs.
 
-- Utwórz `api/src/Modules/<Nazwa>/OpenNexus.Modules.<Nazwa>.csproj`. Wykorzystaj ustawienia `Directory.Build.props` i centralne wersje pakietów; nie kopiuj pakietów niewymaganych przez moduł.
-- Wydziel `Domain/OpenNexus.Modules.<Nazwa>.Domain.csproj`, referencjonujący wyłącznie `OpenNexus.Platform.Domain`. Wyklucz `Domain/**/*.cs` z kompilacji implementacji modułu i referencjonuj projekt Domain. Reguły modelowania opisuje [crm-ddd](../crm-ddd/SKILL.md).
-- Publiczna, konkretna klasa `<Nazwa>Module` implementuje `IModule`, ma publiczny konstruktor bez parametrów i unikalne, stabilne `Id`. Wstrzykiwanie zależności odbywa się w rejestrowanych usługach.
-- Zaimplementuj `RegisterServices(IServiceCollection, IConfiguration)` oraz `MapEndpoints(IEndpointRouteBuilder)`. Rejestruj DbContext, walidatory, polityki i subskrybentów w module.
-- Stosuj katalogi `Domain`, `Features`, `Contracts`, `Permissions`, `Persistence`; dodatkowe katalogi dodawaj, kiedy mają implementację. Moduł z bazą ma własny schemat, historię migracji i healthcheck z tagiem `ready`.
-- Dodaj projekt do `api/OpenNexusApi.slnx` i referencji hosta `api/src/Host/OpenNexusApi/OpenNexusApi.csproj`. Wykrywanie wymaga biblioteki `OpenNexus.Modules.*.dll` w wyjściu hosta; nie dopisuj modułu do `Program.cs`.
-- Platforma nie zależy od nowego modułu. Do innego modułu nie dodawaj referencji na jego implementację; użyj publicznej, wydzielonej biblioteki kontraktów, jeśli zadanie wymaga współpracy. Test zależności dopuszcza Platform i własny Domain; przy wprowadzaniu bibliotek kontraktów rozszerz go precyzyjnie.
-- Publiczne komendy/zapytania i handlery Mediator umieść w Features. Host generuje dispatcher z referencjonowanych projektów; rejestrację walidatorów i uprawnień utrzymuj w module. Mediator i handlery pozostają scoped.
+- Create `api/src/Modules/<Name>/OpenNexus.Modules.<Name>.csproj`. Use `Directory.Build.props` and central package versions; do not copy packages the module does not need.
+- Extract `Domain/OpenNexus.Modules.<Name>.Domain.csproj`, referencing only `OpenNexus.Platform.Domain`. Exclude `Domain/**/*.cs` from the implementation project's compilation and reference the Domain project. Follow the modeling rules in [crm-ddd](../crm-ddd/SKILL.md).
+- A public concrete `<Name>Module` class implements `IModule`, has a public parameterless constructor and a unique stable `Id`. Inject dependencies into the services it registers.
+- Implement `RegisterServices(IServiceCollection, IConfiguration)` and `MapEndpoints(IEndpointRouteBuilder)`. Register DbContext, validators, policies and subscribers in the module.
+- Use `Domain`, `Features`, `Contracts`, `Permissions` and `Persistence` directories; add other directories when they contain an implementation. A module with a database has its own schema, migration history and health check tagged `ready`.
+- Add the project to `api/OpenNexusApi.slnx` and the references in `api/src/Host/OpenNexusApi/OpenNexusApi.csproj`. Discovery requires an `OpenNexus.Modules.*.dll` assembly in the host output; do not add module registration to `Program.cs`.
+- The platform must not depend on the new module. Do not reference another module's implementation; use a separate public contract assembly when the task requires collaboration. The dependency test permits Platform and the module's own Domain; extend it precisely when introducing contract assemblies.
+- Put public Mediator commands/queries and handlers in Features. The host generates dispatch from referenced projects; keep validator and permission registration in the module. Mediator and handlers remain scoped.
+- If the module supports custom fields, register `EntityMetadata` and consume the Metadata contracts in Platform.Core. Follow Customers' locking, validation and redaction pattern; do not reference the Metadata implementation.
 
-Zweryfikuj wykrycie modułu, dostęp do endpointów i kryteria specyfikacji, w tym tenantów. Dla zmian encji, CRUD i uprawnień skorzystaj z odpowiednich instrukcji w katalogu skilli. Generator `dotnet new crm-module` nie jest jeszcze dostępny.
+Verify module discovery, endpoint access and specification criteria, including tenant behavior. For entity, CRUD and permission changes, use the relevant instructions in the skill catalog. The `dotnet new crm-module` generator is not yet available.

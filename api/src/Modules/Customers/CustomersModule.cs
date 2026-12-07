@@ -38,6 +38,7 @@ public sealed class CustomersModule : IModule
         services.AddScoped<IEventHandler<CustomerCreatedEvent>, CustomerCreatedLogger>();
         services.AddHealthChecks().AddCheck<CustomersDatabaseHealthCheck>("customers-postgres", tags: ["ready"]);
         services.AddPermissions(CustomerPermissions.All);
+        services.AddSingleton(CustomerMetadata.Definition);
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)

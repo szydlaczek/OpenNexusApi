@@ -17,6 +17,7 @@ using OpenNexus.Modules.Customers.Persistence;
 using OpenNexus.Modules.Directory.Domain;
 using OpenNexus.Modules.Directory.Persistence;
 using OpenNexus.Modules.Directory.Services;
+using OpenNexus.Modules.Metadata.Persistence;
 using OpenNexus.Platform.Core.MultiTenancy;
 using Testcontainers.PostgreSql;
 
@@ -48,6 +49,10 @@ public sealed class ApiFixture : IAsyncLifetime
                 services.RemoveAll<IDbContextOptionsConfiguration<DirectoryDbContext>>();
                 services.AddDbContext<DirectoryDbContext>(options => options.UseNpgsql(database.GetConnectionString(),
                     postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "directory")));
+                services.RemoveAll<DbContextOptions<MetadataDbContext>>();
+                services.RemoveAll<IDbContextOptionsConfiguration<MetadataDbContext>>();
+                services.AddDbContext<MetadataDbContext>(options => options.UseNpgsql(database.GetConnectionString(),
+                    postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "metadata")));
                 services.PostConfigure<ProvisioningOptions>(options => options.ProvisioningAdministrators =
                     [new ProvisioningIdentity(Issuer, ProvisioningSubject)]);
                 services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
@@ -69,6 +74,7 @@ public sealed class ApiFixture : IAsyncLifetime
         using var scope = Factory.Services.CreateScope();
         await scope.ServiceProvider.GetRequiredService<DirectoryDbContext>().Database.MigrateAsync();
         await scope.ServiceProvider.GetRequiredService<CustomersDbContext>().Database.MigrateAsync();
+        await scope.ServiceProvider.GetRequiredService<MetadataDbContext>().Database.MigrateAsync();
     }
 
     public HttpClient Client(Guid? tenantId, IEnumerable<string>? permissions = null)
@@ -126,6 +132,11 @@ public sealed class ApiFixture : IAsyncLifetime
     public DirectoryDbContext DirectoryContext(Guid? tenantId) => new(
         new DbContextOptionsBuilder<DirectoryDbContext>().UseNpgsql(database.GetConnectionString(),
             postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "directory")).Options,
+        new FixedTenantContext(tenantId));
+
+    public MetadataDbContext MetadataContext(Guid tenantId) => new(
+        new DbContextOptionsBuilder<MetadataDbContext>().UseNpgsql(database.GetConnectionString(),
+            postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "metadata")).Options,
         new FixedTenantContext(tenantId));
 
     public async Task DisposeAsync()

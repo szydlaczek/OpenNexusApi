@@ -1,19 +1,19 @@
 ---
 name: crm-create-permission
-description: Dodaj lub zmień uprawnienia OpenNexus oraz ich egzekwowanie na API i powiązania z rolami bez osłabiania izolacji firm.
+description: Add or change OpenNexus permissions, API enforcement and role assignments without weakening tenant isolation.
 ---
 
-# Uprawnienia
+# Permissions
 
-Przeczytaj [konwencje](../../../api/AGENTS.md), specyfikację oraz [SecurityExtensions](../../../api/src/Platform/OpenNexus.Platform.Security/SecurityExtensions.cs).
+Read the [conventions](../../../api/AGENTS.md), specification and [SecurityExtensions](../../../api/src/Platform/OpenNexus.Platform.Security/SecurityExtensions.cs).
 
-- Używaj stabilnych nazw `<module>.<operation>`, np. `customers.read`. Stałe i publiczną listę uprawnień umieść w `Permissions` właściciela modułu.
-- Rejestruj nazwy i polityki przez `services.AddPermissions(...)` w `RegisterServices` modułu. Wspólny katalog jest źródłem dostępnych uprawnień, a Owner otrzymuje cały katalog. Mechanizm wymaga zweryfikowanego użytkownika, poprawnego tenanta oraz aktywnego członkostwa i uprawnienia z ról w bazie Directory.
-- Dodaj `RequireAuthorization(<uprawnienie>)` do każdej chronionej operacji. Nie uznawaj samego fallback policy za kontrolę uprawnienia lub tenanta.
-- Serwer pozostaje miejscem egzekwowania dostępu; ukrycie przycisku w UI nie zastępuje polityki API. Uprawnienie do modułu nie zwalnia z kontroli właściciela rekordu.
-- Dostawca tożsamości zarządza logowaniem; profile, członkostwa i role należą do Directory. Claimy `permission` i `role` nie nadają dostępu. Zmiana praw musi być widoczna przy następnym żądaniu z tym samym tokenem.
-- Domyślna i fallback polityka wymagają aktywnego członkostwa. `SecurityPolicies.AuthenticatedIdentity` służy wyłącznie jawnym operacjom tożsamości, własnego profilu/listy firm i bootstrapu z dodatkową kontrolą. Nie stosuj jej do danych biznesowych.
-- Provisioning administrator z konfiguracji może tworzyć i przywracać firmy, ale nie ma automatycznego dostępu do ich danych. Zachowuj ochronę ostatniego Owner i zakaz nadawania szerszych praw niż własne.
-- Nie zmieniaj mapowania claimów, walidacji podpisu, issuer/audience ani źródła tenanta przy okazji dopisania uprawnienia.
+- Use stable `<module>.<operation>` names, such as `customers.read`. Put constants and the public permission list in the owning module's `Permissions` directory.
+- Register names and policies through `services.AddPermissions(...)` in the module's `RegisterServices`. The shared catalog defines available permissions, and Owner receives the entire catalog. Access requires a verified user, a valid tenant, active membership and permissions from roles in the Directory database.
+- Add `RequireAuthorization(<permission>)` to each protected operation. The fallback policy alone is not an operation-permission or tenant check.
+- Enforce access on the server; hiding a UI button does not replace an API policy. Module permission does not remove the need to check record ownership.
+- The identity provider handles sign-in; profiles, memberships and roles belong to Directory. Token `permission` and `role` claims do not grant access. Permission changes must take effect on the next request with the same token.
+- Default and fallback policies require active membership. Use `SecurityPolicies.AuthenticatedIdentity` only for explicit identity operations, the current user's profile/tenant list and bootstrap with additional checks. Do not use it for business data.
+- A configured provisioning administrator can create and restore tenants but does not automatically gain access to their data. Preserve last-Owner protection and the prohibition on granting broader permissions than the actor holds.
+- Do not change claim mapping, signature validation, issuer/audience checks or the tenant source while adding a permission.
 
-Sprawdź token bez uwierzytelnienia (401), token bez uprawnienia z bazy (403), brak/niepoprawny tenant (403), poprawne uprawnienie oraz dane obcej firmy. Dodaj przypadek claimu permission bez członkostwa i odwołania roli dla istniejącego JWT. Test powinien używać faktycznej walidacji podpisanego JWT jak istniejący `ApiFixture`.
+Test missing authentication (401), missing database permissions (403), a missing/invalid tenant (403), valid permission and another tenant's data. Include a token permission claim without membership and role revocation for an existing JWT. Use actual signed JWT validation as in `ApiFixture`.

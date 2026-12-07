@@ -1,19 +1,19 @@
 ---
 name: crm-create-entity
-description: Dodaj lub zmień encję OpenNexus, relacje, konfigurację EF Core i migracje PostgreSQL z zachowaniem izolacji tenantów.
+description: Add or change OpenNexus entities, relationships, EF Core mappings and PostgreSQL migrations while preserving tenant isolation.
 ---
 
-# Encje i persistence
+# Entities and persistence
 
-Przeczytaj [konwencje](../../../api/AGENTS.md), specyfikację i [CustomersDbContext](../../../api/src/Modules/Customers/Persistence/CustomersDbContext.cs).
+Read the [conventions](../../../api/AGENTS.md), specification and [CustomersDbContext](../../../api/src/Modules/Customers/Persistence/CustomersDbContext.cs).
 
-- Umieść encję w osobnym projekcie Domain właściciela modułu, zgodnie z [crm-ddd](../crm-ddd/SKILL.md). Encja firmowa dziedziczy po `OpenNexus.Platform.Domain.TenantEntity`, a kontekst poza domeną po `TenantDbContext`. Dla danych globalnych jawnie uzasadnij odmienny model dostępu.
-- Fabryki przyjmują tenant z zaufanego kontekstu aplikacji. Identyfikatory, audyt, flagi systemowe i kolekcje dzieci nie mają publicznych setterów. Walidacja żądania w FluentValidation nie zastępuje niezmienników agregatu.
-- W konfiguracji encji dodaj filtr `TenantId == CurrentTenantId`, `TenantId` jako concurrency token, klucz alternatywny `(TenantId, Id)` i ograniczenie odrzucające pusty tenant. Sama klasa bazowa nie konfiguruje filtra ani metadanych EF za moduł.
-- Firmowe relacje w bazie wiąż przez `(TenantId, Id)`, aby klucz obcy nie pozwalał powiązać danych dwóch firm. Nie wprowadzaj nawigacji EF do encji z implementacji innego modułu.
-- Ustal wymagane pola, długości, typy PostgreSQL i indeksy zgodnie z operacjami. Dane dynamiczne zapisuj w `jsonb`; obecny wzorzec używa `JsonDocument`. Nie traktuj magazynu JSONB jak gotowego systemu definicji i walidacji Custom Fields.
-- Tenant jest ustalany w aplikacji i przekazywany do fabryki; audit ustawia persistence przez metadane EF. DTO nie binduje encji. Mapuj prywatne pola i enumy tak, aby zachować istniejące kolumny. Nie omijaj `SaveChanges` przez surowy SQL ani `ExecuteUpdate`/`ExecuteDelete` bez osobnego zabezpieczenia i testów izolacji.
+- Place the entity in its owning module's separate Domain project, following [crm-ddd](../crm-ddd/SKILL.md). Tenant-owned entities inherit from `OpenNexus.Platform.Domain.TenantEntity`; their context, outside Domain, inherits from `TenantDbContext`. Explicitly justify a different access model for global data.
+- Factories receive the tenant from trusted application context. Identifiers, audit fields, system flags and child collections have no public setters. FluentValidation request checks do not replace aggregate invariants.
+- Configure the entity with a `TenantId == CurrentTenantId` query filter, `TenantId` as a concurrency token, a `(TenantId, Id)` alternate key and a constraint rejecting an empty tenant. The base class alone does not configure the module's filter or EF metadata.
+- Link tenant-owned database relationships through `(TenantId, Id)` so foreign keys cannot connect data from different tenants. Do not introduce EF navigation properties to entities from another module's implementation.
+- Choose required fields, lengths, PostgreSQL types and indexes to match operations. Store dynamic data in `jsonb`; the current pattern uses `JsonDocument`. For entities supporting Custom Fields, register `EntityMetadata` and use the existing `ICustomFieldService` according to the [metadata specification](../../../api/specs/metadata-custom-fields.md). JSONB without validation and response redaction does not provide field definitions or field access control.
+- Resolve the tenant in the application and pass it to the factory; persistence sets audit values through EF metadata. DTOs do not bind entities. Map private fields and enums while preserving existing columns. Do not bypass `SaveChanges` with raw SQL or `ExecuteUpdate`/`ExecuteDelete` without separate protection and isolation tests.
 
-Migrację wygeneruj EF CLI z katalogu `api`, wskazując projekt modułu, host jako startup project i właściwy DbContext. Sprawdź wygenerowany SQL, ryzyko utraty danych oraz zgodność snapshotu. Przy pierwszym kontekście skonfiguruj osobny schemat historii migracji. Nie uruchamiaj automatycznie migracji na współdzielonej lub produkcyjnej bazie jako skutku generowania encji.
+Generate migrations with EF CLI from `api`, specifying the module project, host startup project and correct DbContext. Review generated SQL, data-loss risks and snapshot consistency. For a new context, configure a separate migration-history schema. Generating an entity does not authorize automatically applying migrations to a shared or production database.
 
-Weryfikacja persistence obejmuje PostgreSQL: zapis i odczyt, relacje między firmami, próbę podszycia się przez odłączoną encję oraz zastosowanie migracji. `TenantId` jako concurrency token chroni przed zapisem w obcej firmie; nie jest wersjonowaniem zmian między użytkownikami tej samej firmy.
+Verify persistence on PostgreSQL: writes and reads, relationships across tenants, detached-entity spoofing attempts and migration application. The `TenantId` concurrency token protects against writes to another tenant; it does not version edits by users within the same tenant.

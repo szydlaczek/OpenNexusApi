@@ -37,7 +37,8 @@ public sealed class DependencyTests
     public void Domain_assemblies_depend_only_on_BCL_and_the_shared_domain_kernel()
     {
         var assemblies = new[] { typeof(OpenNexus.Modules.Directory.Domain.Tenant).Assembly,
-            typeof(OpenNexus.Modules.Customers.Domain.Customer).Assembly, typeof(OpenNexus.Platform.Domain.Entity).Assembly };
+            typeof(OpenNexus.Modules.Customers.Domain.Customer).Assembly, typeof(OpenNexus.Modules.Metadata.Domain.CustomFieldDefinition).Assembly,
+            typeof(OpenNexus.Platform.Domain.Entity).Assembly };
         foreach (var assembly in assemblies)
             Assert.All(assembly.GetReferencedAssemblies(), reference => Assert.True(
                 reference.Name!.StartsWith("System", StringComparison.Ordinal) || reference.Name is "netstandard" or "OpenNexus.Platform.Domain",

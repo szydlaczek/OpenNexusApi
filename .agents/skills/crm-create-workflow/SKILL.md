@@ -1,17 +1,17 @@
 ---
 name: crm-create-workflow
-description: Implementuj proces biznesowy lub workflow OpenNexus z jawnymi przejściami stanów, autoryzacją i trwałymi skutkami odpowiednimi do wymagań.
+description: Implement an OpenNexus business process or workflow with explicit state transitions, authorization and durable effects appropriate to its requirements.
 ---
 
-# Procesy i workflow
+# Business processes and workflows
 
-Przeczytaj [konwencje](../../../api/AGENTS.md) i specyfikację procesu. Wspólny silnik workflow nie jest jeszcze częścią platformy.
+Read the [conventions](../../../api/AGENTS.md) and process specification. A shared workflow engine is not yet part of the platform.
 
-- Opisz stany, dozwolone przejścia, warunki, aktora i uprawnienie dla każdego przejścia. Rozróżnij workflow jednego modułu od potrzeby wspólnego silnika konfigurowalnych procesów.
-- Logikę przejść umieść u właściciela procesu; nie rozpraszaj reguł między UI, kontrolerami innych modułów i subskrybentami. Nie dopuszczaj dowolnego ustawienia stanu przez ogólny DTO, jeśli omijałoby reguły procesu.
-- Zapis stanu, historię potrzebną zadaniu i zlecenie trwałych skutków biznesowych wykonuj atomowo, jeśli wymagają tego reguły. Dla efektów poza transakcją użyj Outbox/idempotencji lub jawnie opisz i obsłuż częściowe niepowodzenie.
-- Uwzględnij równoległe próby wykonania przejścia. Obecny concurrency token TenantId nie zapobiega konfliktom dwóch użytkowników tej samej firmy; wymagane wersjonowanie lub warunek stanu dodaj osobno.
-- Dane procesu, timery i powiązania należą do jednego tenanta. Zadania w tle wymagają tenantowego scope niezależnego od HttpContext i trwałego planowania, jeśli mają przetrwać restart.
-- Powtórzenie komendy, dostarczenie zdarzenia drugi raz i restart procesu nie mogą tworzyć niezamierzonych wielokrotnych skutków.
+- Describe states, allowed transitions, conditions, actors and permissions for each transition. Distinguish a workflow within one module from the need for a shared configurable process engine.
+- Keep transition logic with the process owner; do not scatter rules across UI, controllers in other modules and subscribers. Do not permit arbitrary state assignment through a general DTO when that would bypass process rules.
+- Atomically save state, task-required history and durable business-effect requests when the rules require it. For effects outside the transaction, use Outbox/idempotency or explicitly describe and handle partial failure.
+- Account for concurrent transition attempts. The current TenantId concurrency token does not prevent conflicts between users of the same tenant; add versioning or a state predicate separately where required.
+- Process data, timers and relationships belong to one tenant. Background jobs require a tenant scope independent of HttpContext and durable scheduling when they must survive restarts.
+- Repeated commands, redelivered events and process restarts must not cause unintended duplicate effects.
 
-Testy wynikają z tabeli przejść: poprawna ścieżka, niedozwolony stan, brak uprawnienia, obcy tenant, równoległe wykonanie i ponowienie, jeśli dotyczy. Nie twórz edytora ani ogólnego silnika workflow jako niejawnego rozszerzenia pojedynczej zmiany statusu.
+Derive tests from the transition table: successful path, illegal state, missing permission, another tenant, concurrent execution and retries where applicable. Do not implicitly expand a single status change into an editor or general workflow engine.

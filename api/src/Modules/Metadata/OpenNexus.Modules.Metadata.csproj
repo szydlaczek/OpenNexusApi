@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Remove="Domain/**/*.cs" />
+    <ProjectReference Include="Domain/OpenNexus.Modules.Metadata.Domain.csproj" />
+    <ProjectReference Include="../../Platform/OpenNexus.Platform.Application/OpenNexus.Platform.Application.csproj" />
+    <ProjectReference Include="../../Platform/OpenNexus.Platform.Persistence/OpenNexus.Platform.Persistence.csproj" />
+    <ProjectReference Include="../../Platform/OpenNexus.Platform.Security/OpenNexus.Platform.Security.csproj" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="FluentValidation" />
+  </ItemGroup>
+</Project>

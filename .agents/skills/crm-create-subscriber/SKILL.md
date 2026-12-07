@@ -1,17 +1,17 @@
 ---
 name: crm-create-subscriber
-description: Dodaj subskrybenta zdarzeń OpenNexus z właściwym zakresem DI, kontekstem tenanta i gwarancjami odpowiednimi do skutków biznesowych.
+description: Add an OpenNexus event subscriber with the correct DI scope, tenant context and delivery guarantees for its business effects.
 ---
 
-# Subskrypcja zdarzeń
+# Event subscribers
 
-Przeczytaj [konwencje](../../../api/AGENTS.md), kontrakt zdarzenia i [InProcessEventBus](../../../api/src/Platform/OpenNexus.Platform.Events/InProcessEventBus.cs).
+Read the [conventions](../../../api/AGENTS.md), event contract and [InProcessEventBus](../../../api/src/Platform/OpenNexus.Platform.Events/InProcessEventBus.cs).
 
-- Publikowany kontrakt należy do publicznego `Contracts` właściciela zdarzenia; przenieś go do osobnej biblioteki, jeśli ma go konsumować inny moduł. Nie referencjonuj implementacji modułu wydającego zdarzenie.
-- Zaimplementuj `IEventHandler<TEvent>.HandleAsync(TEvent, CancellationToken)` w `Subscribers` i zarejestruj `AddScoped<IEventHandler<TEvent>, ...>` w module.
-- Obecny bus wykonuje handlery sekwencyjnie w scope żądania, a wyjątek przerywa dalsze dostarczanie. Nie ma utrwalania, retry, deduplikacji ani gwarancji dostawy; publikacja po `SaveChanges` nie cofa zapisu, gdy handler zawiedzie.
-- W scope HTTP tenant zdarzenia musi zgadzać się z tenantem operacji. Przy przyszłym konsumencie w tle nie ma podpisanego użytkownika ani działającego `HttpTenantContext`: potrzebny jest jawny, zaufany tenantowy scope konsumenta. Nie używaj globalnego mutowalnego tenanta lub ignorowania filtrów.
-- Dla płatności, zamówień, powiadomień wymagających gwarancji lub wywołań zewnętrznych uwzględnij Transactional Outbox i idempotencję przed uznaniem obsługi za niezawodną. Sam kontener RabbitMQ nie zapewnia integracji transportu.
-- Nie umieszczaj sekretów ani całych encji z danymi osobowymi w zdarzeniu, jeśli wystarczą identyfikatory i potrzebne wartości.
+- The published contract belongs to the event owner's public `Contracts`; extract it into a separate assembly when another module needs to consume it. Do not reference the publishing module's implementation.
+- Implement `IEventHandler<TEvent>.HandleAsync(TEvent, CancellationToken)` in `Subscribers`, and register `AddScoped<IEventHandler<TEvent>, ...>` in the module.
+- The current bus executes handlers sequentially in the request scope, and an exception stops further delivery. It has no persistence, retries, deduplication or delivery guarantee; publishing after `SaveChanges` does not roll back the save when a handler fails.
+- In an HTTP scope, the event tenant must match the operation tenant. A future background consumer has neither a signed user nor a working `HttpTenantContext`: provide an explicit trusted tenant scope for the consumer. Do not use a global mutable tenant or bypass query filters.
+- For payments, orders, notifications requiring delivery guarantees or external calls, implement Transactional Outbox and idempotency before treating delivery as reliable. A RabbitMQ container alone does not provide transport integration.
+- Keep secrets and entire entities containing personal data out of events when identifiers and the necessary values are sufficient.
 
-Testuj obserwowalny efekt handlera, prawidłowy tenant i zachowanie po błędzie. Dla trwałego transportu dodaj także test duplikatu i powtórnego dostarczenia.
+Test the handler's observable effect, correct tenant and failure behavior. For durable transport, also test duplicates and redelivery.

@@ -36,7 +36,7 @@
 
 1. Katalog tenantów, profile użytkowników, członkostwa i role zostały zrealizowane w [Directory & Access MVP](directory-access.md). Pozostają log audytowy, zaproszenia i integracja wybranego dostawcy tożsamości w docelowym środowisku.
 2. Generyczny silnik CRUD oraz aplikacja Angular i współdzielone komponenty formularzy/tabel.
-3. Definicje i walidacja Custom Fields, uprawnienia do pól, filtrowanie i indeksowanie JSONB; rejestr rozszerzeń, widget injection, dynamiczne menu. Obecnie JSONB przyjmuje dowolny obiekt do 16384 znaków, bez konfiguratora pól.
+3. [Metadane i Custom Fields](metadata-custom-fields.md) udostępniają tenantowe definicje, walidację typów, uprawnienia pól, archiwizację, filtr skalarny i indeks GIN. Legacy JSONB pozostaje obsługiwany do konfiguracji schematu; brak jeszcze frontendu konfiguratora, zaawansowanego filtrowania, rejestru rozszerzeń UI, widget injection i dynamicznego menu.
 4. Szablony `dotnet new crm-module`, OpenSpec i dalsze testy architektury. Instrukcje agentów, 14 skilli (w tym DDD), szablon specyfikacji i testy granic Domain są już dostępne; zakres opisuje [rozwój przez AI](ai-development.md).
 5. Moduły Contacts, Activities i Sales; kontrakty współpracy między modułami.
 6. Transactional Outbox, integracja transportu RabbitMQ i cache Redis, OpenSearch/pgvector i `ISearchProvider`, workflows, powiadomienia i SignalR. Kontenery Redis/RabbitMQ są już dostępne w lokalnym Compose i uruchamiane przez profil Visual Studio; integracje aplikacyjne pozostają do implementacji.

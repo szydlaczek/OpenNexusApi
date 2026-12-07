@@ -1,17 +1,17 @@
 ---
 name: crm-create-widget
-description: Dodaj widget lub rozszerzenie UI modułu OpenNexus przez jawny slot i kontrakt kontekstu, bez zależności od implementacji innego modułu.
+description: Add an OpenNexus module widget or UI extension through an explicit slot and context contract without depending on another module's implementation.
 ---
 
-# Widgety i rozszerzenia
+# Widgets and extensions
 
-Przeczytaj [konwencje](../../../api/AGENTS.md), specyfikację rozszerzenia oraz kod docelowej strony i rejestru rozszerzeń, jeśli są dostępne.
+Read the [conventions](../../../api/AGENTS.md), extension specification and target page/extension-registry code when available.
 
-- Frontend i silnik widget injection nie są jeszcze zaimplementowane. Nie deklaruj działającego slotu na podstawie samej nazwy z PDF, np. `customers.details.tabs`.
-- Jeżeli zadanie obejmuje fundament rozszerzeń, zdefiniuj kontrakt slotu: nazwę, typ kontekstu, identyfikator rozszerzenia, kolejność i uprawnienia. Bez tego przygotuj potrzebny kontrakt lub specyfikację w zakresie zlecenia.
-- W istniejącym silniku rejestruj rozszerzenie po stronie modułu, który je dostarcza. Przekazuj minimalny publiczny kontekst, np. identyfikator klienta; nie uzależniaj widgetu od prywatnych serwisów lub encji właściciela strony.
-- Dodanie nowego slotu do strony jest jawnym rozszerzeniem jej publicznego API. Późniejsze moduły korzystające z tego slotu nie powinny modyfikować wnętrza strony przy każdym rozszerzeniu.
-- Widoczność widgetu respektuje uprawnienia, a pobieranie danych nadal przechodzi przez chronione, tenantowe endpointy. Nie dołączaj poufnych danych do kontekstu dla niewidocznych rozszerzeń.
-- Obsłuż brak zarejestrowanych rozszerzeń, brak danych oraz błąd pojedynczego widgetu tak, aby inne części strony działały zgodnie ze specyfikacją. Zdefiniuj deterministyczną kolejność i zachowanie przy powtórzonym identyfikatorze.
+- The frontend and widget injection engine are not implemented yet. Do not claim a slot works based solely on a name in the PDF, such as `customers.details.tabs`.
+- If the task includes the extension foundation, define the slot contract: name, context type, extension identifier, order and permissions. Otherwise prepare the necessary contract or specification within the requested scope.
+- In an existing engine, register the extension in its providing module. Pass minimal public context, such as a customer identifier; keep the widget independent of the page owner's private services or entities.
+- Adding a new slot to a page explicitly extends its public API. Later modules using that slot should not modify the page's internals for each extension.
+- Widget visibility respects permissions, and data fetching still uses protected tenant endpoints. Do not put confidential data in the context of hidden extensions.
+- Handle no registered extensions, no data and individual widget failures so the rest of the page behaves according to the specification. Define deterministic ordering and duplicate-identifier behavior.
 
-Sprawdź renderowanie w docelowym slocie, uprawnienia i dostęp do danych obcej firmy. Weryfikuj, że moduł dostarczający rozszerzenie nie wprowadza referencji do implementacji modułu gospodarza.
+Verify rendering in the target slot, permissions and access to another tenant's data. Confirm the providing module does not introduce a reference to the host module's implementation.

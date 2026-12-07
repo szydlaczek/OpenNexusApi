@@ -1,17 +1,17 @@
 ---
 name: crm-create-spec
-description: Przygotuj lub doprecyzuj specyfikację funkcjonalności OpenNexus, jej kontrakty i kryteria akceptacji przed implementacją.
+description: Prepare or refine an OpenNexus feature specification, contracts and acceptance criteria before implementation.
 ---
 
-# Specyfikacja funkcjonalności
+# Feature specifications
 
-Przeczytaj [konwencje](../../../api/AGENTS.md), zadanie użytkownika i dokumenty związane ze zmienianym obszarem. Użyj [szablonu](../../../api/specs/_template.md) jako punktu wyjścia; pomiń sekcje nieistotne dla zadania.
+Read the [conventions](../../../api/AGENTS.md), user request and documents relevant to the affected area. Start with the [template](../../../api/specs/_template.md), omitting sections that do not apply.
 
-- Zapisz dokument w `api/specs/<nazwa-funkcjonalnosci>.md` albo rozszerz istniejącą specyfikację tego samego zachowania.
-- Zdefiniuj moduł odpowiedzialny za zmianę, wejścia i wyniki, reguły biznesowe, polityki dostępu oraz izolację firmy. Dla zmiany istniejącego zachowania opisz zgodność z jego odbiorcami.
-- Opisz kontekst domenowy, agregaty i niezmienniki oraz granicę transakcji dla reguł przekrojowych. Korzystaj z [crm-ddd](../crm-ddd/SKILL.md); komendy/zapytania przechodzą przez pipeline autoryzacji i FluentValidation.
-- Sprawdź kod przed wskazaniem zależności: bieżący wzorzec to Customers; frontend, wyszukiwarka, Outbox i workflow wymagają osobnych fundamentów. Wyodrębnij wymagania, założenia i elementy poza zakresem.
-- Kryteria mają określać wynik obserwowalny przez użytkownika lub klienta API. Dla dostępu do danych firmowych obejmij odmowę dostępu i izolację także przy zapisie; przypisz sposób sprawdzenia każdego kryterium.
-- Wyjaśnij migrację i konfigurację, jeśli są potrzebne. Nie deklaruj gotowej integracji ani testów, które jeszcze nie istnieją.
+- Save the document as `api/specs/<feature-name>.md`, or extend an existing specification for the same behavior.
+- Define the owning module, inputs and outputs, business rules, access policies and tenant isolation. When changing existing behavior, describe compatibility with its consumers.
+- Describe the domain context, aggregates, invariants and transaction boundary for rules spanning aggregates. Follow [crm-ddd](../crm-ddd/SKILL.md); commands/queries pass through the authorization and FluentValidation pipeline.
+- Inspect code before naming dependencies: Customers is the current reference; the frontend, search engine, Outbox and workflows require separate foundations. Distinguish requirements, assumptions and exclusions.
+- Acceptance criteria describe outcomes observable by a user or API client. For tenant data access, include denial and isolation on writes as well as reads; specify how each criterion will be verified.
+- Explain migrations and configuration when needed. Do not claim an integration or tests exist before they have been implemented.
 
-Oddaj specyfikację ze wskazaniem istotnych nierozstrzygniętych kwestii. Samo zlecenie przygotowania specyfikacji nie oznacza zlecenia implementacji.
+Deliver the specification with material unresolved questions identified. A request to prepare a specification alone does not authorize implementation.

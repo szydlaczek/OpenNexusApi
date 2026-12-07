@@ -1,18 +1,18 @@
 ---
 name: crm-create-integration
-description: Dodaj integrację modułu OpenNexus z usługą zewnętrzną, webhookiem, cache lub transportem, uwzględniając konfigurację i niezawodność.
+description: Add an OpenNexus module integration with an external service, webhook, cache or transport, including configuration and delivery reliability.
 ---
 
-# Integracje
+# Integrations
 
-Przeczytaj [konwencje](../../../api/AGENTS.md), specyfikację integracji i kontrakt dostawcy. Sprawdź bieżący kod: kontenery Redis/RabbitMQ nie oznaczają istniejących klientów, cache ani transportu zdarzeń.
+Read the [conventions](../../../api/AGENTS.md), integration specification and provider contract. Inspect current code: Redis/RabbitMQ containers do not imply existing clients, caching or event transport.
 
-- Umieść kontrakt integracji u właściwego właściciela, a implementację dostawcy za tym kontraktem. Zarejestruj zależności w module lub platformie zgodnie z jej odpowiedzialnością; nie wiąż logiki domenowej z klientem dostawcy.
-- Określ zakres danych, mapowanie identyfikatorów i zaufane źródło tenanta. Konfiguracje i klucze cache firmowe muszą być rozdzielone przez TenantId; nie ufaj firmie wskazanej w zewnętrznym payloadzie bez weryfikacji powiązania.
-- Konfigurację modeluj jawnie. Sekrety odczytuj z konfiguracji środowiska lub user secrets; nie umieszczaj rzeczywistych kluczy w przykładach, logach i zdarzeniach. Nowe wersje pakietów trafiają do `Directory.Packages.props`.
-- Dla HTTP ustaw timeout i obsługę anulowania. Retry ogranicz do błędów przejściowych i operacji bezpiecznych do powtórzenia; zapis zewnętrzny wymaga klucza idempotencji lub innej gwarancji przeciw duplikacji.
-- Webhook weryfikuje autentyczność zgodnie z kontraktem dostawcy, duplikaty oraz aktualność wiadomości, jeśli protokół ją określa. Nie wyłączaj walidacji podpisu, aby uprościć lokalny test.
-- Oddziel powodzenie lokalnego zapisu od dostarczenia do usługi zewnętrznej. Dla wymaganej niezawodności uwzględnij Outbox i stan dostawy. InProcessEventBus nie zapewnia tych właściwości.
-- Testy powinny korzystać z lokalnego stubu lub właściwego kontenera. Operacje w prawdziwych systemach wykonuj wyłącznie w zakresie zlecenia; sama specyfikacja integracji nie upoważnia do wysyłania danych.
+- Place the integration contract with its appropriate owner and put the provider implementation behind that contract. Register dependencies in the module or platform according to responsibility; keep domain logic independent of provider clients.
+- Define the data scope, identifier mapping and trusted tenant source. Tenant-specific configuration and cache keys must be separated by TenantId; verify the mapping before trusting a tenant named in an external payload.
+- Model configuration explicitly. Read secrets from environment configuration or user secrets; keep real keys out of examples, logs and events. Add package versions to `Directory.Packages.props`.
+- Set HTTP timeouts and support cancellation. Retry only transient failures and operations safe to repeat; external writes require an idempotency key or another guarantee against duplicates.
+- Verify webhook authenticity according to the provider contract, detect duplicates and check message freshness when the protocol defines it. Do not disable signature validation to simplify local testing.
+- Distinguish successful local persistence from delivery to an external service. Where reliability is required, include an Outbox and delivery state. InProcessEventBus does not provide these guarantees.
+- Use local stubs or suitable containers in tests. Operate on real systems only within the authorized task scope; an integration specification alone does not authorize sending data.
 
-Sprawdź poprawny przebieg, timeout, odmowę dostępu, niepoprawne dane, ponowienie i izolację konfiguracji tenantów. Uzupełnij instrukcję konfiguracji oraz lokalny Compose tylko wtedy, gdy ta integracja wymaga zmiany środowiska.
+Verify the successful flow, timeouts, access denial, invalid input, retries and isolation of tenant configuration. Update setup instructions and local Compose only when the integration requires an environment change.

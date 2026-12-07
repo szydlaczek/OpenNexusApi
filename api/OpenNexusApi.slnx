@@ -17,6 +17,8 @@
     <Project Path="src/Platform/OpenNexus.Platform.Events/OpenNexus.Platform.Events.csproj" />
   </Folder>
   <Folder Name="/Modules/">
+    <Project Path="src/Modules/Metadata/Domain/OpenNexus.Modules.Metadata.Domain.csproj" />
+    <Project Path="src/Modules/Metadata/OpenNexus.Modules.Metadata.csproj" />
     <Project Path="src/Modules/Customers/Domain/OpenNexus.Modules.Customers.Domain.csproj" />
     <Project Path="src/Modules/Directory/Domain/OpenNexus.Modules.Directory.Domain.csproj" />
     <Project Path="src/Modules/Customers/OpenNexus.Modules.Customers.csproj" />

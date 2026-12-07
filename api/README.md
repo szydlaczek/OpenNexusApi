@@ -8,6 +8,7 @@ For a feature overview, see the [repository README](../README.md). This guide co
 
 - **Customers** owns customer records and their business rules.
 - **Directory** owns tenants, user profiles, memberships, roles and access administration.
+- **Metadata** owns tenant custom field definitions and exposes registered entity metadata. Customers consumes `ICustomFieldService` from Platform.Core without referencing the Metadata implementation.
 - Each module has a separate Domain project referencing only `OpenNexus.Platform.Domain` and BCL.
 - Aggregate roots use factories, private setters and intention-revealing methods. MembershipRole is a child of Membership; external user identity is a value object.
 - Domain policies enforce tenant-bound grants, Owner protection and legal state changes independently of HTTP validation.
@@ -68,15 +69,16 @@ dotnet tool restore
 $env:ASPNETCORE_ENVIRONMENT = 'Development'
 dotnet ef database update --project src/Modules/Directory --startup-project src/Host/OpenNexusApi --context DirectoryDbContext
 dotnet ef database update --project src/Modules/Customers --startup-project src/Host/OpenNexusApi --context CustomersDbContext
+dotnet ef database update --project src/Modules/Metadata --startup-project src/Host/OpenNexusApi --context MetadataDbContext
 dotnet run --project src/Host/OpenNexusApi --launch-profile http
 ```
 
-Migrations are explicit; the host does not apply them automatically. Apply both contexts when upgrading. The DDD encapsulation migrations only update EF model metadata and migration history, without changing application tables or data.
+Migrations are explicit; the host does not apply them automatically. Apply all three contexts when upgrading. The Custom Fields migrations add `metadata.custom_field_definitions` and a GIN index to `customers.customers.CustomFields`, retaining existing customer values. Earlier DDD encapsulation migrations have no application table changes.
 
 - API: `http://localhost:5080`
 - OpenAPI JSON in Development: `http://localhost:5080/openapi/v1.json`
 - Liveness: `/health/live`
-- Readiness: `/health/ready`, checking connectivity and pending migrations for both contexts.
+- Readiness: `/health/ready`, checking connectivity and pending migrations for all three contexts.
 
 Stopping debugging leaves containers available for the next run. Use `docker compose stop` to stop dependencies, or `docker compose down` to remove containers/network while keeping named volumes.
 
@@ -178,11 +180,98 @@ Examples: [Directory.http](src/Host/OpenNexusApi/Directory.http).
 
 Customers list accepts `page`, `pageSize`, optional `search` and `status`. Search matches case-sensitive substrings in name/email. Status is `Lead`, `Active` or `Inactive`.
 
-Custom fields accept a JSON object up to 16384 characters. Typed field definitions and field-level permission rules are not implemented. Customer PUT replaces supplied record values and resets omitted customFields to an empty object.
+Custom fields accept a JSON object up to 16384 characters, with tenant definitions, value validation and field permissions described below. Customer PUT replaces writable active custom field values; protected, archived and historical unknown values are preserved.
 
 Examples: [OpenNexusApi.http](src/Host/OpenNexusApi/OpenNexusApi.http).
 
 Missing/invalid authentication returns 401, denied access returns 403, and records outside the current tenant return 404. Business conflicts and duplicate assignments return 409. Invalid request data returns 400 validation Problem Details.
+
+## Metadata and Custom Fields
+
+The first supported entity type is `customers.customer`. Modules register built-in metadata in code; tenants can add custom fields without changing C# entity properties or creating a migration for each field.
+
+| Method | Path | Access |
+| --- | --- | --- |
+| GET | `/api/metadata/entities` | Active membership; lists only entities the caller can read |
+| GET | `/api/metadata/entities/{entityType}` | Registered entity's read permission |
+| GET | `/api/custom-field-definitions?entityType=customers.customer` | `metadata.fields.read` |
+| GET | `/api/custom-field-definitions/{id}` | `metadata.fields.read` |
+| POST | `/api/custom-field-definitions` | `metadata.fields.create` |
+| PUT | `/api/custom-field-definitions/{id}` | `metadata.fields.update` |
+| DELETE | `/api/custom-field-definitions/{id}?expectedVersion=1` | `metadata.fields.delete` |
+
+Owner receives these registered permissions automatically. Other roles must be granted them explicitly. Administrative definition lists support `page`, `pageSize` (1-100) and `includeArchived`. IDs and keys are isolated by tenant; JWT supplies the tenant, never the input body.
+
+Create a definition using an active Owner token or a role with `metadata.fields.create`:
+
+```json
+{
+  "entityType": "customers.customer",
+  "key": "nip",
+  "type": "Text",
+  "configuration": {
+    "label": "Tax number",
+    "description": "Company tax identifier",
+    "required": true,
+    "displayOrder": 10,
+    "maxLength": 10
+  }
+}
+```
+
+The response contains the definition `id` and `version` (initially 1). Keys are lowercase snake_case, start with a letter and have at most 64 characters. They are unique per tenant/entity, including archived fields, and cannot collide with built-in field keys. Up to 100 definitions, including archived definitions, are supported per entity.
+
+| Type | JSON value | Configuration |
+| --- | --- | --- |
+| `Text` | String | Optional `maxLength` from 1 to 4096; default 4096 |
+| `Integer` | 64-bit integer number | Optional decimal `minimum` / `maximum` bounds |
+| `Decimal` | Number representable by .NET decimal | Optional `minimum` / `maximum` bounds |
+| `Boolean` | `true` or `false` | No text/numeric/choice constraints |
+| `Date` | String in `yyyy-MM-dd` format | Calendar-valid date |
+| `Select` | One configured string | Required `options` array |
+| `MultiSelect` | Array of distinct configured strings | Required `options` array |
+
+Choices support 1-100 distinct nonblank strings, each up to 100 characters. `required` rejects missing/null values, blank text and empty multiple-choice selections. Optional fields permit null. Values are not converted from strings to numbers or booleans. Value errors return HTTP 400 validation Problem Details with keys such as `CustomFields.nip`. Top-level duplicate custom field keys are rejected.
+
+Fetch `/api/metadata/entities/customers.customer` to obtain built-in fields (including type, required/read-only state, length/format and status choices), active custom fields, their validation settings and `isSchemaConfigured`. Custom fields also expose `canWrite`, which describes field-level grants; the caller still needs the relevant Customers operation permission. Hidden field definitions are omitted from this form metadata.
+
+### Field permissions and updates
+
+`configuration.readPermission` and `configuration.writePermission` may name existing registered permissions, or be null. A definition administrator may assign/remove/change a permission only while holding both the old and new configured permissions. A write requires both field read and write grants, plus the Customers create/update permission.
+
+Hidden values are removed from every customer response, including create/update results and paginated lists. Fields the caller cannot write are preserved when omitted from PUT; explicitly supplying one returns 403. If a required field is inaccessible and has no existing value, creation is denied. Filters on hidden fields return 403, including count queries.
+
+Update a definition with a complete configuration and its latest version:
+
+```json
+{
+  "expectedVersion": 1,
+  "configuration": { "label": "VAT number", "required": true, "maxLength": 12 },
+  "isActive": true
+}
+```
+
+PUT replaces configuration settings. Stale versions return 409. Entity type, key and type cannot change through this API. DELETE archives a definition and retains stored values and its reserved key. Restore it with PUT and `isActive: true` using its current version. Archived values remain readable under their read permission; new/changed values for archived fields are rejected.
+
+Validation applies to future writes. Making a field required or restricting choices does not rewrite existing records; affected writable fields must be corrected on the next customer update. Hidden/non-writable historical values remain preserved.
+
+### Existing JSON and scalar filters
+
+An entity with no definition history stays in legacy mode and accepts the existing bounded JSON object. Creating its first definition enables schema validation: new/changed unknown keys are rejected. Historical unknown values can be submitted unchanged and are retained when omitted. Archiving all definitions retains schema mode. Active writable fields keep PUT replacement semantics: omission removes their values (and fails if required).
+
+Customers list supports one equality condition, with `customValue` encoded as a JSON scalar:
+
+```http
+GET /api/customers?customField=nip&customValue=%221234567890%22
+GET /api/customers?customField=employees&customValue=42
+GET /api/customers?customField=is_partner&customValue=true
+```
+
+The field must be active, readable and defined for the current tenant; values must satisfy its scalar type and constraints. Null, array and object filters are rejected. Queries use parameterized JSONB containment in PostgreSQL, a GIN index and the normal tenant filter, before pagination/counting. `MultiSelect` filters, range filters, combined conditions and custom sorting are not implemented.
+
+Definition mutations hold an exclusive transaction advisory lock per tenant/entity. Customers writes hold the shared counterpart through commit and validate the latest committed definitions. Customer updates also lock their own tenant-filtered row to preserve protected values during concurrent edits. Dynamic value validation runs inside that transaction; the normal mediator pipeline validates request shape and access first.
+
+Examples: [Metadata.http](src/Host/OpenNexusApi/Metadata.http). Design and acceptance criteria: [metadata specification](specs/metadata-custom-fields.md).
 
 ## Production configuration
 
@@ -209,7 +298,7 @@ dotnet build OpenNexusApi.slnx
 dotnet test OpenNexusApi.slnx
 ```
 
-Domain unit tests require no database. API and direct-mediator integration tests use signed JWT validation and temporary PostgreSQL instances through Testcontainers, applying both module migrations. They cover validation, JSONB, access revocation, cross-tenant writes, foreign keys, escalation and concurrency rules. Architecture tests check project references and actual Domain assembly dependencies.
+Domain unit tests require no database. API and direct-mediator integration tests use signed JWT validation and temporary PostgreSQL instances through Testcontainers, applying all module migrations. They cover validation, JSONB, access revocation, cross-tenant writes, foreign keys, escalation, field permissions, scalar filters and schema/Owner concurrency rules. Architecture tests check project references and actual Domain assembly dependencies.
 
 If Docker CLI works on Windows but Testcontainers cannot connect to `docker_engine`, check `docker context inspect --format '{{.Endpoints.docker.Host}}'`. For the Docker Desktop Linux endpoint `dockerDesktopLinuxEngine`, use this session-only override in the URI format accepted by the .NET client:
 
@@ -224,6 +313,7 @@ Inspect model consistency after persistence changes:
 ```powershell
 dotnet ef migrations has-pending-model-changes --project src/Modules/Directory --startup-project src/Host/OpenNexusApi --context DirectoryDbContext
 dotnet ef migrations has-pending-model-changes --project src/Modules/Customers --startup-project src/Host/OpenNexusApi --context CustomersDbContext
+dotnet ef migrations has-pending-model-changes --project src/Modules/Metadata --startup-project src/Host/OpenNexusApi --context MetadataDbContext
 ```
 
 ## Adding a module
@@ -238,6 +328,8 @@ Read [AGENTS.md](AGENTS.md) and the [DDD skill](../.agents/skills/crm-ddd/SKILL.
 6. Register request validators or `AddInputValidation<TRequest,TInput>()`; paged queries use `PagedRequestValidator<T>`.
 7. Add projects to the solution and the module implementation reference to the host. Module discovery registers `IModule`; the host mediator generator discovers public messages and handlers from references.
 8. Add migrations, domain tests, API/security tests and architecture checks.
+
+For custom-field-capable entities, register `EntityMetadata`, consume the shared `ICustomFieldService`, and follow the Customers transaction/locking, validation and response-redaction pattern. Definition storage belongs to Metadata; do not query its DbContext from another module.
 
 Keep module implementation dependencies isolated. Extract public contract assemblies when cross-module communication needs them and update dependency tests precisely.
 

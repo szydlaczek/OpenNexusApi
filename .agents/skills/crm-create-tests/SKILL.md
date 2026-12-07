@@ -1,26 +1,26 @@
 ---
 name: crm-create-tests
-description: Dodaj testy zachowania i granic architektury OpenNexus, w szczególności API, migracji, uprawnień oraz izolacji odczytów i zapisów tenantów.
+description: Add OpenNexus behavior and architecture tests, especially for APIs, migrations, permissions and tenant isolation on reads and writes.
 ---
 
-# Testy funkcjonalności
+# Feature tests
 
-Przeczytaj [konwencje](../../../api/AGENTS.md), specyfikację i [ApiFixture](../../../api/tests/OpenNexusApi.Tests/Infrastructure/ApiFixture.cs). Dobierz testy do zmienianego zachowania oraz ryzyka.
+Read the [conventions](../../../api/AGENTS.md), specification and [ApiFixture](../../../api/tests/OpenNexusApi.Tests/Infrastructure/ApiFixture.cs). Choose tests according to the changed behavior and its risks.
 
-- Testy znajdują się w `api/tests/OpenNexusApi.Tests`. Reguły domenowe testuj jednostkowo, a SQL, migracje, JSONB i izolację persistence na rzeczywistym PostgreSQL przez Testcontainers.
-- Fabryki i metody agregatów muszą chronić reguły bez FluentValidation/HTTP. Sprawdź również bezpośredni `ISender.Send`: brak tożsamości/uprawnienia i niepoprawne dane nie mogą uruchomić zapisu. Nie wywołuj handlera bezpośrednio jako dowodu działania pipeline'u.
-- Fixture API korzysta z `WebApplicationFactory<Program>`, podpisanych JWT i chwilowego kontenera. Rozszerz fixture o nowy DbContext i jego migracje, jeżeli dodajesz moduł. Nie używaj lokalnej bazy Compose do testów automatycznych.
-- Sprawdź kryteria akceptacji: poprawny wynik, istotne błędy, brak uwierzytelnienia i uprawnienia. Dla encji firmowej użyj co najmniej dwóch tenantów i weryfikuj odczyt, listę oraz zapisy, również próbę nadpisania TenantId w danych wejściowych.
-- Zmiana zabezpieczeń persistence wymaga próby zapisu odłączonej encji z ID rekordu innej firmy i tenantem atakującego, aby sprawdzić warunek SQL zamiast wyłącznie filtra odczytu. Dodaj przypadki kluczy obcych dla nowych relacji firmowych.
-- Nie zastępuj rzeczywistej walidacji JWT testowym obejściem autoryzacji w testach zabezpieczeń. Tło nie ma HttpContext; jego tenantowy scope testuj osobno, gdy powstanie.
-- Testy architektury analizują ProjectReference i faktyczne referencje assembly Domain. Domain dopuszcza wyłącznie BCL i wspólny kernel, implementacja modułu Platform i własny Domain. Wprowadzając biblioteki kontraktów zachowaj zakaz zależności do implementacji innych modułów.
-- Weryfikuj zachowanie, nie identyczny kod, nazwy metod czy treść komentarzy. Zmiany dokumentacji i skilli wymagają kontroli formatu/odnośników, bez sztucznych testów aplikacji.
+- Tests live in `api/tests/OpenNexusApi.Tests`. Unit-test domain rules; test SQL, migrations, JSONB and persistence isolation on real PostgreSQL through Testcontainers.
+- Aggregate factories and methods must protect rules without FluentValidation/HTTP. Also test direct `ISender.Send`: missing identity/permission and invalid input must prevent writes. Calling a handler directly does not demonstrate pipeline behavior.
+- The API fixture uses `WebApplicationFactory<Program>`, signed JWTs and a temporary container. Extend it with the new DbContext and migrations when adding a module. Do not use the local Compose database for automated tests.
+- Verify acceptance criteria: successful outcomes, material errors, missing authentication and missing permission. For tenant-owned entities, use at least two tenants and check reads, lists and writes, including attempts to override TenantId in input.
+- Persistence security changes require an attempted write with a detached entity using another tenant's record ID and the attacking tenant's TenantId, to verify the SQL predicate rather than only the read filter. Add foreign-key cases for new tenant-owned relationships.
+- Do not replace real JWT validation with a test authorization bypass in security tests. Background work has no HttpContext; test its tenant scope separately when it is implemented.
+- Architecture tests inspect ProjectReference and actual Domain assembly references. Domain permits only BCL and the shared kernel; module implementations may reference Platform and their own Domain. When introducing contract assemblies, preserve the prohibition on references to other module implementations.
+- Verify behavior rather than matching implementation code, method names or comment text. Documentation and skill changes require format/link checks, without artificial application tests.
 
-Polecenia z katalogu `api`:
+Run from `api`:
 
 ```powershell
 dotnet build OpenNexusApi.slnx
 dotnet test OpenNexusApi.slnx
 ```
 
-Dla pracy nad konkretnym przypadkiem używaj `--filter` i pełnej nazwy testu. Raportuj faktycznie wykonane sprawdzenia, ich wynik oraz kontrole niewykonane z przyczyn środowiskowych; nie uznawaj braku Dockera za zaliczony test.
+When working on one case, use `--filter` with its fully qualified test name. Report the checks actually run, their results and checks blocked by the environment; missing Docker does not constitute a passing integration test.

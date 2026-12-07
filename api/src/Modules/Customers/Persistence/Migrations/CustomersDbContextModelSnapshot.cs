@@ -67,6 +67,11 @@ namespace OpenNexus.Modules.Customers.Persistence.Migrations
 
                     b.HasAlternateKey("TenantId", "Id");
 
+                    b.HasIndex("_customFields")
+                        .HasDatabaseName("IX_customers_CustomFields_gin");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("_customFields"), "gin");
+
                     b.HasIndex("TenantId", "Name");
 
                     b.ToTable("customers", "customers", t =>

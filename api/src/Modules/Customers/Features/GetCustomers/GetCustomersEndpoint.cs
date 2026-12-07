@@ -12,8 +12,9 @@ internal static class GetCustomersEndpoint
 {
     public static void Map(RouteGroupBuilder group)
     {
-        group.MapGet("", async (ISender sender, CancellationToken ct, int page = 1, int pageSize = 20, string? search = null, string? status = null) =>
-                Results.Ok(await sender.Send(new ListCustomersQuery(page, pageSize, search, status), ct)))
+        group.MapGet("", async (ISender sender, CancellationToken ct, int page = 1, int pageSize = 20, string? search = null,
+                string? status = null, string? customField = null, string? customValue = null) =>
+                Results.Ok(await sender.Send(new ListCustomersQuery(page, pageSize, search, status, customField, customValue), ct)))
             .WithName("GetCustomers").RequireAuthorization(CustomerPermissions.Read)
             .Produces<PagedResult<CustomerResponse>>().ProducesValidationProblem();
         group.MapGet("/{id:guid}", async (Guid id, ISender sender, CancellationToken ct) =>

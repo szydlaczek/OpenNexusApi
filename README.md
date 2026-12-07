@@ -2,7 +2,7 @@
 
 OpenNexusApi is a modular CRM backend built with .NET 10. It provides shared infrastructure for business modules and project instructions that help AI agents extend the application consistently.
 
-The current implementation includes **Customers** and **Directory & Access**. The frontend and additional CRM modules are planned.
+The current implementation includes **Customers**, **Directory & Access**, and **Metadata & Custom Fields**. The frontend and additional CRM modules are planned.
 
 ## Implemented features
 
@@ -47,6 +47,20 @@ The API validates external JWTs; it does not store passwords or issue tokens. JW
 
 Setup and examples: [backend guide](api/README.md) and [Directory.http](api/src/Host/OpenNexusApi/Directory.http).
 
+### Metadata & Custom Fields
+
+- Code-registered entity metadata for future dynamic forms, starting with `customers.customer`.
+- Tenant-specific field definitions with labels, descriptions, display order and validation settings.
+- Text, integer, decimal, boolean, ISO date, single choice and multiple choice types.
+- Required fields, text length, numeric bounds and configured choices validated on customer writes.
+- Field read/write permissions, response redaction and preservation of protected values during updates.
+- Versioned definition edits and archival without deleting stored customer values.
+- One scalar equality filter per Customers query, backed by a PostgreSQL JSONB GIN index.
+- Transactional schema locks coordinate definition changes with customer writes.
+- Legacy JSON data remains available; adding a definition enables validation of new and changed keys.
+
+API setup, lifecycle rules and examples: [Custom Fields guide](api/README.md#metadata-and-custom-fields), [Metadata.http](api/src/Host/OpenNexusApi/Metadata.http).
+
 ## Architecture
 
 ```text
@@ -88,6 +102,7 @@ OpenNexusApi/
           Contracts/
           Persistence/
         Directory/                # Same module boundaries
+        Metadata/                 # Definitions, metadata API and field validation
     tests/OpenNexusApi.Tests/
     specs/
 ```
@@ -125,10 +140,11 @@ dotnet tool restore
 $env:ASPNETCORE_ENVIRONMENT = 'Development'
 dotnet ef database update --project src/Modules/Directory --startup-project src/Host/OpenNexusApi --context DirectoryDbContext
 dotnet ef database update --project src/Modules/Customers --startup-project src/Host/OpenNexusApi --context CustomersDbContext
+dotnet ef database update --project src/Modules/Metadata --startup-project src/Host/OpenNexusApi --context MetadataDbContext
 dotnet run --project src/Host/OpenNexusApi --launch-profile http
 ```
 
-Migrations are applied explicitly, outside application startup. The DDD refactor includes metadata-only migrations with no table or data changes; apply them so readiness recognizes the current migration history.
+Migrations are applied explicitly, outside application startup. Apply all three contexts. The Custom Fields migrations add the definition table in the `metadata` schema and a GIN index to Customers JSONB; existing customer values are retained.
 
 Before using business endpoints, [configure the first administrator and create a tenant](api/README.md#first-administrator-and-tenant). Access requires a valid JWT, an active tenant, active membership and the relevant role permissions.
 
@@ -149,6 +165,9 @@ Before using business endpoints, [configure the first administrator and create a
 | GET / PUT | `/api/memberships/{id}` | Read / change membership access |
 | GET / POST | `/api/customers` | List / create customers |
 | GET / PUT / DELETE | `/api/customers/{id}` | Read / update / delete a customer |
+| GET | `/api/metadata/entities`, `/api/metadata/entities/{entityType}` | Readable entity and form metadata |
+| GET / POST | `/api/custom-field-definitions` | List / create tenant field definitions |
+| GET / PUT / DELETE | `/api/custom-field-definitions/{id}` | Read / versioned update / archive a field |
 
 ## Verification
 
@@ -159,7 +178,7 @@ dotnet build OpenNexusApi.slnx
 dotnet test OpenNexusApi.slnx
 ```
 
-Tests cover domain invariants without a database, direct mediator authorization/validation, API behavior, JWT signatures, revocation, tenant isolation, PostgreSQL foreign keys and concurrent Owner protection. Integration tests create their own PostgreSQL containers through Testcontainers. Architecture tests check project boundaries and domain assembly dependencies.
+Tests cover domain invariants without a database, direct mediator authorization/validation, API behavior, JWT signatures, revocation, tenant isolation, PostgreSQL foreign keys, concurrent Owner protection, custom value types, field permissions, JSONB filters and schema locks. Integration tests create their own PostgreSQL containers through Testcontainers. Architecture tests check project boundaries and domain assembly dependencies.
 
 ## AI-assisted development
 
@@ -171,7 +190,7 @@ Skills cover specifications, DDD, modules, entities, CRUD, permissions, subscrib
 
 - Contacts, Activities, Sales and further business modules.
 - Angular frontend, shared forms/tables and dashboards.
-- Custom-field definitions, typed validation, field permissions and indexing. JSONB storage already exists.
+- Further Custom Fields features: defaults, calculated/unique values, range queries, multiple combined filters, sorting and cross-module search.
 - User invitations, organization hierarchies within a tenant and deployment-specific identity-provider setup.
 - Redis application caching, RabbitMQ transport and Transactional Outbox. Containers are ready; application integrations are pending.
 - Cross-module search, OpenSearch/pgvector, workflows and UI extension slots.
@@ -179,4 +198,4 @@ Skills cover specifications, DDD, modules, entities, CRUD, permissions, subscrib
 
 The current event bus is in memory and publishes after database save. It provides no durable delivery, retry or atomic save-and-publish guarantee. Mediator handles application requests inside the process; it does not add a message broker transport.
 
-Design documents: [platform foundation](api/specs/platform-foundation.md), [Directory & Access](api/specs/directory-access.md), [DDD refactor](api/specs/ddd-refactor.md), [local infrastructure](api/specs/local-infrastructure.md), and [AI development](api/specs/ai-development.md).
+Design documents: [platform foundation](api/specs/platform-foundation.md), [Directory & Access](api/specs/directory-access.md), [Metadata & Custom Fields](api/specs/metadata-custom-fields.md), [DDD refactor](api/specs/ddd-refactor.md), [local infrastructure](api/specs/local-infrastructure.md), and [AI development](api/specs/ai-development.md).

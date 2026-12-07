@@ -1,18 +1,18 @@
 ---
 name: crm-create-crud
-description: Implementuj lub rozszerz endpointy CRUD OpenNexus jako Minimal API i Vertical Slice z DTO, walidacją i autoryzacją.
+description: Implement or extend OpenNexus CRUD endpoints using Minimal API and vertical slices with DTOs, validation and authorization.
 ---
 
-# Endpointy CRUD
+# CRUD endpoints
 
-Przeczytaj [konwencje](../../../api/AGENTS.md), specyfikację i [referencyjny slice tworzenia klienta](../../../api/src/Modules/Customers/Features/CreateCustomer/CreateCustomerEndpoint.cs).
+Read the [conventions](../../../api/AGENTS.md), feature specification and [reference customer creation slice](../../../api/src/Modules/Customers/Features/CreateCustomer/CreateCustomerEndpoint.cs).
 
-- Każda operacja ma slice w `Features/<Operacja>` i jest mapowana przez właściciela modułu. Stosuj [crm-ddd](../crm-ddd/SKILL.md): endpoint wysyła żądanie przez Mediator, handler koordynuje operację, a agregat chroni reguły domenowe.
-- Używaj wejściowych i wyjściowych DTO w `Contracts`; nie binduj encji EF. W danych wejściowych nie udostępniaj `TenantId`, znaczników czasu ani pól zastrzeżonych dla serwera.
-- Rejestruj walidatory komend i zapytań w pipeline FluentValidation, np. `AddInputValidation<TCommand,TInput>()`, a dla list `PagedRequestValidator<T>`. Wyjątki walidacji są mapowane na ValidationProblem na granicy HTTP. Nie dodawaj ponownie filtrów endpointów. Określ reguły dla pól opcjonalnych oraz semantykę aktualizacji: bieżący `PUT` Customers zastępuje wartości, w tym Custom Fields.
-- Mapuj jawne uprawnienia dla każdej operacji. Wszystkie odczyty i zapisy przechodzą przez tenantowy DbContext; brak rekordu w bieżącym tenancie daje 404 także wtedy, gdy identyfikator istnieje w innej firmie.
-- Lista ma walidowaną paginację, limit rozmiaru strony i stabilne sortowanie. Filtry oraz total count podlegają temu samemu ograniczeniu tenanta; parametry sortowania mapuj do dozwolonych pól.
-- Tworzenie zwraca 201 z `Location`, odczyt/aktualizacja 200, skuteczne usunięcie 204. Dodatkowe błędy domenowe opisz w specyfikacji i OpenAPI zgodnie z rzeczywistym zachowaniem.
-- Przekazuj `CancellationToken` do zapytań i zapisów. Nie deklaruj atomowości zapisu i publikacji przez obecny InProcessEventBus; niezawodne skutki biznesowe wymagają Outbox.
+- Give each operation a slice in `Features/<Operation>`, mapped by its owning module. Follow [crm-ddd](../crm-ddd/SKILL.md): the endpoint sends a request through Mediator, the handler coordinates the operation, and the aggregate protects domain rules.
+- Use input and output DTOs in `Contracts`; do not bind EF entities. Keep `TenantId`, audit timestamps and server-owned fields out of input DTOs.
+- Register command and query validators in the FluentValidation pipeline, for example `AddInputValidation<TCommand,TInput>()` and `PagedRequestValidator<T>` for lists. Validation exceptions map to ValidationProblem at the HTTP boundary. Do not reintroduce endpoint validation filters. Customers `PUT` replaces active writable Custom Fields while preserving protected, archived and historical unknown values according to the [metadata specification](../../../api/specs/metadata-custom-fields.md). Validate values against the current schema under a transaction lock; redact fields according to access permissions in every response, including write results and lists.
+- Map explicit permissions for each operation. All reads and writes go through the tenant DbContext; a record missing from the current tenant returns 404 even when its ID exists in another tenant.
+- Lists have validated pagination, a page-size limit and stable ordering. Apply the same tenant restriction to filters and total counts; map requested sorting to allowed fields.
+- Creation returns 201 with `Location`, reads/updates return 200, and successful deletion returns 204. Document additional domain failures in the specification and OpenAPI according to actual behavior.
+- Pass `CancellationToken` to queries and writes. Do not claim atomic save-and-publish behavior for the current InProcessEventBus; reliable business side effects require an Outbox.
 
-Uzupełnij plik żądań `.http` i testy API. Sprawdź walidację, limity listy, 401/403, brak możliwości nadpisania tenanta oraz odczyt/aktualizację/usunięcie rekordu innej firmy.
+Update the `.http` request file and API tests. Verify validation, list limits, 401/403 responses, protection against tenant overrides, and read/update/delete attempts against another tenant's record.

@@ -1,0 +1,103 @@
+@host = http://localhost:5080
+@token = paste-active-owner-token-here
+@fieldId = 00000000-0000-0000-0000-000000000000
+@fieldVersion = 1
+@customerId = 00000000-0000-0000-0000-000000000000
+
+### List registered entities the current member can read
+GET {{host}}/api/metadata/entities
+Authorization: Bearer {{token}}
+
+### Form metadata with readable fields and field-level write capabilities
+GET {{host}}/api/metadata/entities/customers.customer
+Authorization: Bearer {{token}}
+
+### Create a required text field; copy response id/version above
+POST {{host}}/api/custom-field-definitions
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "entityType": "customers.customer",
+  "key": "nip",
+  "type": "Text",
+  "configuration": {
+    "label": "Tax number",
+    "description": "Company tax identifier",
+    "required": true,
+    "displayOrder": 10,
+    "maxLength": 10
+  }
+}
+
+### Add a bounded integer field (optional)
+POST {{host}}/api/custom-field-definitions
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "entityType": "customers.customer",
+  "key": "employees",
+  "type": "Integer",
+  "configuration": { "label": "Employees", "minimum": 0, "maximum": 100000 }
+}
+
+### Add a choice field with a write permission (optional)
+POST {{host}}/api/custom-field-definitions
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "entityType": "customers.customer",
+  "key": "segment",
+  "type": "Select",
+  "configuration": {
+    "label": "Segment",
+    "options": ["standard", "premium"],
+    "writePermission": "customers.delete"
+  }
+}
+
+### Paginated administrative definitions, including archived entries
+GET {{host}}/api/custom-field-definitions?entityType=customers.customer&page=1&pageSize=20&includeArchived=true
+Authorization: Bearer {{token}}
+
+### Definition details and current version
+GET {{host}}/api/custom-field-definitions/{{fieldId}}
+Authorization: Bearer {{token}}
+
+### Customer write uses current tenant definitions; run after creating the NIP field
+POST {{host}}/api/customers
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Example company",
+  "customFields": { "nip": "1234567890" }
+}
+
+### Invalid value -> 400 with CustomFields.nip validation errors
+POST {{host}}/api/customers
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "name": "Invalid value", "customFields": { "nip": 123 } }
+
+### JSON scalar equality filter; quotes around the text value are URL-encoded
+GET {{host}}/api/customers?customField=nip&customValue=%221234567890%22
+Authorization: Bearer {{token}}
+
+### Update replaces the full configuration; stale versions -> 409
+PUT {{host}}/api/custom-field-definitions/{{fieldId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "expectedVersion": {{fieldVersion}},
+  "configuration": { "label": "VAT number", "required": true, "maxLength": 12 },
+  "isActive": true
+}
+
+### Archive without deleting stored values; use latest version
+DELETE {{host}}/api/custom-field-definitions/{{fieldId}}?expectedVersion={{fieldVersion}}
+Authorization: Bearer {{token}}

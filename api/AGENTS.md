@@ -7,7 +7,8 @@
 - JWT uwierzytelnia zewnętrzną tożsamość `(iss, sub)` i wskazuje `tenant_id`. Directory zarządza profilami, firmami, członkostwami i rolami; dostęp rozstrzyga baza przy każdym żądaniu. Claimy `permission`/`role` nie nadają praw.
 - Pierwsze firmy tworzą tylko pary Issuer/Subject z `Directory:ProvisioningAdministrators` (domyślnie pusto). Nie dodawaj automatycznego administratora deweloperskiego ani obejścia dostępu do danych innych firm.
 - Redis i RabbitMQ są uruchamiane przez lokalny Compose; aplikacja nie ma jeszcze cache Redis ani transportu RabbitMQ/Outbox.
-- Nie ma jeszcze frontendu, generatorów `dotnet new crm-*`, silnika rozszerzeń, definicji Custom Fields, `ISearchProvider`, wyszukiwarki ani silnika workflow. Zweryfikuj stan kodu przed ich wykorzystaniem.
+- Metadata udostępnia rejestr encji oraz tenantowe definicje Custom Fields, walidację, prawa pól i filtry skalarne Customers. Kontrakty `EntityMetadata`/`ICustomFieldService` są w Platform.Core; szczegóły w [specyfikacji](specs/metadata-custom-fields.md).
+- Nie ma jeszcze frontendu, generatorów `dotnet new crm-*`, silnika rozszerzeń UI, `ISearchProvider`, wyszukiwarki ani silnika workflow. Zweryfikuj stan kodu przed ich wykorzystaniem.
 
 ## Architektura
 
@@ -34,6 +35,7 @@
 - Rejestruj nazwy i polityki przez `services.AddPermissions(...)`, aby katalog uprawnień i Owner widziały nowe operacje. Platform.Security korzysta z kontraktu `IUserAccessService`, którego implementację dostarcza Directory.
 - Tenant i UserProfile są globalnymi korzeniami Directory. Zapytania o własne firmy mogą świadomie używać `IgnoreQueryFilters` wyłącznie po zweryfikowanym issuer/subject. Zmiany członkostw/ról wymagają transakcyjnej blokady bieżącego tenanta i ochrony ostatniego aktywnego Owner.
 - Używaj DTO, FluentValidation, paginacji z limitem i UTC dla znaczników czasu.
+- Encje z Custom Fields rejestrują metadane w module. Zapisy pobierają aktualny `ICustomFieldSchema` pod współdzieloną transakcyjną blokadą `EntitySchemaLocks`, wywołują `PrepareWrite` i zachowują chronione wartości. Każda odpowiedź przechodzi przez `Read`; filtry wymagają prawa odczytu pola. Zmiany definicji należą do Metadata i korzystają z blokady wyłącznej. Nie odwołuj się do DbContext Metadata z innego modułu.
 - Nie zapisuj sekretów ani tokenów w repozytorium. Wersje NuGet zmieniaj w `Directory.Packages.props`.
 - InProcessEventBus nie ma gwarancji dostawy; przed niezawodnymi skutkami biznesowymi zaimplementuj Transactional Outbox.
 
@@ -49,6 +51,8 @@
 ## Dobór skilla
 
 Skille są wersjonowane razem z repozytorium w `../.agents/skills/`. Dla zadania przekrojowego dobierz potrzebne skille; nie wykonuj automatycznie całego katalogu.
+
+Write and maintain all project skills in English, including YAML descriptions, headings, instructions, examples and any supporting resources. This applies to both new skills and updates to existing skills.
 
 | Zadanie | Instrukcja |
 | --- | --- |

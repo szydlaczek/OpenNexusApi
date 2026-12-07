@@ -7,7 +7,7 @@ description: Model and refactor OpenNexus backend features with DDD aggregates, 
 
 Read [backend conventions](../../../api/AGENTS.md), the feature specification, and [the DDD design](../../../api/specs/ddd-refactor.md). Keep the modular monolith and vertical slices inside each bounded context.
 
-- Treat Directory and Customers as separate bounded contexts. Their Domain projects depend only on `OpenNexus.Platform.Domain` and BCL. Keep HTTP, EF Core, dependency injection, FluentValidation, Mediator and principal/claim handling outside Domain.
+- Treat Directory, Customers and Metadata as separate bounded contexts. Their Domain projects depend only on `OpenNexus.Platform.Domain` and BCL. Keep HTTP, EF Core, dependency injection, FluentValidation, Mediator and principal/claim handling outside Domain.
 - Identify aggregate roots and the invariants each root owns before changing code. Use factories and intention-revealing methods; keep setters, child constructors and mutable collections private. Use value objects for identity or values whose equality and validity matter. Do not invent aggregates or repositories solely to match a pattern.
 - Aggregate methods enforce invariants even when called without HTTP or a validator. FluentValidation checks request shape and application input; it does not replace domain rules. Shared rules should have a single maintained definition where practical.
 - Cross-aggregate rules use domain policies and facts obtained by the application within the required consistency boundary. The last Owner rule needs current membership facts under the existing tenant transaction lock; a domain method alone cannot prevent concurrent demotions.

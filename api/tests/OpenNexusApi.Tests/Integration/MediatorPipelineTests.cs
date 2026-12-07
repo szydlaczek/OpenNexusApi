@@ -9,6 +9,11 @@ using OpenNexus.Modules.Customers.Features.GetCustomers;
 using OpenNexus.Modules.Customers.Permissions;
 using OpenNexus.Platform.Application;
 using OpenNexusApi.Tests.Infrastructure;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using OpenNexus.Modules.Metadata.Contracts;
+using OpenNexus.Modules.Metadata.Permissions;
 
 namespace OpenNexusApi.Tests.Integration;
 
@@ -64,6 +69,25 @@ public sealed class MediatorPipelineTests(ApiFixture fixture) : IClassFixture<Ap
             await Assert.ThrowsAsync<AuthenticationRequiredException>(() => sender.Send(new ListCustomersQuery()).AsTask());
         }
         finally { accessor.HttpContext = previous; }
+    }
+
+    [Fact]
+    public async Task Direct_send_cannot_bypass_custom_field_validation()
+    {
+        var tenant = Guid.NewGuid();
+        using var token = fixture.Client(tenant, CustomerPermissions.All.Concat(MetadataPermissions.All));
+        var created = await token.PostAsJsonAsync("/api/custom-field-definitions",
+            new CreateFieldInput("customers.customer", "required_number", "Integer", new("Number", Required: true)));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        using var input = JsonDocument.Parse("{\"required_number\":\"invalid\"}");
+        await InAuthenticatedScope(token, async sender =>
+        {
+            var failure = await Assert.ThrowsAsync<ValidationException>(() => sender.Send(
+                new CreateCustomerCommand(new CustomerInput("Invalid direct write", CustomFields: input.RootElement))).AsTask());
+            Assert.Contains(failure.Errors, error => error.PropertyName == "CustomFields.required_number");
+        });
+        await using var db = fixture.DbContext(tenant);
+        Assert.Empty(db.Customers);
     }
 
     private async Task InAuthenticatedScope(HttpClient token, Func<ISender, Task> action)

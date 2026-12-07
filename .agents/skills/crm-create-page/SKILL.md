@@ -1,18 +1,18 @@
 ---
 name: crm-create-page
-description: Utwórz lub rozszerz stronę Angular dla modułu OpenNexus, dopasowując formularze, listy i dostęp do rzeczywistego frontendu oraz API.
+description: Create or extend an Angular page for an OpenNexus module, aligning forms, lists and access control with the actual frontend and API.
 ---
 
-# Strona modułu
+# Module pages
 
-Przeczytaj [konwencje](../../../api/AGENTS.md), specyfikację strony oraz istniejące instrukcje frontendu, jeśli aplikacja już powstała.
+Read the [conventions](../../../api/AGENTS.md), page specification and existing frontend instructions if the application has been created.
 
-- W tej wersji repozytorium istnieje backend; nie ma jeszcze aplikacji Angular ani komponentów `CrudPage`, `CrudForm`, `PermissionGuard` i dynamicznego menu. Przed ich użyciem znajdź rzeczywistą implementację.
-- Jeśli zadanie obejmuje utworzenie frontendu, uwzględnij jego fundament w specyfikacji i zastosuj wybrany stack. Jeśli dotyczy tylko backendu, ogranicz pracę do potrzebnego kontraktu strony/API i nie dodawaj aplikacji UI przy okazji.
-- W istniejącej aplikacji wykorzystuj jej komponenty tabel, formularzy i mechanizm routingu zamiast budować drugi system. Konfigurację generycznego CRUD stosuj tylko wtedy, gdy platforma ma działający renderer i model definicji.
-- Powiąż formularz z wejściowym DTO oraz walidacją API. Nie wysyłaj TenantId ani audytu jako edytowalnych pól. Definicje dynamicznych pól muszą pochodzić z faktycznego kontraktu; obecny JSONB nie jest takim kontraktem.
-- Lista korzysta z paginacji, filtrowania i sortowania serwera. Opisz stany ładowania, błędu, braku wyników, braku dostępu i konfliktu aktualizacji, jeśli API go obsługuje.
-- Kontroluj widoczność akcji według tych samych nazw uprawnień co backend, zachowując autoryzację po stronie API. Nie utrwalaj identyfikatora firmy z dowolnego formularza jako źródła bezpieczeństwa.
-- Zachowuj dostępne etykiety, obsługę klawiatury i komunikaty błędów przy właściwych polach. Rejestruj trasę i menu zgodnie z istniejącym mechanizmem; nie zakładaj istnienia rejestru bez sprawdzenia kodu.
+- This repository currently contains the backend; there is no Angular application or implementation of `CrudPage`, `CrudForm`, `PermissionGuard` or dynamic menus yet. Locate real implementations before using them.
+- If the task includes creating the frontend, include that foundation in the specification and use the chosen stack. If the task covers only the backend, limit work to the necessary page/API contract and do not add a UI application as a side effect.
+- In an existing application, reuse its tables, forms and routing instead of creating a second system. Use generic CRUD configuration only when the platform has a working renderer and definition model.
+- Bind the form to input DTOs and API validation. Do not submit TenantId or audit values as editable fields. Dynamic field definitions must come from the actual metadata API contract; raw JSONB alone is not that contract.
+- Lists use server pagination, filtering and sorting. Describe loading, error, empty-result, access-denied and update-conflict states where supported by the API.
+- Control action visibility using the same permission names as the backend while retaining API authorization. Never treat a tenant identifier entered in an arbitrary form as a trusted security source.
+- Provide accessible labels, keyboard interaction and errors next to the relevant fields. Register routes and menus through the existing mechanism; inspect the code before assuming a registry exists.
 
-Zweryfikuj podstawowy scenariusz użytkownika, błędy walidacji, paginację i brak uprawnienia. Użyj testów UI dostępnych w projekcie; Playwright pozostaje planem do czasu dodania działającego frontendu i jego konfiguracji testowej.
+Verify the main user flow, validation errors, pagination and missing permissions. Use UI tests available in the project; Playwright remains planned until a working frontend and its test configuration exist.

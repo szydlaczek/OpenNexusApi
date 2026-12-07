@@ -29,5 +29,6 @@ public sealed class CustomersDbContext(
         customer.Ignore(entity => entity.CustomFields);
         customer.Property<System.Text.Json.JsonDocument>("_customFields").HasColumnName("CustomFields").HasColumnType("jsonb").IsRequired();
         customer.HasIndex(entity => new { entity.TenantId, entity.Name });
+        customer.HasIndex("_customFields").HasDatabaseName("IX_customers_CustomFields_gin").HasMethod("gin");
     }
 }
