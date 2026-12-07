@@ -9,7 +9,7 @@
 - `OpenNexusApi` jako host i solution; `OpenNexus.Platform.*` i `OpenNexus.Modules.*` jako biblioteki.
 - Wspólny rdzeń zawiera kontrakty modułów, zdarzeń, tenantów i paginacji.
 - Odkrywanie modułów przez skanowanie bibliotek z prefiksem `OpenNexus.Modules.` z katalogu wyjściowego. Biblioteki są zaufanym kodem aplikacji, nie pluginami ładowanymi od użytkowników.
-- Endpointy wysyłają komendy/zapytania przez Mediator; handlery koordynują aplikację i wywołują agregaty w osobnych projektach Domain. Wspólne behaviors realizują autoryzację i FluentValidation także poza HTTP. Szczegóły: [DDD i CQRS](ddd-refactor.md).
+- Endpointy wykonują komendy/zapytania przez Wolverine InvokeAsync; handlery koordynują aplikację i wywołują agregaty w osobnych projektach Domain. Wspólne middleware realizuje autoryzację i sekwencyjny FluentValidation także poza HTTP. Szczegóły: [DDD i CQRS](ddd-refactor.md), [Wolverine](wolverine-refactor.md).
 - Uwierzytelnianie JWT przez dostawcę tożsamości; autoryzacja przez bieżące członkostwa i role w bazie Directory. Claimy permission nie nadają praw. Bez lokalnego mechanizmu haseł i wydawania tokenów. Zakres opisuje [Directory & Access](directory-access.md).
 - Tenant pochodzi z jednego podpisanego claimu `tenant_id`. Izolacja opiera się na query filter, kontroli zapisów i `TenantId` w predykacie SQL UPDATE/DELETE. Nowe relacje między encjami firmowymi wymagają kluczy obcych `(TenantId, Id)`.
 - SQL bezpośredni, `ExecuteUpdate`/`ExecuteDelete` oraz `IgnoreQueryFilters` nie są publiczną ścieżką dostępu do danych. Ich ewentualne użycie wymaga osobnego przeglądu izolacji i testów. PostgreSQL RLS pozostaje kolejnym możliwym poziomem ochrony.
@@ -37,7 +37,7 @@
 1. Katalog tenantów, profile użytkowników, członkostwa i role zostały zrealizowane w [Directory & Access MVP](directory-access.md). Pozostają log audytowy, zaproszenia i integracja wybranego dostawcy tożsamości w docelowym środowisku.
 2. Generyczny silnik CRUD oraz aplikacja Angular i współdzielone komponenty formularzy/tabel.
 3. [Metadane i Custom Fields](metadata-custom-fields.md) udostępniają tenantowe definicje, walidację typów, uprawnienia pól, archiwizację, filtr skalarny i indeks GIN. Legacy JSONB pozostaje obsługiwany do konfiguracji schematu; brak jeszcze frontendu konfiguratora, zaawansowanego filtrowania, rejestru rozszerzeń UI, widget injection i dynamicznego menu.
-4. Szablony `dotnet new crm-module`, OpenSpec i dalsze testy architektury. Instrukcje agentów, 14 skilli (w tym DDD), szablon specyfikacji i testy granic Domain są już dostępne; zakres opisuje [rozwój przez AI](ai-development.md).
+4. Szablony `dotnet new crm-module`, OpenSpec i dalsze testy architektury. Instrukcje agentów, 15 skilli w języku angielskim (w tym DDD i Wolverine), szablon specyfikacji i testy granic Domain są już dostępne; zakres opisuje [rozwój przez AI](ai-development.md).
 5. Moduły Contacts, Activities i Sales; kontrakty współpracy między modułami.
 6. Transactional Outbox, integracja transportu RabbitMQ i cache Redis, OpenSearch/pgvector i `ISearchProvider`, workflows, powiadomienia i SignalR. Kontenery Redis/RabbitMQ są już dostępne w lokalnym Compose i uruchamiane przez profil Visual Studio; integracje aplikacyjne pozostają do implementacji.
 7. Telemetria OpenTelemetry/Grafana, generowanie klienta API przez NSwag, testy UI Playwright, pipeline wdrożeniowy i kolejne moduły biznesowe.

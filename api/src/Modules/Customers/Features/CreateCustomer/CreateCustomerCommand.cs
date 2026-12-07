@@ -1,4 +1,3 @@
-using Mediator;
 using OpenNexus.Modules.Customers.Contracts;
 using OpenNexus.Modules.Customers.Domain;
 using OpenNexus.Modules.Customers.Permissions;
@@ -14,7 +13,6 @@ namespace OpenNexus.Modules.Customers.Features.CreateCustomer;
 public sealed record CreateCustomerCommand(CustomerInput Input) : PermissionRequest<CustomerResponse>(CustomerPermissions.Create), IHasInput<CustomerInput>;
 
 public sealed class CreateCustomerHandler(CustomersDbContext db, ITenantContext tenant, IEventBus events, ICustomFieldService fields)
-    : IRequestHandler<CreateCustomerCommand, CustomerResponse>
 {
     public async ValueTask<CustomerResponse> Handle(CreateCustomerCommand request, CancellationToken cancellationToken)
     {

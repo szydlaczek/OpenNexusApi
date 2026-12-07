@@ -1,4 +1,3 @@
-using Mediator;
 using Microsoft.EntityFrameworkCore;
 using OpenNexus.Modules.Customers.Contracts;
 using OpenNexus.Modules.Customers.Permissions;
@@ -13,7 +12,7 @@ namespace OpenNexus.Modules.Customers.Features.UpdateCustomer;
 public sealed record UpdateCustomerCommand(Guid Id, CustomerInput Input)
     : PermissionRequest<CustomerResponse?>(CustomerPermissions.Update), IHasInput<CustomerInput>;
 
-public sealed class UpdateCustomerHandler(CustomersDbContext db, ITenantContext tenant, ICustomFieldService fields) : IRequestHandler<UpdateCustomerCommand, CustomerResponse?>
+public sealed class UpdateCustomerHandler(CustomersDbContext db, ITenantContext tenant, ICustomFieldService fields)
 {
     public async ValueTask<CustomerResponse?> Handle(UpdateCustomerCommand request, CancellationToken cancellationToken)
     {

@@ -1,4 +1,3 @@
-using Mediator;
 using Microsoft.EntityFrameworkCore;
 using OpenNexus.Modules.Directory.Contracts;
 using OpenNexus.Modules.Directory.Domain;
@@ -19,12 +18,12 @@ public sealed record CreateRoleCommand(RoleInput Input) : PermissionRequest<Role
 public sealed record UpdateRoleCommand(Guid Id, RoleInput Input) : PermissionRequest<RoleResponse?>(DirectoryPermissions.RolesManage), IHasInput<RoleInput>;
 public sealed record DeleteRoleCommand(Guid Id) : PermissionRequest<bool>(DirectoryPermissions.RolesManage);
 
-public sealed class GetPermissionsHandler(PermissionCatalog catalog) : IRequestHandler<GetPermissionsQuery, IReadOnlyList<string>>
+public sealed class GetPermissionsHandler(PermissionCatalog catalog)
 {
     public ValueTask<IReadOnlyList<string>> Handle(GetPermissionsQuery request, CancellationToken ct) => ValueTask.FromResult(catalog.All);
 }
 
-public sealed class GetRoleHandler(DirectoryDbContext db, DirectoryOperations operations) : IRequestHandler<GetRoleQuery, RoleResponse?>
+public sealed class GetRoleHandler(DirectoryDbContext db, DirectoryOperations operations)
 {
     public async ValueTask<RoleResponse?> Handle(GetRoleQuery request, CancellationToken ct)
     {
@@ -34,7 +33,6 @@ public sealed class GetRoleHandler(DirectoryDbContext db, DirectoryOperations op
 }
 
 public sealed class ListRolesHandler(DirectoryDbContext db, DirectoryOperations operations)
-    : IRequestHandler<ListRolesQuery, PagedResult<RoleResponse>>
 {
     public async ValueTask<PagedResult<RoleResponse>> Handle(ListRolesQuery request, CancellationToken ct)
     {
@@ -46,7 +44,7 @@ public sealed class ListRolesHandler(DirectoryDbContext db, DirectoryOperations 
     }
 }
 
-public sealed class CreateRoleHandler(DirectoryDbContext db, DirectoryOperations operations) : IRequestHandler<CreateRoleCommand, RoleResponse>
+public sealed class CreateRoleHandler(DirectoryDbContext db, DirectoryOperations operations)
 {
     public async ValueTask<RoleResponse> Handle(CreateRoleCommand request, CancellationToken ct)
     {
@@ -61,7 +59,7 @@ public sealed class CreateRoleHandler(DirectoryDbContext db, DirectoryOperations
     }
 }
 
-public sealed class UpdateRoleHandler(DirectoryDbContext db, DirectoryOperations operations) : IRequestHandler<UpdateRoleCommand, RoleResponse?>
+public sealed class UpdateRoleHandler(DirectoryDbContext db, DirectoryOperations operations)
 {
     public async ValueTask<RoleResponse?> Handle(UpdateRoleCommand request, CancellationToken ct)
     {
@@ -76,7 +74,7 @@ public sealed class UpdateRoleHandler(DirectoryDbContext db, DirectoryOperations
     }
 }
 
-public sealed class DeleteRoleHandler(DirectoryDbContext db, DirectoryOperations operations) : IRequestHandler<DeleteRoleCommand, bool>
+public sealed class DeleteRoleHandler(DirectoryDbContext db, DirectoryOperations operations)
 {
     public async ValueTask<bool> Handle(DeleteRoleCommand request, CancellationToken ct)
     {

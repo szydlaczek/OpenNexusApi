@@ -1,4 +1,3 @@
-using Mediator;
 using Microsoft.EntityFrameworkCore;
 using OpenNexus.Modules.Customers.Permissions;
 using OpenNexus.Modules.Customers.Persistence;
@@ -7,7 +6,7 @@ using OpenNexus.Platform.Application;
 namespace OpenNexus.Modules.Customers.Features.DeleteCustomer;
 
 public sealed record DeleteCustomerCommand(Guid Id) : PermissionRequest<bool>(CustomerPermissions.Delete);
-public sealed class DeleteCustomerHandler(CustomersDbContext db) : IRequestHandler<DeleteCustomerCommand, bool>
+public sealed class DeleteCustomerHandler(CustomersDbContext db)
 {
     public async ValueTask<bool> Handle(DeleteCustomerCommand request, CancellationToken cancellationToken)
     {

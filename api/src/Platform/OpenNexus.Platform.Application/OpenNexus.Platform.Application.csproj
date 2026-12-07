@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../OpenNexus.Platform.Core/OpenNexus.Platform.Core.csproj" />
-    <PackageReference Include="Mediator.Abstractions" />
+    <PackageReference Include="WolverineFx" />
     <PackageReference Include="FluentValidation" />
   </ItemGroup>
 </Project>

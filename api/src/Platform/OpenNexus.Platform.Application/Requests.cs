@@ -1,12 +1,11 @@
-using Mediator;
-
 namespace OpenNexus.Platform.Application;
 
 public sealed record RequestAccess(bool RequiresActiveMembership, string? Permission = null);
-public interface IApplicationRequest<out TResponse> : IRequest<TResponse>
+public interface IApplicationRequest
 {
     RequestAccess Access { get; }
 }
+public interface IApplicationRequest<out TResponse> : IApplicationRequest;
 
 public abstract record IdentityRequest<TResponse> : IApplicationRequest<TResponse>
 {

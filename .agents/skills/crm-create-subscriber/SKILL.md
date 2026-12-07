@@ -7,6 +7,8 @@ description: Add an OpenNexus event subscriber with the correct DI scope, tenant
 
 Read the [conventions](../../../api/AGENTS.md), event contract and [InProcessEventBus](../../../api/src/Platform/OpenNexus.Platform.Events/InProcessEventBus.cs).
 
+Wolverine currently dispatches application commands/queries, as described in [crm-wolverine](../crm-wolverine/SKILL.md). The `IEventBus` below remains separate; adopting Wolverine does not itself migrate event subscribers or enable durable transport. Change that boundary only when the task requests event integration.
+
 - The published contract belongs to the event owner's public `Contracts`; extract it into a separate assembly when another module needs to consume it. Do not reference the publishing module's implementation.
 - Implement `IEventHandler<TEvent>.HandleAsync(TEvent, CancellationToken)` in `Subscribers`, and register `AddScoped<IEventHandler<TEvent>, ...>` in the module.
 - The current bus executes handlers sequentially in the request scope, and an exception stops further delivery. It has no persistence, retries, deduplication or delivery guarantee; publishing after `SaveChanges` does not roll back the save when a handler fails.

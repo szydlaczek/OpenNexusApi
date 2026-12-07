@@ -8,6 +8,6 @@ Dla nowej funkcjonalności przygotuj specyfikację w `api/specs/` na podstawie [
 
 Stan platformy i zasady pracy opisują [specyfikacja fundamentu](api/specs/platform-foundation.md) oraz [specyfikacja rozwoju przez AI](api/specs/ai-development.md).
 
-Dla modelowania i implementacji logiki biznesowej stosuj [crm-ddd](.agents/skills/crm-ddd/SKILL.md): osobne domeny modułów, agregaty i niezmienniki, komendy/zapytania przez Mediator oraz walidacja FluentValidation w pipeline. README repozytorium i backendu utrzymuj w języku angielskim.
+Dla modelowania i implementacji logiki biznesowej stosuj [crm-ddd](.agents/skills/crm-ddd/SKILL.md) i [crm-wolverine](.agents/skills/crm-wolverine/SKILL.md): osobne domeny modułów, agregaty i niezmienniki, komendy/zapytania przez Wolverine oraz autoryzacja i FluentValidation w middleware. README repozytorium i backendu utrzymuj w języku angielskim.
 
 Write and maintain all project skills in English, including YAML descriptions, headings, instructions, examples and any supporting resources. This applies to both new skills and updates to existing skills.

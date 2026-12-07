@@ -13,22 +13,26 @@ For a feature overview, see the [repository README](../README.md). This guide co
 - Aggregate roots use factories, private setters and intention-revealing methods. MembershipRole is a child of Membership; external user identity is a value object.
 - Domain policies enforce tenant-bound grants, Owner protection and legal state changes independently of HTTP validation.
 - `Features` contains typed commands/queries, application handlers and thin HTTP adapters.
-- `Mediator.Abstractions` defines requests/handlers. `Mediator.SourceGenerator` generates dispatch and DI registration in the host.
-- `OpenNexus.Platform.Application` provides authorization and FluentValidation behaviors. Mediator and handlers are scoped, matching DbContext and tenant access lifetimes.
+- Wolverine discovers public convention-based handlers in the host and registered module assemblies. Endpoints await `IMessageBus.InvokeAsync<TResponse>` with explicit response types.
+- `OpenNexus.Platform.Application` defines access-controlled request records and shared Wolverine middleware. It authorizes first, then runs FluentValidation validators sequentially in the message scope.
 - Module-owned DbContexts act as units of work. EF mapping and migrations stay outside Domain.
 
 The request flow is:
 
 ```text
-Endpoint -> ISender.Send(command/query)
-         -> AuthorizationBehavior
-         -> ValidationBehavior
+Endpoint -> IMessageBus.InvokeAsync<TResponse>(command/query)
+         -> ApplicationRequestMiddleware: authorization
+         -> ApplicationRequestMiddleware: sequential FluentValidation
          -> Application handler
          -> Aggregate behavior / domain policy
          -> Module persistence
 ```
 
-HTTP policies remain in place. Direct mediator calls also require an authenticated identity and the request's declared membership/permission policy, and run their validators before the handler. Background callers must provide a trusted current-user/tenant scope; they do not receive an anonymous bypass.
+HTTP policies remain in place. Direct Wolverine calls also require an authenticated identity and the request's declared membership/permission policy, and run their validators before the handler. Background callers must provide a trusted current-user/tenant scope; they do not receive an anonymous bypass.
+
+The host configures Wolverine after module registration and pins its application assembly. `ApplicationRequestPolicy` applies closed generic middleware to each application message and rejects discovered OpenNexus messages without an access declaration. EF contexts/options, current-user/access services, registered validators and the event bus use their actual scoped DI registrations through explicit `AlwaysUseServiceLocationFor` entries; the global service-location policy remains restrictive.
+
+The host references `WolverineFx.RuntimeCompilation` for generated handler/middleware execution. The current configuration does not enable broker transport, durable inbox/outbox, automatic EF transactions or asynchronous execution of HTTP commands. Existing module transactions and locks remain explicit. Implementation and acceptance criteria: [Wolverine refactor](specs/wolverine-refactor.md).
 
 Validation failures map to HTTP 400 validation Problem Details. Typed domain failures map to 400, 403 or 409 depending on their meaning. Handler results contain DTOs or operation outcomes, not HTTP objects.
 
@@ -298,7 +302,7 @@ dotnet build OpenNexusApi.slnx
 dotnet test OpenNexusApi.slnx
 ```
 
-Domain unit tests require no database. API and direct-mediator integration tests use signed JWT validation and temporary PostgreSQL instances through Testcontainers, applying all module migrations. They cover validation, JSONB, access revocation, cross-tenant writes, foreign keys, escalation, field permissions, scalar filters and schema/Owner concurrency rules. Architecture tests check project references and actual Domain assembly dependencies.
+Domain unit tests require no database. API and direct-Wolverine integration tests use signed JWT validation and temporary PostgreSQL instances through Testcontainers, applying all module migrations. They cover validation, JSONB, access revocation, cross-tenant writes, foreign keys, escalation, field permissions, scalar filters and schema/Owner concurrency rules. Architecture tests check project references and actual Domain assembly dependencies.
 
 If Docker CLI works on Windows but Testcontainers cannot connect to `docker_engine`, check `docker context inspect --format '{{.Endpoints.docker.Host}}'`. For the Docker Desktop Linux endpoint `dockerDesktopLinuxEngine`, use this session-only override in the URI format accepted by the .NET client:
 
@@ -318,15 +322,15 @@ dotnet ef migrations has-pending-model-changes --project src/Modules/Metadata --
 
 ## Adding a module
 
-Read [AGENTS.md](AGENTS.md) and the [DDD skill](../.agents/skills/crm-ddd/SKILL.md). The repository includes 14 project skills and a [feature specification template](specs/_template.md).
+Read [AGENTS.md](AGENTS.md), the [DDD skill](../.agents/skills/crm-ddd/SKILL.md) and the [Wolverine skill](../.agents/skills/crm-wolverine/SKILL.md). The repository includes 15 project skills in English and a [feature specification template](specs/_template.md).
 
 1. Specify the bounded context, aggregates, invariants, DTO contracts, tenant access and acceptance tests.
 2. Create the module implementation project and a separate Domain project under `src/Modules/<Name>/Domain`.
 3. Reference only `OpenNexus.Platform.Domain` from Domain. Exclude `Domain/**/*.cs` from the implementation project's compilation and reference its Domain project.
 4. Implement a public, parameterless `IModule` with a unique ID; register module persistence, validators, permission names and supporting services there.
-5. Declare public commands/queries deriving from the shared access-controlled request types, and public handlers implementing Mediator request handlers. Keep HTTP adapters thin.
+5. Declare public commands/queries deriving from the shared access-controlled request types. Use public concrete classes ending in `Handler`, with `Handle`/`HandleAsync` methods accepting the request as their first parameter. Keep HTTP adapters thin and use explicit `InvokeAsync<TResponse>` calls.
 6. Register request validators or `AddInputValidation<TRequest,TInput>()`; paged queries use `PagedRequestValidator<T>`.
-7. Add projects to the solution and the module implementation reference to the host. Module discovery registers `IModule`; the host mediator generator discovers public messages and handlers from references.
+7. Add projects to the solution and the module implementation reference to the host. Module discovery registers `IModule`; the host includes registered module assemblies in Wolverine handler discovery.
 8. Add migrations, domain tests, API/security tests and architecture checks.
 
 For custom-field-capable entities, register `EntityMetadata`, consume the shared `ICustomFieldService`, and follow the Customers transaction/locking, validation and response-redaction pattern. Definition storage belongs to Metadata; do not query its DbContext from another module.
@@ -335,4 +339,4 @@ Keep module implementation dependencies isolated. Extract public contract assemb
 
 The in-process event bus still has no durable delivery or atomic save/publish guarantees. Use a Transactional Outbox before implementing reliable external side effects. Redis/RabbitMQ application integrations, search, workflows and the frontend remain future work.
 
-Design documents: [Directory & Access](specs/directory-access.md), [DDD refactor](specs/ddd-refactor.md), [local infrastructure](specs/local-infrastructure.md), [AI development](specs/ai-development.md).
+Design documents: [Directory & Access](specs/directory-access.md), [DDD refactor](specs/ddd-refactor.md), [Wolverine refactor](specs/wolverine-refactor.md), [local infrastructure](specs/local-infrastructure.md), [AI development](specs/ai-development.md).

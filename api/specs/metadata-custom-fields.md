@@ -1,6 +1,7 @@
 # Entity metadata and Custom Fields
 
 Status: completed
+Current execution: commands/queries now use [Wolverine](wolverine-refactor.md). The original results below record the earlier Mediator-based implementation; field, access and transaction behavior is preserved.
 Owner: Metadata bounded context; Customers integration through Platform.Core contracts.
 
 ## Goal and scope

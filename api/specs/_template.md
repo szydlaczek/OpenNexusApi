@@ -21,7 +21,7 @@ Określ encje, schemat, relacje, indeksy i znaczenie Custom Fields. Opisz tenant
 
 ## Model domenowy i aplikacja
 
-Określ bounded context, korzenie agregatów, value objects i niezmienniki. Rozdziel reguły pojedynczego agregatu od reguł wymagających aktualnych faktów oraz transakcji/blokady. Opisz komendy i zapytania Mediator, ich wymagania dostępu i walidatory FluentValidation. Domena pozostaje niezależna od HTTP, persistence i pipeline'u.
+Określ bounded context, korzenie agregatów, value objects i niezmienniki. Rozdziel reguły pojedynczego agregatu od reguł wymagających aktualnych faktów oraz transakcji/blokady. Opisz komendy i zapytania Wolverine, typy odpowiedzi InvokeAsync, wymagania dostępu i walidatory FluentValidation w middleware. Domena pozostaje niezależna od HTTP, persistence i pipeline'u.
 
 ## Zależności i niezawodność
 

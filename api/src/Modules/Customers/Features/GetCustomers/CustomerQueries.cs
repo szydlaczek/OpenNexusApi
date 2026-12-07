@@ -1,5 +1,4 @@
 using FluentValidation;
-using Mediator;
 using Microsoft.EntityFrameworkCore;
 using OpenNexus.Modules.Customers.Contracts;
 using OpenNexus.Modules.Customers.Domain;
@@ -28,7 +27,7 @@ public sealed class ListCustomersValidator : PagedRequestValidator<ListCustomers
     }
 }
 
-public sealed class GetCustomerHandler(CustomersDbContext db, ICustomFieldService fields) : IRequestHandler<GetCustomerQuery, CustomerResponse?>
+public sealed class GetCustomerHandler(CustomersDbContext db, ICustomFieldService fields)
 {
     public async ValueTask<CustomerResponse?> Handle(GetCustomerQuery request, CancellationToken cancellationToken)
     {
@@ -39,7 +38,7 @@ public sealed class GetCustomerHandler(CustomersDbContext db, ICustomFieldServic
     }
 }
 
-public sealed class ListCustomersHandler(CustomersDbContext db, ICustomFieldService fields) : IRequestHandler<ListCustomersQuery, PagedResult<CustomerResponse>>
+public sealed class ListCustomersHandler(CustomersDbContext db, ICustomFieldService fields)
 {
     public async ValueTask<PagedResult<CustomerResponse>> Handle(ListCustomersQuery request, CancellationToken cancellationToken)
     {

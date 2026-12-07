@@ -1,5 +1,4 @@
 using FluentValidation;
-using Mediator;
 using Microsoft.EntityFrameworkCore;
 using OpenNexus.Modules.Metadata.Contracts;
 using OpenNexus.Modules.Metadata.Domain;
@@ -49,7 +48,7 @@ public sealed class ArchiveFieldValidator : AbstractValidator<ArchiveFieldComman
     public ArchiveFieldValidator() => RuleFor(input => input.ExpectedVersion).GreaterThan(0);
 }
 
-public sealed class GetFieldHandler(MetadataDbContext db) : IRequestHandler<GetFieldQuery, FieldDefinitionResponse?>
+public sealed class GetFieldHandler(MetadataDbContext db)
 {
     public async ValueTask<FieldDefinitionResponse?> Handle(GetFieldQuery request, CancellationToken ct)
     {
@@ -57,7 +56,7 @@ public sealed class GetFieldHandler(MetadataDbContext db) : IRequestHandler<GetF
         return field is null ? null : FieldDefinitionResponse.From(field);
     }
 }
-public sealed class ListFieldsHandler(MetadataDbContext db) : IRequestHandler<ListFieldsQuery, PagedResult<FieldDefinitionResponse>>
+public sealed class ListFieldsHandler(MetadataDbContext db)
 {
     public async ValueTask<PagedResult<FieldDefinitionResponse>> Handle(ListFieldsQuery request, CancellationToken ct)
     {
@@ -85,7 +84,6 @@ public sealed class FieldDefinitionAccess(EntityMetadataRegistry registry, Permi
 }
 
 public sealed class CreateFieldHandler(MetadataDbContext db, ITenantContext tenant, FieldDefinitionAccess access)
-    : IRequestHandler<CreateFieldCommand, FieldDefinitionResponse>
 {
     public async ValueTask<FieldDefinitionResponse> Handle(CreateFieldCommand request, CancellationToken ct)
     {
@@ -108,7 +106,6 @@ public sealed class CreateFieldHandler(MetadataDbContext db, ITenantContext tena
 }
 
 public sealed class UpdateFieldHandler(MetadataDbContext db, ITenantContext tenant, FieldDefinitionAccess access)
-    : IRequestHandler<UpdateFieldCommand, FieldDefinitionResponse?>
 {
     public async ValueTask<FieldDefinitionResponse?> Handle(UpdateFieldCommand request, CancellationToken ct)
     {
@@ -126,7 +123,7 @@ public sealed class UpdateFieldHandler(MetadataDbContext db, ITenantContext tena
     }
 }
 
-public sealed class ArchiveFieldHandler(MetadataDbContext db, ITenantContext tenant, FieldDefinitionAccess access) : IRequestHandler<ArchiveFieldCommand, bool>
+public sealed class ArchiveFieldHandler(MetadataDbContext db, ITenantContext tenant, FieldDefinitionAccess access)
 {
     public async ValueTask<bool> Handle(ArchiveFieldCommand request, CancellationToken ct)
     {

@@ -6,6 +6,7 @@ var builder = WebApplication.CreateBuilder(args);
 await builder.StartLocalInfrastructureAsync();
 builder.Services.AddPlatform(builder.Configuration, builder.Environment);
 builder.Services.AddModules(builder.Configuration);
+builder.AddApplicationMessaging();
 
 var app = builder.Build();
 app.UsePlatform();

@@ -3,8 +3,8 @@
     <UserSecretsId>OpenNexusApi-Development</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="WolverineFx.RuntimeCompilation" />
     <ProjectReference Include="../../Platform/OpenNexus.Platform.Application/OpenNexus.Platform.Application.csproj" />
-    <PackageReference Include="Mediator.SourceGenerator" PrivateAssets="all" />
     <ProjectReference Include="../../Platform/OpenNexus.Platform.Core/OpenNexus.Platform.Core.csproj" />
     <ProjectReference Include="../../Platform/OpenNexus.Platform.MultiTenancy/OpenNexus.Platform.MultiTenancy.csproj" />
     <ProjectReference Include="../../Platform/OpenNexus.Platform.Security/OpenNexus.Platform.Security.csproj" />

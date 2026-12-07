@@ -1,4 +1,3 @@
-using Mediator;
 using Microsoft.EntityFrameworkCore;
 using OpenNexus.Modules.Directory.Contracts;
 using OpenNexus.Modules.Directory.Domain;
@@ -18,7 +17,7 @@ public sealed record CreateMembershipCommand(CreateMembershipInput Input)
 public sealed record UpdateMembershipCommand(Guid Id, UpdateMembershipInput Input)
     : PermissionRequest<MembershipResponse?>(DirectoryPermissions.MembersManage), IHasInput<UpdateMembershipInput>;
 
-public sealed class GetMembershipHandler(DirectoryDbContext db) : IRequestHandler<GetMembershipQuery, MembershipResponse?>
+public sealed class GetMembershipHandler(DirectoryDbContext db)
 {
     public async ValueTask<MembershipResponse?> Handle(GetMembershipQuery request, CancellationToken ct)
     {
@@ -28,7 +27,7 @@ public sealed class GetMembershipHandler(DirectoryDbContext db) : IRequestHandle
     }
 }
 
-public sealed class ListMembershipsHandler(DirectoryDbContext db) : IRequestHandler<ListMembershipsQuery, PagedResult<MembershipResponse>>
+public sealed class ListMembershipsHandler(DirectoryDbContext db)
 {
     public async ValueTask<PagedResult<MembershipResponse>> Handle(ListMembershipsQuery request, CancellationToken ct)
     {
@@ -42,7 +41,6 @@ public sealed class ListMembershipsHandler(DirectoryDbContext db) : IRequestHand
 }
 
 public sealed class CreateMembershipHandler(DirectoryDbContext db, DirectoryOperations operations)
-    : IRequestHandler<CreateMembershipCommand, MembershipResponse>
 {
     public async ValueTask<MembershipResponse> Handle(CreateMembershipCommand request, CancellationToken ct)
     {
@@ -66,7 +64,6 @@ public sealed class CreateMembershipHandler(DirectoryDbContext db, DirectoryOper
 }
 
 public sealed class UpdateMembershipHandler(DirectoryDbContext db, DirectoryOperations operations)
-    : IRequestHandler<UpdateMembershipCommand, MembershipResponse?>
 {
     public async ValueTask<MembershipResponse?> Handle(UpdateMembershipCommand request, CancellationToken ct)
     {

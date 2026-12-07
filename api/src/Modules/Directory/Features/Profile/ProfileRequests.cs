@@ -1,4 +1,3 @@
-using Mediator;
 using OpenNexus.Modules.Directory.Contracts;
 using OpenNexus.Modules.Directory.Domain;
 using OpenNexus.Modules.Directory.Persistence;
@@ -13,7 +12,6 @@ public sealed record GetMeQuery : IdentityRequest<MeResponse>;
 public sealed record UpdateProfileCommand(ProfileInput Input) : IdentityRequest<ProfileResponse>, IHasInput<ProfileInput>;
 
 public sealed class GetMeHandler(DirectoryDbContext db, ICurrentUser user, ITenantContext tenant, IUserAccessService accessService)
-    : IRequestHandler<GetMeQuery, MeResponse>
 {
     public async ValueTask<MeResponse> Handle(GetMeQuery request, CancellationToken ct)
     {
@@ -28,7 +26,6 @@ public sealed class GetMeHandler(DirectoryDbContext db, ICurrentUser user, ITena
 }
 
 public sealed class UpdateProfileHandler(DirectoryDbContext db, ICurrentUser user)
-    : IRequestHandler<UpdateProfileCommand, ProfileResponse>
 {
     public async ValueTask<ProfileResponse> Handle(UpdateProfileCommand request, CancellationToken ct)
     {

@@ -1,4 +1,4 @@
-using Mediator;
+using Wolverine;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -11,10 +11,10 @@ internal static class ProfileEndpoints
 {
     public static void Map(IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/api/me", async (ISender sender, CancellationToken ct) => Results.Ok(await sender.Send(new GetMeQuery(), ct)))
+        endpoints.MapGet("/api/me", async (IMessageBus bus, CancellationToken ct) => Results.Ok(await bus.InvokeAsync<MeResponse>(new GetMeQuery(), ct)))
             .WithTags("Directory").WithName("GetMe").RequireAuthorization(SecurityPolicies.AuthenticatedIdentity).Produces<MeResponse>();
-        endpoints.MapPut("/api/me", async (ProfileInput input, ISender sender, CancellationToken ct) =>
-                Results.Ok(await sender.Send(new UpdateProfileCommand(input), ct)))
+        endpoints.MapPut("/api/me", async (ProfileInput input, IMessageBus bus, CancellationToken ct) =>
+                Results.Ok(await bus.InvokeAsync<ProfileResponse>(new UpdateProfileCommand(input), ct)))
             .WithTags("Directory").WithName("UpdateMe").RequireAuthorization(SecurityPolicies.AuthenticatedIdentity)
             .Produces<ProfileResponse>().ProducesValidationProblem();
     }

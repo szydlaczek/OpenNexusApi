@@ -18,7 +18,8 @@ Skille należą do projektu i są przeznaczone do wspólnego użycia przez agent
 | Skill | Odpowiedzialność |
 | --- | --- |
 | `crm-create-spec` | Cel, kontrakty, ryzyka, kryteria akceptacji i plan weryfikacji |
-| `crm-ddd` | Konteksty, agregaty, niezmienniki i CQRS przez Mediator z pipeline FluentValidation |
+| `crm-ddd` | Contexts, aggregates, invariants and CQRS through Wolverine with FluentValidation middleware |
+| `crm-wolverine` | Typed inline invocation, convention-based handlers, discovery, authorization/validation middleware and scoped DI |
 | `crm-create-module` | Granice modułu, rejestracja, konfiguracja, schema i kontrakty |
 | `crm-create-entity` | Encje firmowe, relacje, JSONB, indeksy i migracje EF Core |
 | `crm-create-crud` | Minimal API, DTO, walidacja, paginacja i polityki dostępu |
@@ -42,7 +43,7 @@ Nie używamy jeszcze narzędzia OpenSpec ani własnych szablonów `dotnet new cr
 
 ## Kryteria akceptacji
 
-- Dostępnych jest 14 skilli: obszary z PDF oraz modelowanie DDD i CQRS z pipeline walidacji.
+- Dostępnych jest 15 skilli w języku angielskim: obszary z PDF oraz modelowanie DDD i wykonywanie CQRS przez Wolverine z middleware walidacji.
 - Nazwy katalogów i frontmatter są zgodne; każdy opis wskazuje zastosowanie skilla.
 - Katalog w `api/AGENTS.md` prowadzi do wszystkich skilli, a ich lokalne odnośniki wskazują istniejące pliki.
 - Instrukcje odnoszą się do rzeczywistych interfejsów, struktury i poleceń projektu.

@@ -15,14 +15,14 @@
 - Przed zmianą przeczytaj `README.md` i właściwą specyfikację w `specs/`.
 - Dla nowych funkcjonalności zapisz kryteria akceptacji w `specs/` przed implementacją.
 - Stosuj .NET 10, Minimal API, modularny monolit, DDD wewnątrz kontekstów i Vertical Slice.
-- Domain modułu jest osobnym projektem i zależy wyłącznie od `OpenNexus.Platform.Domain` oraz BCL. Nie referencjonuje Core, Application, EF Core, FluentValidation, Mediator ani ASP.NET Core.
+- Domain modułu jest osobnym projektem i zależy wyłącznie od `OpenNexus.Platform.Domain` oraz BCL. Nie referencjonuje Core, Application, EF Core, FluentValidation, Wolverine ani ASP.NET Core.
 - Agregaty mają fabryki, prywatne settery i kontrolowane metody zmiany stanu. Niezmienniki i reguły przekrojowe agregatów należą do domeny; aplikacja dostarcza fakty i granicę transakcji, w tym blokadę ostatniego Owner.
-- Endpointy wysyłają komendy/zapytania przez `Mediator.ISender`. Publiczne handlery w Features koordynują DbContext, transakcje i zdarzenia, wywołując zachowanie domeny. Nie zwracają IResult ani nie odwołują się do HttpContext.
-- Każde żądanie dziedziczy po właściwym `IdentityRequest`, `MembershipRequest` lub `PermissionRequest`. Wspólne scoped behaviors egzekwują autoryzację i FluentValidation także poza HTTP. Rejestruj walidatory komend/zapytań, nie filtry endpointów.
+- Endpointy wykonują komendy/zapytania przez `Wolverine.IMessageBus.InvokeAsync<TResponse>` z jawnym typem odpowiedzi. Publiczne klasy kończące się na Handler w Features mają metodę Handle/HandleAsync przyjmującą żądanie jako pierwszy parametr. Koordynują DbContext, transakcje i zdarzenia, wywołując zachowanie domeny. Nie zwracają IResult ani nie odwołują się do HttpContext; nie wymagają interfejsów Mediator/MediatR.
+- Każde żądanie dziedziczy po właściwym `IdentityRequest`, `MembershipRequest` lub `PermissionRequest`. `ApplicationRequestPolicy` stosuje middleware Wolverine: najpierw autoryzacja, potem sekwencyjny FluentValidation, także poza HTTP. Rejestruj walidatory komend/zapytań, nie filtry endpointów. Zachowuj scoped DI oraz jawne konfiguracje `AlwaysUseServiceLocationFor` dla kontekstów/opcji EF, usług dostępu, walidatorów i event busa.
 - Platforma nie zależy od hosta ani modułów biznesowych.
 - Moduły nie odwołują się do encji, DbContext ani wewnętrznych implementacji innych modułów. Współpracują przez publiczne kontrakty i zdarzenia. W razie potrzeby wydziel biblioteki kontraktów.
 - Moduł ma własny `IModule`, projekt w `Domain`, katalogi `Features`, `Contracts`, `Permissions`, `Persistence` i własne migracje/schemat PostgreSQL. Projekt implementacji wyklucza `Domain/**/*.cs` z Compile i referencjonuje swój projekt domenowy.
-- Dodanie modułu wymaga referencji projektu w hoście i solution; rejestrację wykonuje skanowanie bibliotek. Nie dodawaj rejestracji modułów do `Program.cs`.
+- Dodanie modułu wymaga referencji projektu w hoście i solution; rejestrację wykonuje skanowanie bibliotek. Konfiguracja Wolverine uwzględnia assembly zarejestrowanych modułów po AddModules. Nie dodawaj rejestracji modułów ani biznesowych handlerów do `Program.cs`.
 - Gdy komunikacja wymaga nowej biblioteki kontraktów, wydziel ją poza implementację modułu i rozszerz test granic zależności o dozwolone kontrakty; zachowaj zakaz referencji do implementacji innych modułów.
 
 ## Dane i bezpieczeństwo
@@ -46,7 +46,7 @@
 - Zmiany persistence/autoryzacji muszą obejmować testy izolacji tenantów, w tym zapisów.
 - Nowe migracje generuj EF CLI z modułem jako projektem i hostem jako startup project.
 - Zachowuj opis rzeczywistego zakresu inicjalizacji i aktualizuj dokumentację przy rozszerzeniach.
-- Testuj reguły agregatów bez bazy oraz pipeline mediatora przez bezpośrednie Send. Testy API/PostgreSQL zachowują kontrolę izolacji i współbieżności. README utrzymuj w języku angielskim.
+- Testuj reguły agregatów bez bazy oraz middleware Wolverine przez bezpośrednie `IMessageBus.InvokeAsync<TResponse>`. Sprawdzaj kolejność autoryzacji i walidacji oraz scoped DI. Testy API/PostgreSQL zachowują kontrolę izolacji i współbieżności. README utrzymuj w języku angielskim.
 
 ## Dobór skilla
 
@@ -57,6 +57,7 @@ Write and maintain all project skills in English, including YAML descriptions, h
 | Zadanie | Instrukcja |
 | --- | --- |
 | Model domenowy, DDD i CQRS z walidacją | [crm-ddd](../.agents/skills/crm-ddd/SKILL.md) |
+| Wolverine commands, queries, handlers and middleware | [crm-wolverine](../.agents/skills/crm-wolverine/SKILL.md) |
 | Specyfikacja i kryteria akceptacji | [crm-create-spec](../.agents/skills/crm-create-spec/SKILL.md) |
 | Nowy moduł biznesowy | [crm-create-module](../.agents/skills/crm-create-module/SKILL.md) |
 | Encja, relacje i migracja | [crm-create-entity](../.agents/skills/crm-create-entity/SKILL.md) |

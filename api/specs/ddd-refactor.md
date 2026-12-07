@@ -2,6 +2,8 @@
 
 Status: completed
 
+Historical implementation record: the original refactor used Mediator. Application execution has since moved to [Wolverine](wolverine-refactor.md); follow that specification and the current skills for dispatch and middleware.
+
 ## Scope
 
 Refactor the existing Directory and Customers bounded contexts. Add a reusable `crm-ddd` skill, a shared domain kernel, isolated Domain projects, application commands/queries through Mediator, and FluentValidation pipeline behaviors. Translate both root and backend README files to English and describe the resulting architecture.

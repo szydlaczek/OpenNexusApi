@@ -10,8 +10,8 @@ The current implementation includes **Customers**, **Directory & Access**, and *
 
 - ASP.NET Core Minimal API, a modular monolith, and vertical slices.
 - DDD aggregate roots, value objects and domain policies in isolated Domain projects.
-- CQRS through the source-generated **Mediator** library.
-- Shared mediator pipelines for authorization and **FluentValidation**, including direct calls outside HTTP.
+- CQRS through **Wolverine**, using typed inline command/query invocation and convention-based handlers.
+- Shared Wolverine middleware for authorization and **FluentValidation**, including direct calls outside HTTP.
 - Automatic discovery of `OpenNexus.Modules.*.dll` modules implementing `IModule`.
 - EF Core and PostgreSQL, with a separate DbContext, schema and migration history per module.
 - JWT authentication and current database-backed membership/role permissions.
@@ -65,14 +65,14 @@ API setup, lifecycle rules and examples: [Custom Fields guide](api/README.md#met
 
 ```text
 HTTP endpoint
-  -> Mediator command/query
-  -> Authorization behavior
-  -> FluentValidation behavior
+  -> Wolverine IMessageBus.InvokeAsync<TResponse>
+  -> Authorization middleware
+  -> Sequential FluentValidation
   -> Application handler
   -> Domain aggregate/policy + module persistence
 ```
 
-Each module is a bounded context. Its Domain project depends only on the shared `OpenNexus.Platform.Domain` kernel and BCL. Domain code has no HTTP, EF Core, FluentValidation or Mediator dependencies. Application handlers coordinate persistence, transactions and events; business rules stay in aggregate methods and policies.
+Each module is a bounded context. Its Domain project depends only on the shared `OpenNexus.Platform.Domain` kernel and BCL. Domain code has no HTTP, EF Core, FluentValidation or Wolverine dependencies. Application handlers coordinate persistence, transactions and events; business rules stay in aggregate methods and policies.
 
 Module DbContexts act as units of work. EF configuration maps encapsulated state without changing the existing database columns. Read-only navigation properties support module-local queries; aggregate methods mutate only their own state and children.
 
@@ -81,12 +81,12 @@ Module DbContexts act as units of work. EF configuration maps encapsulated state
 ```text
 OpenNexusApi/
   AGENTS.md
-  .agents/skills/                  # 14 project skills
+  .agents/skills/                  # 15 project skills in English
   api/
     OpenNexusApi.slnx
     compose.yaml
     src/
-      Host/OpenNexusApi/           # HTTP host and mediator generation
+      Host/OpenNexusApi/           # HTTP host and Wolverine configuration
       Platform/
         OpenNexus.Platform.Domain/
         OpenNexus.Platform.Application/
@@ -178,13 +178,13 @@ dotnet build OpenNexusApi.slnx
 dotnet test OpenNexusApi.slnx
 ```
 
-Tests cover domain invariants without a database, direct mediator authorization/validation, API behavior, JWT signatures, revocation, tenant isolation, PostgreSQL foreign keys, concurrent Owner protection, custom value types, field permissions, JSONB filters and schema locks. Integration tests create their own PostgreSQL containers through Testcontainers. Architecture tests check project boundaries and domain assembly dependencies.
+Tests cover domain invariants without a database, direct Wolverine authorization/validation, API behavior, JWT signatures, revocation, tenant isolation, PostgreSQL foreign keys, concurrent Owner protection, custom value types, field permissions, JSONB filters and schema locks. Integration tests create their own PostgreSQL containers through Testcontainers. Architecture tests check project boundaries and domain assembly dependencies.
 
 ## AI-assisted development
 
-Start with [AGENTS.md](AGENTS.md) and the [backend conventions and skill catalog](api/AGENTS.md). The repository contains **14 project skills**, including [crm-ddd](.agents/skills/crm-ddd/SKILL.md), and a [feature specification template](api/specs/_template.md).
+Start with [AGENTS.md](AGENTS.md) and the [backend conventions and skill catalog](api/AGENTS.md). The repository contains **15 project skills in English**, including [crm-ddd](.agents/skills/crm-ddd/SKILL.md) and [crm-wolverine](.agents/skills/crm-wolverine/SKILL.md), and a [feature specification template](api/specs/_template.md).
 
-Skills cover specifications, DDD, modules, entities, CRUD, permissions, subscribers, search, workflows, integrations, pages, widgets, tests and review. Instructions for future features do not imply those engines already exist.
+Skills cover specifications, DDD, Wolverine, modules, entities, CRUD, permissions, subscribers, search, workflows, integrations, pages, widgets, tests and review. Instructions for future features do not imply those engines already exist.
 
 ## Planned work and current limitations
 
@@ -196,6 +196,6 @@ Skills cover specifications, DDD, modules, entities, CRUD, permissions, subscrib
 - Cross-module search, OpenSearch/pgvector, workflows and UI extension slots.
 - Module generators, OpenSpec tooling, OpenTelemetry/Grafana, NSwag clients and Playwright UI tests.
 
-The current event bus is in memory and publishes after database save. It provides no durable delivery, retry or atomic save-and-publish guarantee. Mediator handles application requests inside the process; it does not add a message broker transport.
+The current event bus is in memory and publishes after database save. It provides no durable delivery, retry or atomic save-and-publish guarantee. Wolverine handles application requests inline; no RabbitMQ transport, durable inbox/outbox or automatic EF transaction integration is enabled.
 
-Design documents: [platform foundation](api/specs/platform-foundation.md), [Directory & Access](api/specs/directory-access.md), [Metadata & Custom Fields](api/specs/metadata-custom-fields.md), [DDD refactor](api/specs/ddd-refactor.md), [local infrastructure](api/specs/local-infrastructure.md), and [AI development](api/specs/ai-development.md).
+Design documents: [platform foundation](api/specs/platform-foundation.md), [Directory & Access](api/specs/directory-access.md), [Metadata & Custom Fields](api/specs/metadata-custom-fields.md), [DDD refactor](api/specs/ddd-refactor.md), [Wolverine refactor](api/specs/wolverine-refactor.md), [local infrastructure](api/specs/local-infrastructure.md), and [AI development](api/specs/ai-development.md).

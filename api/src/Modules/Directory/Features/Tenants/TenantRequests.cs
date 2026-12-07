@@ -1,4 +1,3 @@
-using Mediator;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using OpenNexus.Modules.Directory.Contracts;
@@ -18,7 +17,7 @@ public sealed record ListTenantsQuery(int Page = 1, int PageSize = 20) : Identit
 public sealed record CreateTenantCommand(CreateTenantInput Input) : IdentityRequest<TenantResponse>, IHasInput<CreateTenantInput>;
 public sealed record UpdateTenantCommand(Guid Id, UpdateTenantInput Input) : IdentityRequest<TenantResponse?>, IHasInput<UpdateTenantInput>;
 
-public sealed class GetTenantHandler(DirectoryDbContext db, ICurrentUser user) : IRequestHandler<GetTenantQuery, TenantResponse?>
+public sealed class GetTenantHandler(DirectoryDbContext db, ICurrentUser user)
 {
     public async ValueTask<TenantResponse?> Handle(GetTenantQuery request, CancellationToken ct)
     {
@@ -33,7 +32,6 @@ public sealed class GetTenantHandler(DirectoryDbContext db, ICurrentUser user) :
 }
 
 public sealed class ListTenantsHandler(DirectoryDbContext db, ICurrentUser user)
-    : IRequestHandler<ListTenantsQuery, PagedResult<TenantResponse>>
 {
     public async ValueTask<PagedResult<TenantResponse>> Handle(ListTenantsQuery request, CancellationToken ct)
     {
@@ -50,7 +48,7 @@ public sealed class ListTenantsHandler(DirectoryDbContext db, ICurrentUser user)
 }
 
 public sealed class CreateTenantHandler(IOptions<ProvisioningOptions> options, DbContextOptions<DirectoryDbContext> dbOptions,
-    ICurrentUser user, PermissionCatalog catalog) : IRequestHandler<CreateTenantCommand, TenantResponse>
+    ICurrentUser user, PermissionCatalog catalog)
 {
     public async ValueTask<TenantResponse> Handle(CreateTenantCommand request, CancellationToken ct)
     {
@@ -78,7 +76,6 @@ public sealed class CreateTenantHandler(IOptions<ProvisioningOptions> options, D
 
 public sealed class UpdateTenantHandler(IOptions<ProvisioningOptions> options, DirectoryDbContext db,
     ITenantContext tenant, IUserAccessService accessService, ICurrentUser user)
-    : IRequestHandler<UpdateTenantCommand, TenantResponse?>
 {
     public async ValueTask<TenantResponse?> Handle(UpdateTenantCommand request, CancellationToken ct)
     {

@@ -1,4 +1,3 @@
-using Mediator;
 using OpenNexus.Modules.Metadata.Contracts;
 using OpenNexus.Platform.Application;
 using OpenNexus.Platform.Core.Metadata;
@@ -11,7 +10,6 @@ public sealed record ListEntitiesQuery : MembershipRequest<IReadOnlyList<EntityS
 public sealed record GetEntityMetadataQuery(string EntityType) : MembershipRequest<EntityMetadataResponse?>;
 
 public sealed class ListEntitiesHandler(EntityMetadataRegistry registry, IUserAccessService accessService, ICurrentUser user, ITenantContext tenant)
-    : IRequestHandler<ListEntitiesQuery, IReadOnlyList<EntitySummaryResponse>>
 {
     public async ValueTask<IReadOnlyList<EntitySummaryResponse>> Handle(ListEntitiesQuery request, CancellationToken ct)
     {
@@ -22,7 +20,7 @@ public sealed class ListEntitiesHandler(EntityMetadataRegistry registry, IUserAc
 }
 
 public sealed class GetEntityMetadataHandler(EntityMetadataRegistry registry, ICustomFieldService fields,
-    IUserAccessService accessService, ICurrentUser user, ITenantContext tenant) : IRequestHandler<GetEntityMetadataQuery, EntityMetadataResponse?>
+    IUserAccessService accessService, ICurrentUser user, ITenantContext tenant)
 {
     public async ValueTask<EntityMetadataResponse?> Handle(GetEntityMetadataQuery request, CancellationToken ct)
     {
