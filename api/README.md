@@ -1,71 +1,65 @@
-# OpenNexusApi
+# OpenNexusApi backend
 
-Fundament backendu CRM według dokumentu „Opis CRM w .NET.pdf”: .NET 10, ASP.NET Core Minimal API, modularny monolit, Vertical Slice, EF Core i PostgreSQL. Solution oraz host mają nazwę `OpenNexusApi`; biblioteki używają prefiksu `OpenNexus`.
+A .NET 10 modular CRM API using ASP.NET Core Minimal API, DDD, vertical slices, EF Core and PostgreSQL.
 
-## Co już działa
+For a feature overview, see the [repository README](../README.md). This guide covers architecture, local setup, access administration and development.
 
-- Automatyczne wykrywanie bibliotek `OpenNexus.Modules.*.dll`, interfejs `IModule` i rejestr modułów.
-- JWT Bearer oraz uprawnienia z ról w bazie: m.in. `customers.read`, `customers.create`, `customers.update`, `customers.delete`.
-- Moduł `Directory`: firmy, profile identyfikowane przez issuer/subject, aktywne członkostwa, role, katalog uprawnień i ochrona ostatniego właściciela.
-- Tenant z pojedynczego, poprawnego claimu `tenant_id` podpisanego JWT. Nagłówki HTTP i dane formularza nie wybierają firmy.
-- Globalne filtry EF Core, kontrola tenantów przy zapisie i warunek współbieżności `TenantId` dla UPDATE/DELETE. Klucz alternatywny `(TenantId, Id)` przygotowuje relacje wewnątrz firmy.
-- Moduł `Customers`: tworzenie, szczegóły, lista, aktualizacja, usuwanie, paginacja, filtr statusu oraz wyszukiwanie po nazwie/emailu z uwzględnieniem wielkości liter.
-- FluentValidation, odpowiedzi Problem Details, znaczniki czasu UTC i JSONB `CustomFields`.
-- Osobny `CustomersDbContext`, schemat `customers`, pierwsza migracja EF Core i kontrola gotowości bazy.
-- Wewnętrzny Event Bus i kontrakt `CustomerCreatedEvent` z przykładowym subskrybentem logującym identyfikatory.
-- OpenAPI w Development, plik `.http`, automatyczny start PostgreSQL/Redis/RabbitMQ z Docker Compose oraz testy xUnit/Testcontainers na PostgreSQL.
+## Application and domain boundaries
 
-Platforma zawiera moduł biznesowy Customers oraz Directory & Access. Zakres katalogu dostępu opisuje [specyfikacja Directory](specs/directory-access.md), a kolejne etapy [specyfikacja fundamentu](specs/platform-foundation.md).
+- **Customers** owns customer records and their business rules.
+- **Directory** owns tenants, user profiles, memberships, roles and access administration.
+- Each module has a separate Domain project referencing only `OpenNexus.Platform.Domain` and BCL.
+- Aggregate roots use factories, private setters and intention-revealing methods. MembershipRole is a child of Membership; external user identity is a value object.
+- Domain policies enforce tenant-bound grants, Owner protection and legal state changes independently of HTTP validation.
+- `Features` contains typed commands/queries, application handlers and thin HTTP adapters.
+- `Mediator.Abstractions` defines requests/handlers. `Mediator.SourceGenerator` generates dispatch and DI registration in the host.
+- `OpenNexus.Platform.Application` provides authorization and FluentValidation behaviors. Mediator and handlers are scoped, matching DbContext and tenant access lifetimes.
+- Module-owned DbContexts act as units of work. EF mapping and migrations stay outside Domain.
 
-## Struktura
+The request flow is:
 
 ```text
-api/
-  OpenNexusApi.slnx
-  src/
-    Host/OpenNexusApi/
-    Platform/
-      OpenNexus.Platform.Core/
-      OpenNexus.Platform.Persistence/
-      OpenNexus.Platform.Security/
-      OpenNexus.Platform.MultiTenancy/
-      OpenNexus.Platform.Events/
-    Modules/Customers/
-      Contracts/
-      Domain/
-      Features/{CreateCustomer,GetCustomers,UpdateCustomer,DeleteCustomer}/
-      Permissions/
-      Persistence/Migrations/
-      Subscribers/
-    Modules/Directory/          # Profile, tenanty, role, członkostwa i ich migracje
-  tests/OpenNexusApi.Tests/{Architecture,Infrastructure,Integration}/
-  specs/
+Endpoint -> ISender.Send(command/query)
+         -> AuthorizationBehavior
+         -> ValidationBehavior
+         -> Application handler
+         -> Aggregate behavior / domain policy
+         -> Module persistence
 ```
 
-## Uruchomienie lokalne
+HTTP policies remain in place. Direct mediator calls also require an authenticated identity and the request's declared membership/permission policy, and run their validators before the handler. Background callers must provide a trusted current-user/tenant scope; they do not receive an anonymous bypass.
 
-Wymagania: SDK .NET 10 zgodne z `global.json` oraz zainstalowany Docker Desktop w trybie kontenerów Linux. Wszystkie poniższe polecenia wykonuj z katalogu `api` w PowerShell.
+Validation failures map to HTTP 400 validation Problem Details. Typed domain failures map to 400, 403 or 409 depending on their meaning. Handler results contain DTOs or operation outcomes, not HTTP objects.
 
-### Visual Studio: F5
+## Local setup
 
-Otwórz `OpenNexusApi.slnx`, ustaw projekt `OpenNexusApi` jako startowy, wybierz profil `http` i naciśnij **F5**. Profil włącza `LocalInfrastructure__Enabled=true`: przed startem API host uruchamia PostgreSQL, Redis i RabbitMQ przez `docker compose up --detach --wait`. Czeka na pozytywne healthchecki wszystkich trzech kontenerów; nieudany start zależności przerywa start API.
+Requirements:
 
-Na Windows, jeśli silnik nie odpowiada, host próbuje uruchomić Docker Desktop z domyślnego katalogu instalacji i czeka na niego do 3 minut. Pierwsze pobranie obrazów może zająć kilka minut. Samo otwarcie Visual Studio lub solution nie uruchamia kontenerów.
+- A .NET 10 SDK matching [global.json](global.json).
+- Docker Desktop configured for Linux containers.
 
-Profil `http (bez Dockera)` uruchamia samo API. Kompilacja, testy i zwykłe uruchomienie bez aktywnego profilu nie włączają mechanizmu. Mechanizm jest dostępny wyłącznie w Development. Testcontainers nadal zarządza własną bazą dla testów.
+Run all commands below from the `api` directory in PowerShell.
 
-| Usługa | Adres lokalny | Konto deweloperskie |
+### Visual Studio
+
+Open [OpenNexusApi.slnx](OpenNexusApi.slnx), set `OpenNexusApi` as the startup project, select **http** and press **F5**.
+
+This profile enables `LocalInfrastructure__Enabled=true`. Before API startup, the host runs Docker Compose for PostgreSQL, Redis and RabbitMQ and waits for healthy containers. A dependency startup failure prevents API startup.
+
+On Windows, the host attempts to start Docker Desktop from the default installation directory if the engine is unavailable, waiting up to three minutes. Initial image downloads can take several minutes. Opening Visual Studio or the solution alone does not start containers.
+
+The **http (bez Dockera)** profile runs only the API. Builds and tests do not activate the profile's infrastructure bootstrap. The bootstrap is restricted to Development.
+
+| Service | Address | Development credentials |
 | --- | --- | --- |
-| PostgreSQL | `localhost:5433`, baza `opennexus` | `opennexus` / `opennexus_local_only` |
-| Redis | `localhost:6379` | Bez hasła w lokalnym Compose |
+| PostgreSQL | `localhost:5433`, database `opennexus` | `opennexus` / `opennexus_local_only` |
+| Redis | `localhost:6379` | No password in local Compose |
 | RabbitMQ AMQP | `localhost:5673` | `opennexus` / `opennexus_local_only` |
-| RabbitMQ panel | `http://localhost:15673` | Jak wyżej |
+| RabbitMQ management | `http://localhost:15673` | Same as AMQP |
 
-Porty zależności są opublikowane wyłącznie na `127.0.0.1`. PostgreSQL używa portu hosta `5433`, a RabbitMQ portów `5673` i `15673`, aby współistnieć z innymi lokalnymi instalacjami na standardowych portach. Wszystkie trzy usługi mają trwałe wolumeny. Zatrzymanie debugowania kończy API, a kontenery pozostają dostępne przy kolejnym F5. Zatrzymasz je przez `docker compose stop`.
+Ports bind to `127.0.0.1`. PostgreSQL and RabbitMQ use alternate host ports to coexist with other local installations. All services have persistent volumes and health checks.
 
-### Pierwsza migracja i terminal
-
-Przy pierwszym uruchomieniu przygotuj schemat bazy poniższymi poleceniami. Po wykonaniu migracji kolejne uruchomienia wymagają tylko F5 lub ostatniego polecenia `dotnet run`.
+### Database migrations and terminal startup
 
 ```powershell
 docker compose up -d --wait
@@ -77,21 +71,34 @@ dotnet ef database update --project src/Modules/Customers --startup-project src/
 dotnet run --project src/Host/OpenNexusApi --launch-profile http
 ```
 
-API: `http://localhost:5080`; OpenAPI: `http://localhost:5080/openapi/v1.json`; liveness: `/health/live`; readiness: `/health/ready`. Readiness sprawdza połączenie z PostgreSQL i brak oczekujących migracji. Aplikacja nie wykonuje migracji automatycznie przy starcie.
+Migrations are explicit; the host does not apply them automatically. Apply both contexts when upgrading. The DDD encapsulation migrations only update EF model metadata and migration history, without changing application tables or data.
 
-Compose i `appsettings.Development.json` mają zgodne lokalne ustawienia PostgreSQL, Redis i RabbitMQ. Redis i RabbitMQ są przygotowanymi zależnościami infrastrukturalnymi; implementacja cache i transportu zdarzeń to kolejne etapy. Obecny Event Bus nadal działa w pamięci procesu.
+- API: `http://localhost:5080`
+- OpenAPI JSON in Development: `http://localhost:5080/openapi/v1.json`
+- Liveness: `/health/live`
+- Readiness: `/health/ready`, checking connectivity and pending migrations for both contexts.
 
-Opcjonalnie skopiuj `.env.example` do `.env`, aby zmienić ustawienia kontenerów. Zmiany w `.env` nie konfigurują procesu .NET; uaktualnij również `ConnectionStrings__Postgres`, `ConnectionStrings__Redis` lub `RabbitMq__Host`, `RabbitMq__Port`, `RabbitMq__Username`, `RabbitMq__Password`, zależnie od zmiany. Connection string bazy możesz zapisać w user secrets:
+Stopping debugging leaves containers available for the next run. Use `docker compose stop` to stop dependencies, or `docker compose down` to remove containers/network while keeping named volumes.
+
+### Configuration overrides
+
+Compose and `appsettings.Development.json` contain matching local PostgreSQL, Redis and RabbitMQ settings. Redis caching and RabbitMQ event transport are not implemented yet; the services and connection settings are prepared.
+
+Optionally copy `.env.example` to `.env` to change container settings. A Compose `.env` file does not configure the .NET process. Update the corresponding .NET settings as well:
+
+- `ConnectionStrings__Postgres`
+- `ConnectionStrings__Redis`
+- `RabbitMq__Host`, `RabbitMq__Port`, `RabbitMq__Username`, `RabbitMq__Password`
+
+For example:
 
 ```powershell
-dotnet user-secrets set 'ConnectionStrings:Postgres' 'Host=localhost;Port=5433;Database=opennexus;Username=opennexus;Password=twoje-haslo' --project src/Host/OpenNexusApi
+dotnet user-secrets set 'ConnectionStrings:Postgres' 'Host=localhost;Port=5433;Database=opennexus;Username=opennexus;Password=your-password' --project src/Host/OpenNexusApi
 ```
 
-`docker compose stop` zatrzymuje zależności. `docker compose down` usuwa kontenery i sieć, zachowując dane w nazwanych wolumenach. Szczegóły automatycznego startu opisuje [specyfikacja infrastruktury](specs/local-infrastructure.md).
+## First administrator and tenant
 
-## Pierwszy administrator, lokalny JWT i pierwsza firma
-
-Domyślnie nikt nie może tworzyć firm. Z katalogu `api` wskaż w user secrets parę issuer/subject pierwszego administratora i utwórz token deweloperski. Poniższe wartości odpowiadają `dotnet user-jwts --name developer`; przy zewnętrznym dostawcy użyj dokładnych `iss` i `sub` z jego tokenu.
+By default, no identity may provision tenants. Configure the exact issuer/subject pair of the first administrator in user secrets. The following values match a local token created with `dotnet user-jwts --name developer`:
 
 ```powershell
 dotnet user-secrets set 'Directory:ProvisioningAdministrators:0:Issuer' 'dotnet-user-jwts' --project src/Host/OpenNexusApi
@@ -99,80 +106,141 @@ dotnet user-secrets set 'Directory:ProvisioningAdministrators:0:Subject' 'develo
 dotnet user-jwts create --project src/Host/OpenNexusApi --name developer --audience http://localhost:5080 --valid-for 1h --claim 'tenant_id=11111111-1111-1111-1111-111111111111'
 ```
 
-Narzędzie zapisuje konfigurację Bearer w ustawieniach Development, a klucz podpisu w user secrets. Uruchom ponownie API po tej konfiguracji. Nie dodawaj tokenów ani kluczy do repozytorium. Skopiuj token z wyniku do zmiennej poniżej lub do [Directory.http](src/Host/OpenNexusApi/Directory.http).
+The token tool updates Development bearer configuration and stores signing material in user secrets. Restart the API after configuring these settings. Keep tokens and real secrets out of version control.
+
+Copy the generated token into the variable below or into [Directory.http](src/Host/OpenNexusApi/Directory.http):
 
 ```powershell
-$token = 'wklej-token'
+$token = 'paste-token-here'
 $headers = @{ Authorization = "Bearer $token" }
-Invoke-RestMethod 'http://localhost:5080/api/tenants' -Method Post -Headers $headers -ContentType 'application/json' -Body '{"id":"11111111-1111-1111-1111-111111111111","name":"Moja firma"}'
+Invoke-RestMethod 'http://localhost:5080/api/tenants' -Method Post -Headers $headers -ContentType 'application/json' -Body '{"id":"11111111-1111-1111-1111-111111111111","name":"Example company"}'
 Invoke-RestMethod 'http://localhost:5080/api/me' -Headers $headers
 Invoke-RestMethod 'http://localhost:5080/api/customers' -Method Post -Headers $headers -ContentType 'application/json' -Body '{"name":"Acme Ltd","email":"office@acme.com","customFields":{"nip":"1234567890"}}'
 Invoke-RestMethod 'http://localhost:5080/api/customers?page=1&pageSize=20' -Headers $headers
 ```
 
-`POST /api/tenants` wykonuj raz dla danej firmy; ponowienie z tym samym ID zwróci 409. Utworzenie jest atomowe: powstają firma, profil twórcy, rola Owner i aktywne członkostwo. Opcjonalne ID pozwala zachować dostęp do klientów zapisanych wcześniej pod tym samym TenantId. Bez podanego ID serwer generuje nowe; kolejne tokeny muszą zawierać ten identyfikator.
+Create each tenant once; repeating its ID returns 409. Provisioning atomically creates the tenant, creator profile if necessary, system Owner role and active Owner membership.
 
-Administrator wskazany w konfiguracji może tworzyć firmy i przywracać ich aktywność. Sama konfiguracja nie daje dostępu do danych firm, w których nie ma członkostwa. Systemowa rola Owner obejmuje wszystkie zarejestrowane uprawnienia w jednej firmie. Nie można jej zmienić/usunąć ani wyłączyć lub zdegradować ostatniego aktywnego Owner.
+The optional tenant ID supports existing local customer data under the same TenantId. If omitted, the server generates an ID; subsequent access tokens must contain that ID.
 
-## Directory: użytkownicy, członkostwa i role
+A configured provisioning administrator may create and restore tenants. This configuration does not automatically grant access to data in tenants where that identity has no membership.
 
-| Metoda | Endpoint | Dostęp |
+## Directory access model
+
+Profiles are global for the exact `(Issuer, Subject)` pair. Memberships, roles and role assignments belong to a tenant. Email addresses do not link identities automatically.
+
+A tenant is a customer environment using the CRM. A Customers record is one of that tenant's customers or counterparties.
+
+JWT supplies the authenticated identity and selected `tenant_id`. **Token role/permission claims do not grant application rights**. Access is resolved from current tenant state, active membership and role permissions in PostgreSQL.
+
+Changes take effect on the next request with the same JWT. Already running operations are not retroactively cancelled. Access snapshots are cached only inside the current request scope, never between requests.
+
+Changing the active tenant requires an identity-provider token with a different signed `tenant_id`. The API does not issue its own tokens or accept a tenant-selection header.
+
+### Administration rules
+
+- Owner has every permission registered by modules in the current tenant.
+- The system Owner role cannot be edited or deleted.
+- Only an Owner may assign Owner membership.
+- The last active Owner cannot be disabled or demoted.
+- Administrators cannot grant or modify permissions beyond their current access.
+- Roles from another tenant cannot be assigned; composite database foreign keys independently enforce this.
+- An assigned role cannot be deleted until its assignments are removed.
+- Membership/role changes hold a transactional tenant row lock. Domain methods evaluate invariants using facts read within that boundary.
+- A non-provisioning request authorized before a concurrent tenant disable cannot restore that tenant after waiting for its lock.
+
+### Directory endpoints
+
+| Method | Path | Required access |
 | --- | --- | --- |
-| GET / PUT | `/api/me` | Własny profil i bieżący stan dostępu; JWT z poprawnym issuer/subject |
-| GET | `/api/tenants` i `/api/tenants/{id}` | Wyłącznie własne aktywne firmy, także bez aktywnego tenant_id w tokenie |
-| POST | `/api/tenants` | Tożsamość z `Directory:ProvisioningAdministrators` |
-| PUT | `/api/tenants/{id}` | `directory.tenants.manage` we własnej aktywnej firmie lub skonfigurowany provisioning administrator |
+| GET / PUT | `/api/me` | Authenticated issuer/subject; current profile/access or profile update |
+| GET | `/api/tenants`, `/api/tenants/{id}` | Own active memberships/tenants; no active tenant claim required |
+| POST | `/api/tenants` | Configured provisioning administrator |
+| PUT | `/api/tenants/{id}` | Current active tenant's `directory.tenants.manage`, or provisioning administrator |
 | GET | `/api/permissions` | `directory.roles.read` |
-| GET | `/api/roles` i `/api/roles/{id}` | `directory.roles.read` |
+| GET | `/api/roles`, `/api/roles/{id}` | `directory.roles.read` |
 | POST / PUT / DELETE | `/api/roles`, `/api/roles/{id}` | `directory.roles.manage` |
-| GET | `/api/memberships` i `/api/memberships/{id}` | `directory.members.read` |
+| GET | `/api/memberships`, `/api/memberships/{id}` | `directory.members.read` |
 | POST / PUT | `/api/memberships`, `/api/memberships/{id}` | `directory.members.manage` |
 
-Listy firm, ról i członkostw zwracają `PagedResult` i przyjmują `page` (od 1) oraz `pageSize` (1..100). Profile są globalne dla pary `(Issuer, Subject)`, natomiast role i członkostwa należą do konkretnej firmy. Użytkownik może mieć członkostwa w wielu firmach. Dodawanie członka wymaga dokładnego issuer i subject; e-mail nie jest używany do automatycznego łączenia kont.
+Tenant, role and membership lists return `PagedResult` with `page` starting at 1 and `pageSize` from 1 to 100. Membership creation takes the member's exact issuer and subject. Membership PUT replaces its role IDs and active state.
 
-Przykłady tworzenia roli i dodania członka są w [Directory.http](src/Host/OpenNexusApi/Directory.http). `PUT` członkostwa zastępuje jego zestaw `roleIds` i stan `isActive`. Nie można przypisać roli obcej firmy, nadać szerszych praw niż własne ani usunąć używanej roli. Tylko Owner może nadać innemu członkowi rolę Owner.
+Examples: [Directory.http](src/Host/OpenNexusApi/Directory.http).
 
-JWT służy do uwierzytelnienia i wyboru tenanta. **Claimy `permission` i `role` w tokenie nie nadają dostępu**: rozstrzyga aktualny stan firmy, członkostwa i ról w bazie. Odebranie członkostwa, zmiana uprawnień roli lub wyłączenie firmy obowiązuje od następnego żądania, również dla tego samego tokenu. Zlecone wcześniej, trwające operacje nie są retroaktywnie anulowane. Dane dostępu nie są cache'owane między żądaniami.
+## Customers endpoints
 
-Zmiana aktywnej firmy wymaga tokenu dostawcy z innym podpisanym `tenant_id`; API nie wydaje własnych tokenów i nie akceptuje wyboru firmy przez nagłówek. Brak/niepoprawny JWT daje 401, brak aktualnego dostępu 403, a próba odczytu lub zmiany obcego rekordu 404. Konflikty, np. duplikat członkostwa lub usunięcie ostatniego Owner, dają 409.
+| Method | Path | Required permission |
+| --- | --- | --- |
+| GET | `/api/customers`, `/api/customers/{id}` | `customers.read` |
+| POST | `/api/customers` | `customers.create` |
+| PUT | `/api/customers/{id}` | `customers.update` |
+| DELETE | `/api/customers/{id}` | `customers.delete` |
 
-Przy aktualizacji istniejącej instalacji zastosuj migrację Directory i skonfiguruj właściciela firmy. Dotychczasowy token zawierający tylko uprawnienia bez członkostwa przestaje wystarczać do pracy z Customers.
+Customers list accepts `page`, `pageSize`, optional `search` and `status`. Search matches case-sensitive substrings in name/email. Status is `Lead`, `Active` or `Inactive`.
 
-## Konfiguracja poza Development
+Custom fields accept a JSON object up to 16384 characters. Typed field definitions and field-level permission rules are not implemented. Customer PUT replaces supplied record values and resets omitted customFields to an empty object.
 
-Skonfiguruj zewnętrznego dostawcę tożsamości przez zmienne środowiskowe lub magazyn sekretów:
+Examples: [OpenNexusApi.http](src/Host/OpenNexusApi/OpenNexusApi.http).
+
+Missing/invalid authentication returns 401, denied access returns 403, and records outside the current tenant return 404. Business conflicts and duplicate assignments return 409. Invalid request data returns 400 validation Problem Details.
+
+## Production configuration
+
+Configure the database, trusted identity provider and audience using environment variables or your deployment's secret store:
 
 ```text
 ConnectionStrings__Postgres=Host=...;Database=...;Username=...;Password=...
-Authentication__Schemes__Bearer__Authority=https://twoj-dostawca-tozsamosci
+Authentication__Schemes__Bearer__Authority=https://your-identity-provider
 Authentication__Schemes__Bearer__Audience=opennexus-api
+Directory__ProvisioningAdministrators__0__Issuer=https://your-identity-provider
+Directory__ProvisioningAdministrators__0__Subject=your-administrator-subject
 ```
 
-Host wymaga Authority przez HTTPS i Audience poza Development. Dostawca tożsamości odpowiada za logowanie oraz podpisane `iss`, `sub` i aktywny `tenant_id`. API zarządza profilami, firmami, członkostwami i rolami oraz sprawdza aktualny dostęp w bazie. Pierwszego administratora konfiguruj przez `Directory__ProvisioningAdministrators__0__Issuer` i `Directory__ProvisioningAdministrators__0__Subject` (kolejne osoby mają kolejne indeksy). Nie dodawaj rzeczywistych tożsamości administratorów do wersjonowanych ustawień. Publiczny ruch powinien korzystać z HTTPS; przy reverse proxy trzeba skonfigurować zaufane proxy i forwarded headers przed middleware HTTPS.
+An HTTPS authority and audience are required outside Development. The identity provider handles sign-in and signed issuer/subject/active-tenant claims. The API manages application profiles, tenants, memberships and roles.
 
-## Testy i kompilacja
+Use additional array indices for additional provisioning administrators. Do not commit real administrator identities to application settings.
+
+Public traffic should use HTTPS. Configure trusted proxies and forwarded headers before HTTPS middleware when deploying behind a reverse proxy.
+
+## Tests and migrations
 
 ```powershell
 dotnet build OpenNexusApi.slnx
 dotnet test OpenNexusApi.slnx
 ```
 
-Testy same tworzą i usuwają tymczasową bazę PostgreSQL przez Testcontainers oraz stosują migracje obu modułów; nie potrzebują uruchomionego Compose ani lokalnych danych. Weryfikują CRUD, JSONB, walidację JWT, bieżące uprawnienia z bazy, izolację odczytów i zapisów, odwołanie członkostwa, wyłączenie firmy, ochronę ostatniego Owner przy równoległych operacjach, zakaz eskalacji praw i klucze obce między tenantami. Testy architektury na tym etapie analizują referencje projektów.
+Domain unit tests require no database. API and direct-mediator integration tests use signed JWT validation and temporary PostgreSQL instances through Testcontainers, applying both module migrations. They cover validation, JSONB, access revocation, cross-tenant writes, foreign keys, escalation and concurrency rules. Architecture tests check project references and actual Domain assembly dependencies.
 
-Wersje pakietów znajdują się w `Directory.Packages.props`. Repozytorium używa Git SHA-1, zgodnego z Fork i mechanizmem SourceLink w SDK .NET 10; dodatkowe obejście konfiguracji Git nie jest potrzebne.
+If Docker CLI works on Windows but Testcontainers cannot connect to `docker_engine`, check `docker context inspect --format '{{.Endpoints.docker.Host}}'`. For the Docker Desktop Linux endpoint `dockerDesktopLinuxEngine`, use this session-only override in the URI format accepted by the .NET client:
 
-## Dodawanie modułu
+```powershell
+$env:DOCKER_HOST = 'npipe://./pipe/dockerDesktopLinuxEngine'
+dotnet test OpenNexusApi.slnx
+Remove-Item Env:DOCKER_HOST
+```
 
-Agenty AI korzystają z [AGENTS.md](AGENTS.md) i wskazanego tam katalogu 13 skilli w `../.agents/skills/`. Instrukcje obejmują specyfikacje, moduły, encje, CRUD, uprawnienia, zdarzenia, wyszukiwanie, workflow, integracje, strony, widgety, testy i review. Szczegóły procesu opisuje [specyfikacja rozwoju przez AI](specs/ai-development.md).
+Inspect model consistency after persistence changes:
 
-Przykładowe zlecenie: „Użyj crm-create-spec, aby opisać moduł Contacts w specs/contacts.md, z kryteriami izolacji tenantów i uprawnień”. Przy zleceniu implementacji modułu zastosuj `crm-create-module` oraz instrukcje właściwe dla jego funkcjonalności.
+```powershell
+dotnet ef migrations has-pending-model-changes --project src/Modules/Directory --startup-project src/Host/OpenNexusApi --context DirectoryDbContext
+dotnet ef migrations has-pending-model-changes --project src/Modules/Customers --startup-project src/Host/OpenNexusApi --context CustomersDbContext
+```
 
-Szablon nowej specyfikacji: [specs/_template.md](specs/_template.md). Skille frontendu i przyszłych silników wskazują wymagane fundamenty; ich obecność nie oznacza gotowej implementacji tych obszarów.
+## Adding a module
 
-1. Zapisz wymagania i kryteria akceptacji w `specs/`.
-2. Utwórz bibliotekę `src/Modules/<Nazwa>/OpenNexus.Modules.<Nazwa>.csproj` i dodaj ją do solution oraz referencji hosta.
-3. Zaimplementuj publiczny, bezparametrowy `IModule`; jego `Id` musi być unikalne. Host sam wykryje bibliotekę, bez zmian w `Program.cs`.
-4. Dodaj własny DbContext, schemat bazy, migracje, uprawnienia przez `services.AddPermissions(...)`, endpointy Vertical Slice i testy izolacji tenantów. Owner automatycznie otrzymuje wszystkie uprawnienia z rejestru; zwykłym rolom przypisz nowe uprawnienia jawnie.
-5. Publikuj kontrakty i zdarzenia w `Contracts/`. Nie odwołuj się do DbContext ani encji innego modułu. Dla komunikacji między modułami wydziel osobne biblioteki kontraktów.
+Read [AGENTS.md](AGENTS.md) and the [DDD skill](../.agents/skills/crm-ddd/SKILL.md). The repository includes 14 project skills and a [feature specification template](specs/_template.md).
 
-Obecny Event Bus działa sekwencyjnie w pamięci, po zapisie klienta. Nie gwarantuje ponowienia ani atomowości zapisu i publikacji. Operacje biznesowe wymagające niezawodnej dostawy muszą najpierw otrzymać Transactional Outbox.
+1. Specify the bounded context, aggregates, invariants, DTO contracts, tenant access and acceptance tests.
+2. Create the module implementation project and a separate Domain project under `src/Modules/<Name>/Domain`.
+3. Reference only `OpenNexus.Platform.Domain` from Domain. Exclude `Domain/**/*.cs` from the implementation project's compilation and reference its Domain project.
+4. Implement a public, parameterless `IModule` with a unique ID; register module persistence, validators, permission names and supporting services there.
+5. Declare public commands/queries deriving from the shared access-controlled request types, and public handlers implementing Mediator request handlers. Keep HTTP adapters thin.
+6. Register request validators or `AddInputValidation<TRequest,TInput>()`; paged queries use `PagedRequestValidator<T>`.
+7. Add projects to the solution and the module implementation reference to the host. Module discovery registers `IModule`; the host mediator generator discovers public messages and handlers from references.
+8. Add migrations, domain tests, API/security tests and architecture checks.
+
+Keep module implementation dependencies isolated. Extract public contract assemblies when cross-module communication needs them and update dependency tests precisely.
+
+The in-process event bus still has no durable delivery or atomic save/publish guarantees. Use a Transactional Outbox before implementing reliable external side effects. Redis/RabbitMQ application integrations, search, workflows and the frontend remain future work.
+
+Design documents: [Directory & Access](specs/directory-access.md), [DDD refactor](specs/ddd-refactor.md), [local infrastructure](specs/local-infrastructure.md), [AI development](specs/ai-development.md).

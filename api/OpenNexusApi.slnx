@@ -8,6 +8,8 @@
     <Project Path="src/Host/OpenNexusApi/OpenNexusApi.csproj" />
   </Folder>
   <Folder Name="/Platform/">
+    <Project Path="src/Platform/OpenNexus.Platform.Domain/OpenNexus.Platform.Domain.csproj" />
+    <Project Path="src/Platform/OpenNexus.Platform.Application/OpenNexus.Platform.Application.csproj" />
     <Project Path="src/Platform/OpenNexus.Platform.Core/OpenNexus.Platform.Core.csproj" />
     <Project Path="src/Platform/OpenNexus.Platform.MultiTenancy/OpenNexus.Platform.MultiTenancy.csproj" />
     <Project Path="src/Platform/OpenNexus.Platform.Security/OpenNexus.Platform.Security.csproj" />
@@ -15,6 +17,8 @@
     <Project Path="src/Platform/OpenNexus.Platform.Events/OpenNexus.Platform.Events.csproj" />
   </Folder>
   <Folder Name="/Modules/">
+    <Project Path="src/Modules/Customers/Domain/OpenNexus.Modules.Customers.Domain.csproj" />
+    <Project Path="src/Modules/Directory/Domain/OpenNexus.Modules.Directory.Domain.csproj" />
     <Project Path="src/Modules/Customers/OpenNexus.Modules.Customers.csproj" />
     <Project Path="src/Modules/Directory/OpenNexus.Modules.Directory.csproj" />
   </Folder>

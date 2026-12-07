@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../OpenNexus.Platform.Core/OpenNexus.Platform.Core.csproj" />
+    <ProjectReference Include="../OpenNexus.Platform.Domain/OpenNexus.Platform.Domain.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
   </ItemGroup>
 </Project>

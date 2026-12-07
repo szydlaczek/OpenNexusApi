@@ -1,13 +1,43 @@
 using System.Text.Json;
-using OpenNexus.Platform.Core.MultiTenancy;
+using OpenNexus.Platform.Domain;
 
 namespace OpenNexus.Modules.Customers.Domain;
 
-public sealed class Customer : TenantEntity
+public enum CustomerStatus { Lead, Active, Inactive }
+
+public sealed class Customer : TenantEntity, IAggregateRoot
 {
-    public string Name { get; set; } = string.Empty;
-    public string? Email { get; set; }
-    public string? Phone { get; set; }
-    public string Status { get; set; } = "Lead";
-    public JsonDocument CustomFields { get; set; } = JsonDocument.Parse("{}");
+    private JsonDocument _customFields = JsonDocument.Parse("{}");
+    public string Name { get; private set; } = string.Empty;
+    public string? Email { get; private set; }
+    public string? Phone { get; private set; }
+    public CustomerStatus Status { get; private set; }
+    public JsonElement CustomFields => _customFields.RootElement.Clone();
+    private Customer() { }
+    private Customer(Guid tenantId) : base(tenantId) { }
+
+    public static Customer Create(Guid tenantId, string name, string? email = null, string? phone = null,
+        string status = "Lead", JsonElement? customFields = null)
+    {
+        var customer = new Customer(tenantId);
+        customer.Update(name, email, phone, status, customFields);
+        return customer;
+    }
+
+    public void Update(string name, string? email, string? phone, string status, JsonElement? customFields)
+    {
+        var normalizedName = DomainRules.Text(name, 200, "customer_name");
+        if (email is { Length: > 320 } || !string.IsNullOrEmpty(email) && !email.Contains('@') || phone is { Length: > 50 })
+            throw new DomainException("invalid_contact", "Customer contact details are invalid.", DomainFailure.InvalidValue);
+        if (!Enum.TryParse<CustomerStatus>(status, out var parsed) || !Enum.IsDefined(parsed) || status != parsed.ToString())
+            throw new DomainException("invalid_status", "Status must be Lead, Active or Inactive.", DomainFailure.InvalidValue);
+        if (customFields is { } fields && (fields.ValueKind != JsonValueKind.Object || fields.GetRawText().Length > 16_384))
+            throw new DomainException("invalid_custom_fields", "CustomFields must be an object up to 16384 characters.", DomainFailure.InvalidValue);
+        var json = JsonDocument.Parse(customFields?.GetRawText() ?? "{}");
+        Name = normalizedName;
+        Email = email?.Trim();
+        Phone = phone?.Trim();
+        Status = parsed;
+        _customFields = json;
+    }
 }

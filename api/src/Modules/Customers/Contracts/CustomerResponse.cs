@@ -8,6 +8,6 @@ public sealed record CustomerResponse(
     JsonElement CustomFields, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)
 {
     public static CustomerResponse From(Customer customer) => new(
-        customer.Id, customer.Name, customer.Email, customer.Phone, customer.Status,
-        customer.CustomFields.RootElement.Clone(), customer.CreatedAt, customer.UpdatedAt);
+        customer.Id, customer.Name, customer.Email, customer.Phone, customer.Status.ToString(),
+        customer.CustomFields, customer.CreatedAt, customer.UpdatedAt);
 }

@@ -1,98 +1,121 @@
 # OpenNexusApi
 
-OpenNexusApi to backend modularnej platformy CRM w .NET 10. Projekt powstaje jako wspólny fundament dla kolejnych modułów biznesowych, rozwijanych również przez agentów AI na podstawie specyfikacji i konwencji repozytorium.
+OpenNexusApi is a modular CRM backend built with .NET 10. It provides shared infrastructure for business modules and project instructions that help AI agents extend the application consistently.
 
-Obecna wersja zawiera platformę API, moduł klientów `Customers` i moduł `Directory` zarządzający firmami oraz dostępem użytkowników. Frontend i pozostałe moduły CRM są kolejnymi etapami rozwoju.
+The current implementation includes **Customers** and **Directory & Access**. The frontend and additional CRM modules are planned.
 
-## Co jest już zrobione
+## Implemented features
 
-### Fundament platformy
+### Platform
 
-- **.NET 10 i ASP.NET Core Minimal API** z konfiguracją środowisk Development i Production.
-- **Modularny monolit i Vertical Slice**: każdy moduł ma własną logikę, endpointy, kontrakty i konfigurację danych.
-- **Automatyczne wykrywanie modułów** z bibliotek `OpenNexus.Modules.*.dll`, wspólny interfejs `IModule` i rejestr dostępny przez API.
-- **EF Core i PostgreSQL**: własny DbContext, schemat bazy i migracje dla modułu.
-- **JWT Bearer i uprawnienia z bazy** sprawdzane osobno dla odczytu, tworzenia, aktualizacji i usuwania danych. Token identyfikuje użytkownika i firmę, a aktualne prawa wynikają z aktywnego członkostwa oraz ról Directory.
-- **Izolacja firm (multi-tenancy)**: tenant z podpisanego JWT, filtry odczytu EF Core, kontrola tenanta przy zapisie i zabezpieczenie UPDATE/DELETE przez `TenantId`.
-- **Walidacja FluentValidation**, odpowiedzi błędów Problem Details oraz znaczniki czasu UTC.
-- **Wewnętrzny Event Bus** z kontraktem `CustomerCreatedEvent` i przykładowym subskrybentem.
-- **OpenAPI w Development** oraz endpointy liveness i readiness. Readiness sprawdza połączenie z bazą i oczekujące migracje.
+- ASP.NET Core Minimal API, a modular monolith, and vertical slices.
+- DDD aggregate roots, value objects and domain policies in isolated Domain projects.
+- CQRS through the source-generated **Mediator** library.
+- Shared mediator pipelines for authorization and **FluentValidation**, including direct calls outside HTTP.
+- Automatic discovery of `OpenNexus.Modules.*.dll` modules implementing `IModule`.
+- EF Core and PostgreSQL, with a separate DbContext, schema and migration history per module.
+- JWT authentication and current database-backed membership/role permissions.
+- Tenant query filters, write checks and tenant-aware UPDATE/DELETE concurrency predicates.
+- Problem Details responses, input validation, UTC audit timestamps and OpenAPI in Development.
+- Liveness and readiness endpoints; readiness checks database connectivity and pending migrations.
+- An in-process event bus and a sample `CustomerCreatedEvent` subscriber.
 
-### Moduł Customers
+### Customers
 
-- Tworzenie klienta, pobieranie szczegółów, aktualizacja i usuwanie.
-- Lista klientów z paginacją, filtrem statusu oraz wyszukiwaniem fragmentu nazwy lub adresu e-mail z uwzględnieniem wielkości liter.
-- Pola: nazwa, e-mail, telefon i status `Lead`, `Active` lub `Inactive`.
-- Dodatkowe dane `CustomFields` przechowywane jako JSONB.
-- Uprawnienia `customers.read`, `customers.create`, `customers.update` i `customers.delete`.
-- Pierwsza migracja tworząca schemat `customers`, tabelę i indeksy.
-- Przykładowe żądania w [OpenNexusApi.http](api/src/Host/OpenNexusApi/OpenNexusApi.http).
+- Create, retrieve, update, list and delete customers.
+- Pagination, status filtering and case-sensitive substring search by name or email.
+- Name, email, phone and the `Lead`, `Active` and `Inactive` statuses.
+- Additional JSONB data through `customFields`.
+- Separate read/create/update/delete permissions and tenant isolation.
+- Aggregate methods validate changes without exposing public setters.
 
-### Moduł Directory & Access
+Example requests: [OpenNexusApi.http](api/src/Host/OpenNexusApi/OpenNexusApi.http).
 
-- Firmy (tenanty), ich nazwy i stan aktywności, odrębne od kontrahentów CRM.
-- Profile użytkowników identyfikowane przez parę `issuer` i `subject`; edycja własnej nazwy i e-maila przez `/api/me`.
-- Członkostwa użytkowników w wielu firmach i lista wyłącznie własnych aktywnych firm.
-- Role firmowe, przypisywanie członków do ról i katalog uprawnień zarejestrowanych przez moduły.
-- Uprawnienia z bazy przy każdym żądaniu: zmiana roli, wyłączenie członkostwa lub firmy blokują kolejny dostęp również ze starym JWT.
-- Tworzenie firmy przez jawnie skonfigurowanego administratora, z atomowym utworzeniem roli Owner i członkostwa właściciela.
-- Ochrona systemowej roli i ostatniego aktywnego Owner, również przy równoległych operacjach. Zakaz nadawania szerszych praw niż własne oraz przypisywania ról innej firmy.
-- Własny schemat `directory`, migracja EF Core i kontrola gotowości bazy.
+### Directory & Access
 
-API nie przechowuje haseł i nie wydaje JWT. Logowanie pozostaje u zewnętrznego dostawcy tożsamości; claimy `permission` i `role` w tokenie nie zastępują dostępu z bazy. Konfigurację pierwszego administratora i przykłady opisuje [instrukcja backendu](api/README.md); gotowe żądania są w [Directory.http](api/src/Host/OpenNexusApi/Directory.http).
+- Tenants representing organizations using the CRM, separate from customer records.
+- User profiles identified by the exact `(issuer, subject)` pair.
+- Membership in multiple tenants and a list of the current user's active tenants.
+- Tenant-specific roles, role assignments and a module permission catalog.
+- Immediate access revocation on the next request after a role, membership or tenant change.
+- Explicit administrator configuration for tenant provisioning and restoration.
+- Atomic creation of a tenant, its Owner role and the creator's membership.
+- Protection against cross-tenant role assignment, privilege escalation and removal of the last active Owner.
+- Transactional tenant locking for concurrent administrative changes.
 
-### Lokalne środowisko Docker i Visual Studio
+The API validates external JWTs; it does not store passwords or issue tokens. JWT `permission` and `role` claims do not grant application access. Current permissions come from the Directory database.
 
-Docker Compose zawiera **PostgreSQL, Redis i RabbitMQ**, healthchecki oraz trwałe wolumeny. Profil `http` uruchamia te kontenery przed startem API i czeka na ich gotowość. Na Windows próbuje również uruchomić Docker Desktop, jeśli silnik nie odpowiada.
+Setup and examples: [backend guide](api/README.md) and [Directory.http](api/src/Host/OpenNexusApi/Directory.http).
 
-W Visual Studio otwórz [OpenNexusApi.slnx](api/OpenNexusApi.slnx), ustaw `OpenNexusApi` jako projekt startowy, wybierz profil **http** i naciśnij **F5**. Samo otwarcie solution nie uruchamia kontenerów. Profil **http (bez Dockera)** uruchamia tylko API.
+## Architecture
 
-| Usługa | Adres lokalny |
-| --- | --- |
-| API | `http://localhost:5080` |
-| OpenAPI JSON w Development | `http://localhost:5080/openapi/v1.json` |
-| PostgreSQL | `localhost:5433`, baza `opennexus` |
-| Redis | `localhost:6379` |
-| RabbitMQ AMQP | `localhost:5673` |
-| Panel RabbitMQ | `http://localhost:15673` |
+```text
+HTTP endpoint
+  -> Mediator command/query
+  -> Authorization behavior
+  -> FluentValidation behavior
+  -> Application handler
+  -> Domain aggregate/policy + module persistence
+```
 
-Porty zależności są publikowane wyłącznie na `127.0.0.1`. Zatrzymanie debugowania kończy API, a kontenery pozostają dostępne do następnego uruchomienia. Zatrzymasz je poleceniem `docker compose stop` wykonanym w katalogu `api`.
+Each module is a bounded context. Its Domain project depends only on the shared `OpenNexus.Platform.Domain` kernel and BCL. Domain code has no HTTP, EF Core, FluentValidation or Mediator dependencies. Application handlers coordinate persistence, transactions and events; business rules stay in aggregate methods and policies.
 
-### Testy
+Module DbContexts act as units of work. EF configuration maps encapsulated state without changing the existing database columns. Read-only navigation properties support module-local queries; aggregate methods mutate only their own state and children.
 
-Projekt zawiera testy **xUnit**, testy API przez `WebApplicationFactory` oraz integrację z prawdziwym PostgreSQL przez **Testcontainers**. Testy tworzą i usuwają własny kontener bazy.
-
-Sprawdzane są CRUD, JSONB, walidacja, paginacja, podpis JWT, aktualne uprawnienia z bazy, odwołanie członkostwa i wyłączenie firmy, izolacja odczytów i zapisów, klucze obce między tenantami oraz zakaz eskalacji praw. Test współbieżności chroni ostatniego właściciela, a testy architektury analizują referencje projektów.
-
-### Instrukcje dla agentów AI
-
-Repozytorium zawiera [główne instrukcje AGENTS.md](AGENTS.md), [konwencje backendu i katalog skilli](api/AGENTS.md) oraz **13 skilli** w [.agents/skills](.agents/skills).
-
-Skille obejmują przygotowanie specyfikacji, moduły, encje, CRUD, uprawnienia, subskrypcje zdarzeń, wyszukiwanie, workflow, integracje, strony, widgety, testy i review. Do nowych funkcjonalności przygotowano [szablon specyfikacji](api/specs/_template.md) z kryteriami akceptacji i planem weryfikacji.
-
-## Struktura repozytorium
+## Repository layout
 
 ```text
 OpenNexusApi/
   AGENTS.md
-  .agents/skills/               # Instrukcje do konkretnych zadań agentów
+  .agents/skills/                  # 14 project skills
   api/
     OpenNexusApi.slnx
     compose.yaml
     src/
-      Host/OpenNexusApi/       # Host API i lokalny start infrastruktury
-      Platform/                # Core, Persistence, Security, MultiTenancy, Events
-      Modules/Customers/       # Referencyjny moduł CRM
-      Modules/Directory/       # Firmy, profile, członkostwa, role i dostęp
-    tests/OpenNexusApi.Tests/   # Testy API, persistence i architektury
-    specs/                     # Specyfikacje i szablon funkcjonalności
+      Host/OpenNexusApi/           # HTTP host and mediator generation
+      Platform/
+        OpenNexus.Platform.Domain/
+        OpenNexus.Platform.Application/
+        OpenNexus.Platform.Core/
+        OpenNexus.Platform.Persistence/
+        OpenNexus.Platform.Security/
+        OpenNexus.Platform.MultiTenancy/
+        OpenNexus.Platform.Events/
+      Modules/
+        Customers/
+          Domain/                 # Separate pure Domain project
+          Features/               # Commands, queries, handlers and HTTP adapters
+          Contracts/
+          Persistence/
+        Directory/                # Same module boundaries
+    tests/OpenNexusApi.Tests/
+    specs/
 ```
 
-Ustawienia kompilacji są wspólne w `api/Directory.Build.props`, wersje NuGet w `api/Directory.Packages.props`, a wersja SDK w `api/global.json`.
+SDK selection is in `api/global.json`, common build settings in `api/Directory.Build.props`, and package versions in `api/Directory.Packages.props`.
 
-## Pierwsze uruchomienie
+## Local development
 
-Wymagane są SDK .NET 10 zgodne z `api/global.json` oraz Docker Desktop z kontenerami Linux. Z głównego katalogu repozytorium wykonaj w PowerShell:
+Requirements: a .NET 10 SDK matching `global.json`, and Docker Desktop using Linux containers.
+
+Open [OpenNexusApi.slnx](api/OpenNexusApi.slnx) in Visual Studio, set `OpenNexusApi` as the startup project, choose the **http** profile and press **F5**. Before starting the API, the profile starts PostgreSQL, Redis and RabbitMQ and waits for their health checks.
+
+On Windows, the application attempts to start Docker Desktop from its default installation path if the engine is unavailable. Opening the solution alone does not start containers. The **http (bez Dockera)** profile runs only the API.
+
+| Service | Local address |
+| --- | --- |
+| API | `http://localhost:5080` |
+| OpenAPI JSON in Development | `http://localhost:5080/openapi/v1.json` |
+| PostgreSQL | `localhost:5433`, database `opennexus` |
+| Redis | `localhost:6379` |
+| RabbitMQ AMQP | `localhost:5673` |
+| RabbitMQ management UI | `http://localhost:15673` |
+
+Dependency ports bind to `127.0.0.1` and all three services use persistent volumes. Containers remain running when debugging stops. Run `docker compose stop` from `api` to stop them.
+
+### First run
+
+From the repository root, run these PowerShell commands:
 
 ```powershell
 cd api
@@ -105,46 +128,55 @@ dotnet ef database update --project src/Modules/Customers --startup-project src/
 dotnet run --project src/Host/OpenNexusApi --launch-profile http
 ```
 
-Migracje są stosowane jawnie, poza startem hosta. Po przygotowaniu bazy kolejne uruchomienia wymagają tylko F5 lub polecenia `dotnet run` z profilem `http`.
+Migrations are applied explicitly, outside application startup. The DDD refactor includes metadata-only migrations with no table or data changes; apply them so readiness recognizes the current migration history.
 
-Sprawdzenie startu: `/health/live`; gotowości bazy: `/health/ready`. Do pracy z klientami potrzebne są JWT, aktywna firma, członkostwo i odpowiednie role. Po pierwszej migracji skonfiguruj administratora i utwórz firmę według [instrukcji backendu](api/README.md). Sama obecność claimu permission w tokenie nie nadaje dostępu.
+Before using business endpoints, [configure the first administrator and create a tenant](api/README.md#first-administrator-and-tenant). Access requires a valid JWT, an active tenant, active membership and the relevant role permissions.
 
-Kompilacja i testy, z katalogu `api`:
+## API endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/health/live` | Host liveness |
+| GET | `/health/ready` | Database connectivity and migrations |
+| GET | `/api/modules` | Module registry for an active tenant member |
+| GET / PUT | `/api/me` | Current profile/access and profile updates |
+| GET / POST | `/api/tenants` | Own tenant list / administrator provisioning |
+| GET / PUT | `/api/tenants/{id}` | Own tenant details / tenant administration |
+| GET | `/api/permissions` | Permission catalog for role administrators |
+| GET / POST | `/api/roles` | List / create tenant roles |
+| GET / PUT / DELETE | `/api/roles/{id}` | Read / update / delete an unused role |
+| GET / POST | `/api/memberships` | List / create tenant memberships |
+| GET / PUT | `/api/memberships/{id}` | Read / change membership access |
+| GET / POST | `/api/customers` | List / create customers |
+| GET / PUT / DELETE | `/api/customers/{id}` | Read / update / delete a customer |
+
+## Verification
+
+Run from `api`:
 
 ```powershell
 dotnet build OpenNexusApi.slnx
 dotnet test OpenNexusApi.slnx
 ```
 
-## Endpointy API
+Tests cover domain invariants without a database, direct mediator authorization/validation, API behavior, JWT signatures, revocation, tenant isolation, PostgreSQL foreign keys and concurrent Owner protection. Integration tests create their own PostgreSQL containers through Testcontainers. Architecture tests check project boundaries and domain assembly dependencies.
 
-| Metoda | Ścieżka | Zastosowanie |
-| --- | --- | --- |
-| GET | `/health/live` | Sprawdzenie działania hosta |
-| GET | `/health/ready` | Sprawdzenie bazy i migracji |
-| GET | `/api/modules` | Lista zarejestrowanych modułów dla uwierzytelnionego użytkownika |
-| GET / PUT | `/api/me` | Własny profil i stan dostępu / edycja profilu |
-| GET / POST | `/api/tenants` | Lista własnych firm / utworzenie firmy przez administratora |
-| GET / PUT | `/api/tenants/{id}` | Odczyt własnej firmy / zarządzanie jej nazwą i stanem |
-| GET | `/api/permissions` | Katalog uprawnień dla zarządzającego rolami |
-| GET / POST | `/api/roles` | Lista / utworzenie roli |
-| GET / PUT / DELETE | `/api/roles/{id}` | Odczyt / edycja / usunięcie nieużywanej roli |
-| GET / POST | `/api/memberships` | Lista / dodanie członkostwa |
-| GET / PUT | `/api/memberships/{id}` | Odczyt / zmiana ról i stanu członkostwa |
-| GET | `/api/customers` | Lista klientów bieżącej firmy |
-| GET | `/api/customers/{id}` | Szczegóły klienta |
-| POST | `/api/customers` | Utworzenie klienta |
-| PUT | `/api/customers/{id}` | Aktualizacja klienta |
-| DELETE | `/api/customers/{id}` | Usunięcie klienta |
+## AI-assisted development
 
-## Kolejne etapy
+Start with [AGENTS.md](AGENTS.md) and the [backend conventions and skill catalog](api/AGENTS.md). The repository contains **14 project skills**, including [crm-ddd](.agents/skills/crm-ddd/SKILL.md), and a [feature specification template](api/specs/_template.md).
 
-- **Pozostałe moduły CRM**: Contacts, Activities, Sales oraz dalsze moduły biznesowe.
-- **Frontend Angular** i wspólne komponenty formularzy, tabel oraz dashboardów.
-- **Definicje Custom Fields** z konfiguracją, walidacją i uprawnieniami. Obecnie dostępny jest zapis dodatkowego obiektu JSONB.
-- **Rozbudowa katalogu**: zaproszenia użytkowników, hierarchia organizacji w tenancie oraz konfiguracja docelowego dostawcy tożsamości. Profile, firmy, członkostwa i role są już dostępne w Directory.
-- **Cache Redis i transport RabbitMQ z Transactional Outbox**. Kontenery są gotowe, a integracje aplikacyjne pozostają do implementacji. Obecny Event Bus działa w pamięci, bez trwałej dostawy i retry.
-- **Rozszerzenia UI, wyszukiwarka i workflow**: widget injection, dynamiczne menu, OpenSearch/pgvector i silnik procesów.
-- **Generatory i obserwowalność**: szablony `dotnet new crm-*`, OpenSpec, OpenTelemetry/Grafana, klient API NSwag i testy UI Playwright.
+Skills cover specifications, DDD, modules, entities, CRUD, permissions, subscribers, search, workflows, integrations, pages, widgets, tests and review. Instructions for future features do not imply those engines already exist.
 
-Szczegóły zakresu: [fundament platformy](api/specs/platform-foundation.md), [Directory & Access](api/specs/directory-access.md), [lokalna infrastruktura](api/specs/local-infrastructure.md) i [rozwój przez AI](api/specs/ai-development.md).
+## Planned work and current limitations
+
+- Contacts, Activities, Sales and further business modules.
+- Angular frontend, shared forms/tables and dashboards.
+- Custom-field definitions, typed validation, field permissions and indexing. JSONB storage already exists.
+- User invitations, organization hierarchies within a tenant and deployment-specific identity-provider setup.
+- Redis application caching, RabbitMQ transport and Transactional Outbox. Containers are ready; application integrations are pending.
+- Cross-module search, OpenSearch/pgvector, workflows and UI extension slots.
+- Module generators, OpenSpec tooling, OpenTelemetry/Grafana, NSwag clients and Playwright UI tests.
+
+The current event bus is in memory and publishes after database save. It provides no durable delivery, retry or atomic save-and-publish guarantee. Mediator handles application requests inside the process; it does not add a message broker transport.
+
+Design documents: [platform foundation](api/specs/platform-foundation.md), [Directory & Access](api/specs/directory-access.md), [DDD refactor](api/specs/ddd-refactor.md), [local infrastructure](api/specs/local-infrastructure.md), and [AI development](api/specs/ai-development.md).

@@ -25,8 +25,9 @@ public sealed class CustomersDbContext(
         customer.Property(entity => entity.Name).HasMaxLength(200).IsRequired();
         customer.Property(entity => entity.Email).HasMaxLength(320);
         customer.Property(entity => entity.Phone).HasMaxLength(50);
-        customer.Property(entity => entity.Status).HasMaxLength(20).IsRequired();
-        customer.Property(entity => entity.CustomFields).HasColumnType("jsonb").IsRequired();
+        customer.Property(entity => entity.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+        customer.Ignore(entity => entity.CustomFields);
+        customer.Property<System.Text.Json.JsonDocument>("_customFields").HasColumnName("CustomFields").HasColumnType("jsonb").IsRequired();
         customer.HasIndex(entity => new { entity.TenantId, entity.Name });
     }
 }

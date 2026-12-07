@@ -7,3 +7,5 @@ Skille projektowe znajdują się w [.agents/skills](.agents/skills). Wybierz wł
 Dla nowej funkcjonalności przygotuj specyfikację w `api/specs/` na podstawie [szablonu](api/specs/_template.md). Implementuj i weryfikuj uzgodniony zakres; istnienie skilla nie oznacza, że odpowiadający mu silnik platformy jest już dostępny.
 
 Stan platformy i zasady pracy opisują [specyfikacja fundamentu](api/specs/platform-foundation.md) oraz [specyfikacja rozwoju przez AI](api/specs/ai-development.md).
+
+Dla modelowania i implementacji logiki biznesowej stosuj [crm-ddd](.agents/skills/crm-ddd/SKILL.md): osobne domeny modułów, agregaty i niezmienniki, komendy/zapytania przez Mediator oraz walidacja FluentValidation w pipeline. README repozytorium i backendu utrzymuj w języku angielskim.

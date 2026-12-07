@@ -33,10 +33,6 @@ namespace OpenNexus.Modules.Customers.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<JsonDocument>("CustomFields")
-                        .IsRequired()
-                        .HasColumnType("jsonb");
-
                     b.Property<string>("Email")
                         .HasMaxLength(320)
                         .HasColumnType("character varying(320)");
@@ -61,6 +57,11 @@ namespace OpenNexus.Modules.Customers.Persistence.Migrations
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<JsonDocument>("_customFields")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("CustomFields");
 
                     b.HasKey("Id");
 

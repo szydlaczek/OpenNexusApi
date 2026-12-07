@@ -170,7 +170,7 @@ public sealed class CustomersApiTests(ApiFixture fixture) : IClassFixture<ApiFix
     public async Task Persistence_rejects_cross_tenant_insert()
     {
         await using var db = fixture.DbContext(Guid.NewGuid());
-        db.Customers.Add(new Customer { Name = "Forbidden", TenantId = Guid.NewGuid() });
+        db.Customers.Add(Customer.Create(Guid.NewGuid(), "Forbidden"));
         await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
     }
 
@@ -180,7 +180,7 @@ public sealed class CustomersApiTests(ApiFixture fixture) : IClassFixture<ApiFix
     public async Task Detached_spoofed_tenant_cannot_update_or_delete_foreign_row(bool delete)
     {
         var ownerTenant = Guid.NewGuid();
-        var customer = new Customer { Name = "Owner" };
+        var customer = Customer.Create(ownerTenant, "Owner");
         await using (var owner = fixture.DbContext(ownerTenant))
         {
             owner.Customers.Add(customer);
@@ -190,7 +190,8 @@ public sealed class CustomersApiTests(ApiFixture fixture) : IClassFixture<ApiFix
         var attackingTenant = Guid.NewGuid();
         await using (var attacker = fixture.DbContext(attackingTenant))
         {
-            var spoof = new Customer { Id = customer.Id, TenantId = attackingTenant, Name = "Hijacked" };
+            var spoof = Customer.Create(attackingTenant, "Hijacked");
+            attacker.Entry(spoof).Property(entity => entity.Id).CurrentValue = customer.Id;
             if (delete) attacker.Remove(spoof); else attacker.Update(spoof);
             await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => attacker.SaveChangesAsync());
         }

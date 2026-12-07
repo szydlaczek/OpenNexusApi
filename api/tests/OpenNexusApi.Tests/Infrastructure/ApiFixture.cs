@@ -77,15 +77,12 @@ public sealed class ApiFixture : IAsyncLifetime
         if (tenantId is { } tenant && tenant != Guid.Empty)
         {
             using var db = DirectoryContext(tenant);
-            if (!db.Tenants.Any(entity => entity.Id == tenant)) db.Tenants.Add(new Tenant { Id = tenant, Name = "Test tenant" });
-            var profile = new UserProfile { Issuer = Issuer, Subject = subject, DisplayName = "Test user" };
-            var role = new Role { Name = "Role " + subject, Permissions = (permissions ?? CustomerPermissions.All).ToArray() };
+            if (!db.Tenants.Any(entity => entity.Id == tenant)) db.Tenants.Add(Tenant.Create("Test tenant", tenant));
+            var profile = UserProfile.Create(new UserIdentity(Issuer, subject), "Test user");
+            var actor = new DirectoryActor(tenant, false, permissions ?? CustomerPermissions.All);
+            var role = Role.Create(tenant, "Role " + subject, permissions ?? CustomerPermissions.All, actor);
             db.Roles.Add(role);
-            db.Memberships.Add(new Membership
-            {
-                UserId = profile.Id, User = profile,
-                Roles = [new MembershipRole { RoleId = role.Id, Role = role }]
-            });
+            db.Memberships.Add(Membership.Create(tenant, profile, [role], actor));
             db.SaveChanges();
         }
         var claims = new List<Claim>();

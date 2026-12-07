@@ -15,6 +15,7 @@ using OpenNexus.Modules.Directory.Services;
 using OpenNexus.Platform.Core.Modules;
 using OpenNexus.Platform.Core.Security;
 using OpenNexus.Platform.Security;
+using OpenNexus.Platform.Application;
 
 namespace OpenNexus.Modules.Directory;
 
@@ -38,6 +39,16 @@ public sealed class DirectoryModule : IModule
         services.AddScoped<IValidator<RoleInput>, RoleValidator>();
         services.AddScoped<IValidator<CreateMembershipInput>, CreateMembershipValidator>();
         services.AddScoped<IValidator<UpdateMembershipInput>, UpdateMembershipValidator>();
+        services.AddInputValidation<CreateTenantCommand, CreateTenantInput>();
+        services.AddInputValidation<UpdateTenantCommand, UpdateTenantInput>();
+        services.AddInputValidation<UpdateProfileCommand, ProfileInput>();
+        services.AddInputValidation<CreateRoleCommand, RoleInput>();
+        services.AddInputValidation<UpdateRoleCommand, RoleInput>();
+        services.AddInputValidation<CreateMembershipCommand, CreateMembershipInput>();
+        services.AddInputValidation<UpdateMembershipCommand, UpdateMembershipInput>();
+        services.AddScoped<IValidator<ListTenantsQuery>, PagedRequestValidator<ListTenantsQuery>>();
+        services.AddScoped<IValidator<ListRolesQuery>, PagedRequestValidator<ListRolesQuery>>();
+        services.AddScoped<IValidator<ListMembershipsQuery>, PagedRequestValidator<ListMembershipsQuery>>();
         services.AddHealthChecks().AddCheck<DirectoryDatabaseHealthCheck>("directory-postgres", tags: ["ready"]);
     }
 

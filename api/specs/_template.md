@@ -19,6 +19,10 @@ Opisz endpointy lub punkty wejścia, DTO, wyniki i błędy. Dla workflow podaj d
 
 Określ encje, schemat, relacje, indeksy i znaczenie Custom Fields. Opisz tenant ownership, uprawnienia, źródło tożsamości i zabezpieczenie odczytów oraz zapisów. Zaznacz dane wrażliwe i sposób ich przetwarzania, jeśli występują.
 
+## Model domenowy i aplikacja
+
+Określ bounded context, korzenie agregatów, value objects i niezmienniki. Rozdziel reguły pojedynczego agregatu od reguł wymagających aktualnych faktów oraz transakcji/blokady. Opisz komendy i zapytania Mediator, ich wymagania dostępu i walidatory FluentValidation. Domena pozostaje niezależna od HTTP, persistence i pipeline'u.
+
 ## Zależności i niezawodność
 
 Opisz potrzebne komponenty platformy i usługi zewnętrzne. Dla operacji asynchronicznych określ idempotencję, retry, timeouty, kolejność i zachowanie po częściowym błędzie. Nie deklaruj gwarancji, których bieżący mechanizm nie zapewnia.

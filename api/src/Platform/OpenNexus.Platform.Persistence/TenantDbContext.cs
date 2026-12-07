@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using OpenNexus.Platform.Core.MultiTenancy;
+using OpenNexus.Platform.Domain;
 
 namespace OpenNexus.Platform.Persistence;
 
@@ -21,35 +22,29 @@ public abstract class TenantDbContext(DbContextOptions options, ITenantContext t
 
     private void EnforceTenantIsolation()
     {
-        var changes = ChangeTracker.Entries<TenantEntity>()
+        var changes = ChangeTracker.Entries<Entity>()
             .Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted).ToArray();
-        // Global directory roots may be saved without an active tenant; tenant entities never may.
-        if (changes.Length == 0) return;
-        var tenantId = CurrentTenantId;
         var now = DateTimeOffset.UtcNow;
         foreach (var entry in changes)
         {
-            if (entry.State == EntityState.Added && entry.Entity.TenantId == Guid.Empty)
+            if (entry.Entity is TenantEntity entity)
             {
-                entry.Entity.TenantId = tenantId;
-            }
-
-            if (entry.Entity.TenantId != tenantId ||
-                (entry.State != EntityState.Added && entry.Property(entity => entity.TenantId).OriginalValue != tenantId))
-            {
-                throw new InvalidOperationException("Cross-tenant writes are forbidden.");
+                var tenantId = CurrentTenantId;
+                if (entity.TenantId != tenantId || (entry.State != EntityState.Added &&
+                    entry.Property(nameof(TenantEntity.TenantId)).OriginalValue is Guid original && original != tenantId))
+                    throw new InvalidOperationException("Cross-tenant writes are forbidden.");
             }
 
             if (entry.State == EntityState.Added)
             {
-                entry.Entity.CreatedAt = now;
+                entry.Property(value => value.CreatedAt).CurrentValue = now;
             }
             else
             {
                 entry.Property(entity => entity.CreatedAt).IsModified = false;
             }
 
-            entry.Entity.UpdatedAt = now;
+            entry.Property(value => value.UpdatedAt).CurrentValue = now;
         }
     }
 }

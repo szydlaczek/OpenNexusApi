@@ -4,6 +4,8 @@ using OpenNexus.Platform.Core.Modules;
 using OpenNexus.Platform.Events;
 using OpenNexus.Platform.MultiTenancy;
 using OpenNexus.Platform.Security;
+using OpenNexus.Platform.Application;
+using Mediator;
 
 namespace OpenNexusApi;
 
@@ -18,6 +20,11 @@ internal static class PlatformExtensions
         services.AddHealthChecks();
         services.AddMultiTenancy();
         services.AddPlatformSecurity(configuration, environment);
+        services.AddMediator(options =>
+        {
+            options.ServiceLifetime = ServiceLifetime.Scoped;
+            options.PipelineBehaviors = [typeof(AuthorizationBehavior<,>), typeof(ValidationBehavior<,>)];
+        });
         services.AddScoped<IEventBus, InProcessEventBus>();
         return services;
     }
@@ -38,8 +45,8 @@ internal static class PlatformExtensions
         {
             Predicate = check => check.Tags.Contains("ready")
         }).AllowAnonymous();
-        app.MapGet("/api/modules", (ModuleRegistry registry) =>
-            registry.Modules.Select(module => new { module.Id })).RequireAuthorization();
+        app.MapGet("/api/modules", async (ISender sender, CancellationToken ct) =>
+            Results.Ok(await sender.Send(new GetModulesQuery(), ct))).RequireAuthorization();
         if (app.Environment.IsDevelopment())
         {
             app.MapOpenApi().AllowAnonymous();

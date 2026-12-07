@@ -30,6 +30,7 @@ public static class SecurityExtensions
             options.TokenValidationParameters.RoleClaimType = "role";
         });
         services.AddSingleton<PermissionCatalog>();
+        services.AddScoped<ICurrentUser, HttpCurrentUser>();
         services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
         var activeMembershipPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser()
             .AddRequirements(new ActiveMembershipRequirement()).Build();

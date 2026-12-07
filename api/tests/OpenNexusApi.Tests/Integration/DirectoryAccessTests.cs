@@ -156,7 +156,7 @@ public sealed class DirectoryAccessTests(ApiFixture fixture) : IClassFixture<Api
         var tenant = await db.Tenants.FromSqlInterpolated($"SELECT * FROM directory.tenants WHERE \"Id\" = {tenantId} FOR UPDATE").SingleAsync();
         var pendingUpdate = owner.PutAsJsonAsync($"/api/tenants/{tenantId}", new UpdateTenantInput("Must stay disabled", true));
         await authorized.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        tenant.IsActive = false;
+        tenant.Update(tenant.Name, false, provisioningAdministrator: true);
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
         Assert.Equal(HttpStatusCode.Forbidden, (await pendingUpdate.WaitAsync(TimeSpan.FromSeconds(10))).StatusCode);
@@ -340,8 +340,9 @@ public sealed class DirectoryAccessTests(ApiFixture fixture) : IClassFixture<Api
         await using var firstDb = fixture.DirectoryContext(first);
         var foreignRole = await firstDb.Roles.SingleAsync();
         await using var secondDb = fixture.DirectoryContext(second);
-        var ownMember = await secondDb.Memberships.SingleAsync();
-        secondDb.MembershipRoles.Add(new MembershipRole { MembershipId = ownMember.Id, RoleId = foreignRole.Id });
+        var ownAssignment = await secondDb.MembershipRoles.SingleAsync();
+        // Simulate persistence bypassing the aggregate, to test the database's independent protection.
+        secondDb.Entry(ownAssignment).Property(assignment => assignment.RoleId).CurrentValue = foreignRole.Id;
         var exception = await Assert.ThrowsAsync<DbUpdateException>(() => secondDb.SaveChangesAsync());
         Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, Assert.IsType<PostgresException>(exception.InnerException).SqlState);
     }
@@ -356,7 +357,8 @@ public sealed class DirectoryAccessTests(ApiFixture fixture) : IClassFixture<Api
         using var owner = Owner(first);
         var role = await CreateRoleAsync(owner, []);
         await using var attacker = fixture.DirectoryContext(second);
-        var spoof = new Role { Id = role.Id, TenantId = second, Name = "Hijacked" };
+        var spoof = Role.Create(second, "Hijacked", [], new DirectoryActor(second, false, []));
+        attacker.Entry(spoof).Property(entity => entity.Id).CurrentValue = role.Id;
         if (delete) attacker.Remove(spoof); else attacker.Update(spoof);
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => attacker.SaveChangesAsync());
     }

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using OpenNexus.Modules.Directory.Domain;
 using OpenNexus.Platform.Core.MultiTenancy;
 using OpenNexus.Platform.Persistence;
+using OpenNexus.Platform.Domain;
 
 namespace OpenNexus.Modules.Directory.Persistence;
 
@@ -27,6 +28,7 @@ public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> opti
         var user = modelBuilder.Entity<UserProfile>();
         user.ToTable("users");
         user.HasKey(entity => entity.Id);
+        user.Ignore(entity => entity.Identity);
         user.Property(entity => entity.Issuer).HasMaxLength(512).IsRequired();
         user.Property(entity => entity.Subject).HasMaxLength(256).IsRequired();
         user.Property(entity => entity.DisplayName).HasMaxLength(200).IsRequired();
@@ -35,11 +37,14 @@ public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> opti
 
         var role = ConfigureTenantEntity(modelBuilder.Entity<Role>(), "roles");
         role.Property(entity => entity.Name).HasMaxLength(100).IsRequired();
-        role.Property(entity => entity.Permissions).HasColumnType("text[]").IsRequired();
+        role.Ignore(entity => entity.Permissions);
+        role.Property<string[]>("_permissions").HasColumnName("Permissions").HasColumnType("text[]").IsRequired();
         role.HasIndex(entity => new { entity.TenantId, entity.Name }).IsUnique();
         role.HasIndex(entity => entity.TenantId).IsUnique().HasFilter("\"IsOwner\" = TRUE");
 
         var membership = ConfigureTenantEntity(modelBuilder.Entity<Membership>(), "memberships");
+        membership.Ignore(entity => entity.IsOwner);
+        membership.Navigation(entity => entity.Roles).HasField("_roles").UsePropertyAccessMode(PropertyAccessMode.Field);
         membership.HasIndex(entity => new { entity.TenantId, entity.UserId }).IsUnique();
         membership.HasOne(entity => entity.User).WithMany().HasForeignKey(entity => entity.UserId).OnDelete(DeleteBehavior.Restrict);
 

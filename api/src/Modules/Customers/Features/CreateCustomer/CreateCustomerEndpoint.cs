@@ -1,36 +1,18 @@
-using System.Text.Json;
+using Mediator;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using OpenNexus.Modules.Customers.Contracts;
-using OpenNexus.Modules.Customers.Domain;
 using OpenNexus.Modules.Customers.Permissions;
-using OpenNexus.Modules.Customers.Persistence;
-using OpenNexus.Platform.Core.Events;
 
 namespace OpenNexus.Modules.Customers.Features.CreateCustomer;
 
 internal static class CreateCustomerEndpoint
 {
-    public static void Map(RouteGroupBuilder group) => group.MapPost("", HandleAsync)
-        .WithName("CreateCustomer")
-        .RequireAuthorization(CustomerPermissions.Create)
-        .AddEndpointFilter<CustomerValidationFilter>()
-        .Produces<CustomerResponse>(StatusCodes.Status201Created)
-        .ProducesValidationProblem();
-
-    private static async Task<IResult> HandleAsync(
-        CustomerInput input, CustomersDbContext db, IEventBus events, CancellationToken cancellationToken)
-    {
-        var customer = new Customer
+    public static void Map(RouteGroupBuilder group) => group.MapPost("", async (CustomerInput input, ISender sender, CancellationToken ct) =>
         {
-            Name = input.Name.Trim(), Email = input.Email?.Trim(), Phone = input.Phone?.Trim(),
-            Status = input.Status,
-            CustomFields = JsonDocument.Parse(input.CustomFields?.GetRawText() ?? "{}")
-        };
-        db.Customers.Add(customer);
-        await db.SaveChangesAsync(cancellationToken);
-        await events.PublishAsync(new CustomerCreatedEvent(customer.TenantId, customer.Id), cancellationToken);
-        return Results.Created($"/api/customers/{customer.Id}", CustomerResponse.From(customer));
-    }
+            var customer = await sender.Send(new CreateCustomerCommand(input), ct);
+            return Results.Created($"/api/customers/{customer.Id}", customer);
+        }).WithName("CreateCustomer").RequireAuthorization(CustomerPermissions.Create)
+        .Produces<CustomerResponse>(StatusCodes.Status201Created).ProducesValidationProblem();
 }

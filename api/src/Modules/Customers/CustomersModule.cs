@@ -17,6 +17,7 @@ using OpenNexus.Modules.Customers.Subscribers;
 using OpenNexus.Platform.Core.Events;
 using OpenNexus.Platform.Core.Modules;
 using OpenNexus.Platform.Security;
+using OpenNexus.Platform.Application;
 
 namespace OpenNexus.Modules.Customers;
 
@@ -31,6 +32,9 @@ public sealed class CustomersModule : IModule
         services.AddDbContext<CustomersDbContext>(options => options.UseNpgsql(connectionString,
             postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "customers")));
         services.AddScoped<IValidator<CustomerInput>, CustomerInputValidator>();
+        services.AddInputValidation<CreateCustomerCommand, CustomerInput>();
+        services.AddInputValidation<UpdateCustomerCommand, CustomerInput>();
+        services.AddScoped<IValidator<ListCustomersQuery>, ListCustomersValidator>();
         services.AddScoped<IEventHandler<CustomerCreatedEvent>, CustomerCreatedLogger>();
         services.AddHealthChecks().AddCheck<CustomersDatabaseHealthCheck>("customers-postgres", tags: ["ready"]);
         services.AddPermissions(CustomerPermissions.All);

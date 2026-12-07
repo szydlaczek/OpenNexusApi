@@ -112,16 +112,17 @@ namespace OpenNexus.Modules.Directory.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
-                    b.PrimitiveCollection<string[]>("Permissions")
-                        .IsRequired()
-                        .HasColumnType("text[]");
-
                     b.Property<Guid>("TenantId")
                         .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.PrimitiveCollection<string[]>("_permissions")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("Permissions");
 
                     b.HasKey("Id");
 
