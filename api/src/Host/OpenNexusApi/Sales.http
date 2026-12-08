@@ -1,0 +1,102 @@
+@host = http://localhost:5080
+@token = replace-with-signed-jwt
+@customerId = 00000000-0000-0000-0000-000000000000
+@pipelineId = 00000000-0000-0000-0000-000000000000
+@stageId = 00000000-0000-0000-0000-000000000000
+@opportunityId = 00000000-0000-0000-0000-000000000000
+@quoteId = 00000000-0000-0000-0000-000000000000
+@orderId = 00000000-0000-0000-0000-000000000000
+
+### Create pipeline; copy its ID and a returned stage ID above
+POST {{host}}/api/sales/pipelines
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Main sales pipeline",
+  "stages": [
+    { "name": "Qualification", "probability": 10 },
+    { "name": "Proposal", "probability": 50 },
+    { "name": "Negotiation", "probability": 80 }
+  ]
+}
+
+### Open opportunity (pipeline read; customer read when linking a customer)
+POST {{host}}/api/sales/opportunities
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "title": "CRM implementation",
+  "pipelineId": "{{pipelineId}}",
+  "stageId": "{{stageId}}",
+  "customerId": "{{customerId}}",
+  "amount": 15000,
+  "currency": "PLN",
+  "expectedCloseOn": "2027-01-31",
+  "customFields": {}
+}
+
+### Pipeline board data; page through all results when building a board
+GET {{host}}/api/sales/opportunities?pipelineId={{pipelineId}}&status=Open&page=1&pageSize=100
+Authorization: Bearer {{token}}
+
+### Record an opportunity outcome using its current version
+POST {{host}}/api/sales/opportunities/{{opportunityId}}/status
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "expectedVersion": 1, "status": "Won" }
+
+### Create quote; amounts are calculated by the server, tax is supplied explicitly
+POST {{host}}/api/sales/quotes
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "title": "CRM implementation offer",
+  "customerId": "{{customerId}}",
+  "opportunityId": "{{opportunityId}}",
+  "currency": "PLN",
+  "validUntil": "2027-02-28",
+  "lines": [
+    { "description": "Consulting", "quantity": 2, "unitNetPrice": 100, "discountPercent": 12.5, "taxRate": 23 }
+  ],
+  "customFields": {}
+}
+
+### Send the Draft quote
+POST {{host}}/api/sales/quotes/{{quoteId}}/status
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "expectedVersion": 1, "status": "Sent" }
+
+### Internally record acceptance (no public acceptance link is created)
+POST {{host}}/api/sales/quotes/{{quoteId}}/status
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "expectedVersion": 2, "status": "Accepted" }
+
+### Convert once; repeat with the same accepted version to retrieve the same order
+POST {{host}}/api/sales/quotes/{{quoteId}}/convert
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "expectedVersion": 3, "orderCustomFields": {} }
+
+### Confirm converted Draft order using its current version
+POST {{host}}/api/sales/orders/{{orderId}}/status
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "expectedVersion": 1, "status": "Confirmed" }
+
+### Inspect commercial lines, totals, state and quote provenance
+GET {{host}}/api/sales/orders/{{orderId}}
+Authorization: Bearer {{token}}
+
+### Sales metadata / independent Custom Fields schemas
+GET {{host}}/api/metadata/entities/sales.quote
+Authorization: Bearer {{token}}

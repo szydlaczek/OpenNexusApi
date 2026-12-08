@@ -1,3 +1,4 @@
+using OpenNexus.Modules.Sales.Persistence;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using Microsoft.Extensions.Configuration;
@@ -89,6 +90,10 @@ public class ApiFixture : IAsyncLifetime
                 services.RemoveAll<IDbContextOptionsConfiguration<ActivitiesDbContext>>();
                 services.AddDbContext<ActivitiesDbContext>(options => options.UseNpgsql(database.GetConnectionString(),
                     postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "activities")));
+                services.RemoveAll<DbContextOptions<SalesDbContext>>();
+                services.RemoveAll<IDbContextOptionsConfiguration<SalesDbContext>>();
+                services.AddDbContext<SalesDbContext>(options => options.UseNpgsql(ConnectionString,
+                    postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "sales")));
                 services.PostConfigure<ProvisioningOptions>(options => options.ProvisioningAdministrators =
                     [new ProvisioningIdentity(Issuer, ProvisioningSubject)]);
                 services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
@@ -114,6 +119,7 @@ public class ApiFixture : IAsyncLifetime
         await scope.ServiceProvider.GetRequiredService<MetadataDbContext>().Database.MigrateAsync();
         await scope.ServiceProvider.GetRequiredService<ContactsDbContext>().Database.MigrateAsync();
         await scope.ServiceProvider.GetRequiredService<ActivitiesDbContext>().Database.MigrateAsync();
+        await scope.ServiceProvider.GetRequiredService<SalesDbContext>().Database.MigrateAsync();
     }
 
     public HttpClient Client(Guid? tenantId, IEnumerable<string>? permissions = null)
@@ -185,6 +191,10 @@ public class ApiFixture : IAsyncLifetime
     public ActivitiesDbContext ActivitiesContext(Guid tenantId) => new(
         new DbContextOptionsBuilder<ActivitiesDbContext>().UseNpgsql(database.GetConnectionString(),
             postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "activities")).Options, new FixedTenantContext(tenantId));
+
+    public SalesDbContext SalesContext(Guid tenantId) => new(new DbContextOptionsBuilder<SalesDbContext>()
+        .UseNpgsql(ConnectionString, postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "sales")).Options,
+        new FixedTenantContext(tenantId));
 
     public OperationsDbContext OperationsContext() => new(new DbContextOptionsBuilder<OperationsDbContext>()
         .UseNpgsql(ConnectionString, postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "messaging")).Options);

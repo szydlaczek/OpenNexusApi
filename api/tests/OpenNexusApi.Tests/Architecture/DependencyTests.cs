@@ -42,7 +42,7 @@ public sealed class DependencyTests
         var assemblies = new[] { typeof(OpenNexus.Modules.Directory.Domain.Tenant).Assembly,
             typeof(OpenNexus.Modules.Customers.Domain.Customer).Assembly, typeof(OpenNexus.Modules.Metadata.Domain.CustomFieldDefinition).Assembly,
             typeof(OpenNexus.Modules.Contacts.Domain.Contact).Assembly, typeof(OpenNexus.Modules.Activities.Domain.Activity).Assembly,
-            typeof(OpenNexus.Platform.Domain.Entity).Assembly };
+            typeof(OpenNexus.Modules.Sales.Domain.Pipeline).Assembly, typeof(OpenNexus.Platform.Domain.Entity).Assembly };
         foreach (var assembly in assemblies)
             Assert.All(assembly.GetReferencedAssemblies(), reference => Assert.True(
                 reference.Name!.StartsWith("System", StringComparison.Ordinal) || reference.Name is "netstandard" or "OpenNexus.Platform.Domain",

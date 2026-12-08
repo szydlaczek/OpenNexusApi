@@ -2,7 +2,7 @@
 
 OpenNexusApi is a modular CRM backend built with .NET 10. It provides shared infrastructure for business modules and project instructions that help AI agents extend the application consistently.
 
-The current implementation includes **Customers**, **Contacts**, **Activities**, **Directory & Access**, and **Metadata & Custom Fields**. The frontend and additional CRM modules are planned.
+The current implementation includes **Customers**, **Contacts**, **Activities**, **Sales**, **Directory & Access**, and **Metadata & Custom Fields**. The frontend and additional CRM modules are planned.
 
 ## Implemented features
 
@@ -18,7 +18,7 @@ The current implementation includes **Customers**, **Contacts**, **Activities**,
 - Tenant query filters, write checks and tenant-aware UPDATE/DELETE concurrency predicates.
 - Problem Details responses, input validation, UTC audit timestamps and OpenAPI in Development.
 - Liveness and readiness endpoints; readiness checks database connectivity and pending migrations.
-- Append-only audit and a transactional source Outbox across all five modules, with PostgreSQL-backed Wolverine delivery through RabbitMQ and idempotent receipts.
+- Append-only audit and a transactional source Outbox across all six modules, with PostgreSQL-backed Wolverine delivery through RabbitMQ and idempotent receipts.
 
 ### Customers
 
@@ -41,6 +41,18 @@ Example requests: [OpenNexusApi.http](api/src/Host/OpenNexusApi/OpenNexusApi.htt
 - Public contract assemblies isolate cross-module lookups. Composite tenant foreign keys protect links and prevent deletion of referenced records.
 
 Usage and examples: [backend guide](api/README.md#contacts-and-activities) and [ContactsActivities.http](api/src/Host/OpenNexusApi/ContactsActivities.http).
+
+### Sales
+
+- Configurable pipelines and ordered stages with probability, archival and versioned edits.
+- Opportunities with estimated value/currency, expected close date and Open/Won/Lost lifecycle.
+- Quotes and orders with manual service/product lines, discounts, supplied tax rates and server-calculated totals.
+- Transactional per-tenant/type/year numbers, optimistic concurrency and protected commercial states.
+- Atomic, idempotent conversion of an accepted quote to one order, including audit and source events.
+- Metadata/Custom Fields, protected-value preservation, response redaction and scalar filters for opportunities, quotes and orders.
+- Separate operation permissions and tenant-aware foreign keys; integration uses the public Customers contract.
+
+Usage, lifecycle and limits: [Sales guide](api/README.md#sales), [Sales.http](api/src/Host/OpenNexusApi/Sales.http), [specification](api/specs/sales.md).
 
 ### Directory & Access
 
@@ -92,7 +104,7 @@ Module DbContexts act as units of work. EF configuration maps encapsulated state
 ```text
 OpenNexusApi/
   AGENTS.md
-  .agents/skills/                  # 15 project skills in English
+  .agents/skills/                  # 16 project skills in English
   api/
     OpenNexusApi.slnx
     compose.yaml
@@ -157,10 +169,11 @@ dotnet ef database update --project src/Modules/Customers --startup-project src/
 dotnet ef database update --project src/Modules/Metadata --startup-project src/Host/OpenNexusApi --context MetadataDbContext
 dotnet ef database update --project src/Modules/Contacts --startup-project src/Host/OpenNexusApi --context ContactsDbContext
 dotnet ef database update --project src/Modules/Activities --startup-project src/Host/OpenNexusApi --context ActivitiesDbContext
+dotnet ef database update --project src/Modules/Sales --startup-project src/Host/OpenNexusApi --context SalesDbContext
 dotnet run --project src/Host/OpenNexusApi --launch-profile http
 ```
 
-Migrations are applied explicitly, outside application startup. Apply Operations first, then all five module contexts in the order shown: Contacts references Customers, and Activities references Customers/Contacts through tenant-aware foreign keys. New module migrations create their own tables and indexes; existing customer values are retained.
+Migrations are applied explicitly, outside application startup. Apply Operations first, then all six module contexts in the order shown: Contacts references Customers, and Activities references Customers/Contacts through tenant-aware foreign keys. New module migrations create their own tables and indexes; existing customer values are retained.
 
 Before using business endpoints, [configure the first administrator and create a tenant](api/README.md#first-administrator-and-tenant). Access requires a valid JWT, an active tenant, active membership and the relevant role permissions.
 
@@ -185,6 +198,10 @@ Before using business endpoints, [configure the first administrator and create a
 | GET / PUT / DELETE | `/api/contacts/{id}` | Read / versioned update / delete a contact |
 | GET / POST | `/api/activities` | List / create activities |
 | GET / PUT / DELETE | `/api/activities/{id}` | Read / versioned update / delete an activity |
+| GET / POST | `/api/sales/pipelines`, `/api/sales/opportunities`, `/api/sales/quotes`, `/api/sales/orders` | List / create Sales records |
+| GET / PUT / DELETE | `/api/sales/{resource}/{id}` | Read / versioned update / permitted delete |
+| POST | `/api/sales/{resource}/{id}/status` | Opportunity / quote / order lifecycle |
+| POST | `/api/sales/quotes/{id}/convert` | Convert an accepted quote to one order |
 | GET | `/api/audit`, `/api/audit/{id}`, `/api/audit/me` | Tenant audit or own global identity history |
 | GET | `/api/events`, `/api/events/{id}` | Delivery state |
 | POST | `/api/events/{id}/retry` | Replay an unreceived queued/failed event |
@@ -211,13 +228,14 @@ Tests cover domain invariants without a database, direct Wolverine authorization
 
 ## AI-assisted development
 
-Start with [AGENTS.md](AGENTS.md) and the [backend conventions and skill catalog](api/AGENTS.md). The repository contains **15 project skills in English**, including [crm-ddd](.agents/skills/crm-ddd/SKILL.md) and [crm-wolverine](.agents/skills/crm-wolverine/SKILL.md), and a [feature specification template](api/specs/_template.md).
+Start with [AGENTS.md](AGENTS.md) and the [backend conventions and skill catalog](api/AGENTS.md). The repository contains **16 project skills in English**, including [crm-ddd](.agents/skills/crm-ddd/SKILL.md) and [crm-wolverine](.agents/skills/crm-wolverine/SKILL.md), and a [feature specification template](api/specs/_template.md).
 
-Skills cover specifications, DDD, Wolverine, modules, entities, CRUD, permissions, subscribers, search, workflows, integrations, pages, widgets, tests and review. Instructions for future features do not imply those engines already exist.
+Skills cover specifications, DDD, Wolverine, Sales, modules, entities, CRUD, permissions, subscribers, search, workflows, integrations, pages, widgets, tests and review. Instructions for future features do not imply those engines already exist.
 
 ## Planned work and current limitations
 
-- Sales and further business modules; assignees, reminders, recurring activities and calendar integration.
+- Further Sales features: product catalog/pricing, payments, fulfillment, invoices, FX, public quote links and automation between opportunities/documents.
+- Activity assignees, reminders, recurrence, calendar integration and additional business modules.
 - Angular frontend, shared forms/tables and dashboards.
 - Further Custom Fields features: defaults, calculated/unique values, range queries, multiple combined filters, sorting and cross-module search.
 - User invitations, organization hierarchies within a tenant and deployment-specific identity-provider setup.
@@ -227,4 +245,4 @@ Skills cover specifications, DDD, Wolverine, modules, entities, CRUD, permission
 
 Change delivery is at least once. The initial asynchronous subscriber records an idempotent receipt; external effects need their own transactional receipt and idempotency key. Retention/archival policies and a cross-tenant operations dashboard remain deployment work. Automatic EF transaction middleware is intentionally disabled: existing business transactions include audit and source events through SaveChanges.
 
-Design documents: [platform foundation](api/specs/platform-foundation.md), [Directory & Access](api/specs/directory-access.md), [Contacts & Activities](api/specs/contacts-activities.md), [Metadata & Custom Fields](api/specs/metadata-custom-fields.md), [DDD refactor](api/specs/ddd-refactor.md), [Wolverine refactor](api/specs/wolverine-refactor.md), [local infrastructure](api/specs/local-infrastructure.md), and [AI development](api/specs/ai-development.md).
+Design documents: [platform foundation](api/specs/platform-foundation.md), [Directory & Access](api/specs/directory-access.md), [Contacts & Activities](api/specs/contacts-activities.md), [Sales](api/specs/sales.md), [Metadata & Custom Fields](api/specs/metadata-custom-fields.md), [DDD refactor](api/specs/ddd-refactor.md), [Wolverine refactor](api/specs/wolverine-refactor.md), [local infrastructure](api/specs/local-infrastructure.md), and [AI development](api/specs/ai-development.md).

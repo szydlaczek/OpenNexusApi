@@ -30,6 +30,17 @@
     <Project Path="src/Modules/Customers/OpenNexus.Modules.Customers.csproj" />
     <Project Path="src/Modules/Directory/OpenNexus.Modules.Directory.csproj" />
   </Folder>
+  <Folder Name="/src/" />
+  <Folder Name="/src/Modules/" />
+  <Folder Name="/src/Modules/Customers/" />
+  <Folder Name="/src/Modules/Customers/PublicContracts/" />
+  <Folder Name="/src/Modules/Sales/">
+    <Project Path="src/Modules/Sales/OpenNexus.Modules.Sales.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Sales/Domain/">
+    <Project Path="src/Modules/Sales/Domain/OpenNexus.Modules.Sales.Domain.csproj" />
+  </Folder>
+  <Folder Name="/src/Platform/" />
   <Folder Name="/Tests/">
     <Project Path="tests/OpenNexusApi.Tests/OpenNexusApi.Tests.csproj" />
   </Folder>

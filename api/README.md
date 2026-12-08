@@ -8,6 +8,7 @@ For a feature overview, see the [repository README](../README.md). This guide co
 
 - **Customers** owns customer records and their business rules.
 - **Contacts** owns people and optional customer links; **Activities** owns tasks, notes, calls, meetings and optional customer/contact targets.
+- **Sales** owns pipelines/stages, opportunities, quotes and orders, their pricing arithmetic, lifecycle and conversion.
 - **Directory** owns tenants, user profiles, memberships, roles and access administration.
 - **Metadata** owns tenant custom field definitions and exposes registered entity metadata. Customers consumes `ICustomFieldService` from Platform.Core without referencing the Metadata implementation.
 - Each module has a separate Domain project referencing only `OpenNexus.Platform.Domain` and BCL.
@@ -32,9 +33,9 @@ Endpoint -> IMessageBus.InvokeAsync<TResponse>(command/query)
 
 HTTP policies remain in place. Direct Wolverine calls also require an authenticated identity and the request's declared membership/permission policy, and run their validators before the handler. Background callers must provide a trusted current-user/tenant scope; they do not receive an anonymous bypass.
 
-The host configures Wolverine after module registration and pins its application assembly. `ApplicationRequestPolicy` applies closed generic middleware to each application message and rejects discovered OpenNexus messages without an access declaration. EF contexts/options, current-user/access services, registered validators and the event bus use their actual scoped DI registrations through explicit `AlwaysUseServiceLocationFor` entries; the global service-location policy remains restrictive.
+The host configures Wolverine after module registration and pins its application assembly. `ApplicationRequestPolicy` applies closed generic middleware to each application message and rejects discovered OpenNexus messages without an access declaration. EF contexts/options, current-user/access services, registered validator collections and IAuditActor use their actual scoped DI registrations through explicit `AlwaysUseServiceLocationFor` entries; the global service-location policy remains restrictive.
 
-The host references `WolverineFx.RuntimeCompilation` for generated handler/middleware execution. The current configuration does not enable broker transport, durable inbox/outbox, automatic EF transactions or asynchronous execution of HTTP commands. Existing module transactions and locks remain explicit. Implementation and acceptance criteria: [Wolverine refactor](specs/wolverine-refactor.md).
+The host references `WolverineFx.RuntimeCompilation` for generated handler/middleware execution. HTTP commands execute inline with explicit business transactions and locks. Reliable notifications use a transactional source Outbox and PostgreSQL-backed Wolverine durable inbox/outbox over RabbitMQ. Automatic EF transactional middleware remains disabled. See [request execution](specs/wolverine-refactor.md) and [reliable delivery](specs/audit-reliable-events.md).
 
 Validation failures map to HTTP 400 validation Problem Details. Typed domain failures map to 400, 403 or 409 depending on their meaning. Handler results contain DTOs or operation outcomes, not HTTP objects.
 
@@ -79,15 +80,16 @@ dotnet ef database update --project src/Modules/Customers --startup-project src/
 dotnet ef database update --project src/Modules/Metadata --startup-project src/Host/OpenNexusApi --context MetadataDbContext
 dotnet ef database update --project src/Modules/Contacts --startup-project src/Host/OpenNexusApi --context ContactsDbContext
 dotnet ef database update --project src/Modules/Activities --startup-project src/Host/OpenNexusApi --context ActivitiesDbContext
+dotnet ef database update --project src/Modules/Sales --startup-project src/Host/OpenNexusApi --context SalesDbContext
 dotnet run --project src/Host/OpenNexusApi --launch-profile http
 ```
 
-Migrations are explicit; the host does not apply them automatically. Apply Operations first, then all five module contexts in the order above. Contacts depends on Customers; Activities depends on Customers and Contacts. Reverse that dependency order when rolling these module migrations back. The new migrations add `contacts.contacts`, `activities.activities`, indexes and tenant-aware foreign keys without rewriting existing customer data. Cross-context foreign keys are deliberately maintained in module migrations rather than importing foreign EF entity mappings.
+Migrations are explicit; the host does not apply them automatically. Apply Operations first, then all six module contexts in the order above. Contacts depends on Customers; Activities depends on Customers and Contacts; Sales depends on Customers. Apply Sales last and roll it back before Customers. Reverse that dependency order when rolling these module migrations back. The new migrations add `contacts.contacts`, `activities.activities`, indexes and tenant-aware foreign keys without rewriting existing customer data. Cross-context foreign keys are deliberately maintained in module migrations rather than importing foreign EF entity mappings.
 
 - API: `http://localhost:5080`
 - OpenAPI JSON in Development: `http://localhost:5080/openapi/v1.json`
 - Liveness: `/health/live`
-- Readiness: `/health/ready`, checking connectivity and pending migrations for Operations and all five module contexts.
+- Readiness: `/health/ready`, checking connectivity and pending migrations for Operations and all six module contexts.
 
 Stopping debugging leaves containers available for the next run. Use `docker compose stop` to stop dependencies, or `docker compose down` to remove containers/network while keeping named volumes.
 
@@ -240,7 +242,7 @@ Form metadata is available at `/api/metadata/entities/contacts.contact` and `/ap
 
 ## Metadata and Custom Fields
 
-Supported entity types are `customers.customer`, `contacts.contact` and `activities.activity`. Modules register built-in metadata in code; tenants can add custom fields without changing C# entity properties or creating a migration for each field.
+Supported entity types are `customers.customer`, `contacts.contact`, `activities.activity`, `sales.opportunity`, `sales.quote` and `sales.order`. Modules register built-in metadata in code; tenants can add custom fields without changing C# entity properties or creating a migration for each field.
 
 | Method | Path | Access |
 | --- | --- | --- |
@@ -325,6 +327,52 @@ Definition mutations hold an exclusive transaction advisory lock per tenant/enti
 
 Examples: [Metadata.http](src/Host/OpenNexusApi/Metadata.http). Design and acceptance criteria: [metadata specification](specs/metadata-custom-fields.md).
 
+## Sales
+
+The module covers both CRM opportunities/pipelines and commercial quotes/orders. No frontend or product catalog is required: document lines are manually supplied product/service descriptions. Data writes use the same Wolverine authorization/FluentValidation pipeline, tenant isolation, metadata schema locks, append-only audit and source Outbox as the other modules.
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| GET / POST | `/api/sales/pipelines` | `sales.pipelines.read` / `.create` |
+| GET / PUT / DELETE | `/api/sales/pipelines/{id}` | `sales.pipelines.read` / `.update` / `.delete` |
+| GET / POST | `/api/sales/opportunities` | `sales.opportunities.read` / `.create` |
+| GET / PUT / DELETE | `/api/sales/opportunities/{id}` | `sales.opportunities.read` / `.update` / `.delete` |
+| POST | `/api/sales/opportunities/{id}/status` | `sales.opportunities.update` |
+| GET / POST | `/api/sales/quotes`, `/api/sales/orders` | Corresponding `sales.quotes.read/create` or `sales.orders.read/create` |
+| GET / PUT / DELETE | `/api/sales/quotes/{id}`, `/api/sales/orders/{id}` | Corresponding `read/update/delete` permission |
+| POST | `/api/sales/quotes/{id}/status`, `/api/sales/orders/{id}/status` | Corresponding `update` permission |
+| POST | `/api/sales/quotes/{id}/convert` | `sales.quotes.convert`, plus quotes.read, orders.create and orders.read |
+
+Owner receives all 17 registered Sales permissions automatically. Other roles require explicit grants. Supplying a customer ID also requires `customers.read`; selecting a pipeline/stage requires `sales.pipelines.read`; linking an opportunity requires `sales.opportunities.read`. Unknown/foreign references return a generic 400, foreign record IDs 404, stale versions/state/reference conflicts 409. Missing authentication/grants return 401/403. Selecting a document's opportunity checks customer/currency compatibility and locks that opportunity; subsequent opportunity edits cannot invalidate existing links.
+
+All four resources support validated `page` (1-1000000), `pageSize` (1-100) and `search`. Pipelines also filter `isActive`. Opportunities accept `pipelineId`, `stageId`, `status`, `customerId`, `currency`; documents accept `status`, `customerId`, `opportunityId`. Opportunities and both documents support the existing authorized `customField`/JSON-scalar `customValue` filter. Pipeline lists order by name/ID; opportunities by expected-close date (missing last)/ID; documents by creation time descending/ID. Search uses case-sensitive substrings.
+
+### Pipeline and opportunity rules
+
+Create a pipeline with `name`, optional `isActive` (default true), and 1-30 ordered `stages`: `{name, probability, isActive}`. Probability is 0-100 and stage names are distinct ignoring case. At least one stage must remain active. Pipeline names are unique per tenant ignoring case. Responses return server-generated stage IDs; include those IDs on subsequent PUT. PUT replaces the full configuration using `{expectedVersion, values:{name,isActive,stages:[...]}}`, retaining every existing stage ID. Archive old stages with `isActive:false`; omitted historical stages and IDs from another pipeline are rejected. DELETE removes only an unused pipeline; linked opportunities independently prevent deletion through composite foreign keys.
+
+An opportunity takes title (200), pipelineId, stageId, amount, currency, optional customerId, description (4000), expectedCloseOn (ISO date) and customFields. It starts Open and snapshots stage probability. Changing stage takes that stage's current probability; renaming/reconfiguring a stage does not silently rewrite existing opportunity probabilities. Inactive pipelines/stages reject new selection; an existing opportunity may still close. Reopening requires an active selected pipeline/stage.
+
+POST status uses `{expectedVersion,status,reason?}`: Open -> Won/Lost; Won/Lost -> Open. Lost requires a reason (1000). Won/Lost set probability to 100/0 and server UTC closedAt; reopening restores current stage probability and clears close data. Closed opportunities cannot be edited or deleted. PUT uses `{expectedVersion,values:{...complete input}}`; DELETE requires `?expectedVersion=...`. Customer/document links restrict deletion and incompatible customer/currency changes.
+
+### Document amounts and lifecycle
+
+Create a quote/order using title (200), customerId, currency, lines, optional opportunityId and customFields. Quotes also accept validUntil (ISO date); orders reject it. Lines contain description (200), quantity (0.001-1000000, up to three decimals), unitNetPrice (0-1000000000, four decimals), discountPercent and taxRate (0-100, two decimals; both default zero). A document requires 1-100 lines. Accepted currencies are PLN, EUR, USD, GBP and CHF; input is normalized to uppercase. Opportunity amounts allow two decimals and 0-1e12. There is no FX conversion or automatic tax-rate selection.
+
+Each line net is quantity * unitNetPrice * (1 - discountPercent / 100), rounded to two decimals AwayFromZero. Tax is rounded from that rounded net * taxRate / 100; gross is net + tax. Totals sum rounded lines. Line net is capped at 1e12. For example, two units at 100 net with a 12.5% discount and 23% supplied tax produce net 175, tax 40.25 and gross 215.25. Amounts, numbers and totals in responses are server calculated; client-supplied totals are ignored.
+
+Numbers use independent tenant/type/UTC-year counters: `Q-2026-000001` and `SO-2026-000001`. Allocation is a parameterized UPSERT in the business transaction, so concurrent creates have distinct numbers and rollback restores the allocation. The technical counter deliberately produces no business audit event. IDs, tenant, number, sourceQuoteId, versions, timestamps and status cannot be supplied on creation.
+
+Quotes: Draft -> Sent -> Accepted/Rejected/Expired, with Sent -> Draft to revise. Sending or accepting after validUntil is rejected. Expired requires a past validity date and is an explicit action; no background expiry job runs. Accepted -> Converted is reserved for conversion. Orders: Draft -> Confirmed/Cancelled; Confirmed -> Completed/Cancelled. Only Draft content is editable/deletable. Converted orders are retained even while Draft to preserve the conversion identity; cancel them instead. There is no reopening of final quote/order decisions. State changes use `{expectedVersion,status,reason?}`; PUT and DELETE follow the same version pattern as opportunities.
+
+### Quote conversion and Custom Fields
+
+Convert an Accepted quote with `{expectedVersion,orderCustomFields?}`. The transaction locks the quote, validates customer/opportunity links, allocates a Draft order, copies commercial lines/totals and changes quote status to Converted, saving audit and source events atomically. Concurrent/repeated calls using the original accepted version return the same order with HTTP 200; other versions conflict. A unique tenant/source-quote index provides independent duplicate protection. The result uses the current order's state and current field redaction; replay never overwrites it.
+
+Custom Fields schemas are separate for `sales.opportunity`, `sales.quote` and `sales.order`. Definition validation, protected-value preservation, response redaction and JSONB filters work as for Contacts/Activities. Quote fields are never blindly copied to an order. Supply orderCustomFields satisfying the current order definitions; validation or persistence failure leaves the quote Accepted and creates no partial order/audit/event/number allocation. Quotes and orders can evolve independently after initial conversion while retaining their provenance. Opportunity outcomes are independent; conversion/confirmation does not automatically mark a deal Won.
+
+Apply Sales migrations after Operations and existing modules; cross-context Customers foreign keys are explicitly owned by Sales. This stage does not implement catalog pricing, payment/shipment/invoice records, public acceptance links, contact/assignee links or automation. Examples: [Sales.http](src/Host/OpenNexusApi/Sales.http). Contract and acceptance criteria: [Sales specification](specs/sales.md).
+
 ## Audit and reliable events
 
 `TenantDbContext.SaveChanges` writes business changes, append-only `audit.entries` and immutable source IDs in `messaging.outbox` in one PostgreSQL transaction, including existing explicit module transactions. Apply `OperationsDbContext` migrations before module migrations. The five `SharedAuditOutbox` migrations only update EF snapshots; Operations owns the shared tables. Audit has a database trigger rejecting UPDATE/DELETE. It covers future writes; it does not reconstruct historical changes or audit raw SQL/bulk operations bypassing SaveChanges.
@@ -401,11 +449,12 @@ dotnet ef migrations has-pending-model-changes --project src/Modules/Customers -
 dotnet ef migrations has-pending-model-changes --project src/Modules/Metadata --startup-project src/Host/OpenNexusApi --context MetadataDbContext
 dotnet ef migrations has-pending-model-changes --project src/Modules/Contacts --startup-project src/Host/OpenNexusApi --context ContactsDbContext
 dotnet ef migrations has-pending-model-changes --project src/Modules/Activities --startup-project src/Host/OpenNexusApi --context ActivitiesDbContext
+dotnet ef migrations has-pending-model-changes --project src/Modules/Sales --startup-project src/Host/OpenNexusApi --context SalesDbContext
 ```
 
 ## Adding a module
 
-Read [AGENTS.md](AGENTS.md), the [DDD skill](../.agents/skills/crm-ddd/SKILL.md) and the [Wolverine skill](../.agents/skills/crm-wolverine/SKILL.md). The repository includes 15 project skills in English and a [feature specification template](specs/_template.md).
+Read [AGENTS.md](AGENTS.md), the [DDD skill](../.agents/skills/crm-ddd/SKILL.md) and the [Wolverine skill](../.agents/skills/crm-wolverine/SKILL.md). The repository includes 16 project skills in English and a [feature specification template](specs/_template.md).
 
 1. Specify the bounded context, aggregates, invariants, DTO contracts, tenant access and acceptance tests.
 2. Create the module implementation project and a separate Domain project under `src/Modules/<Name>/Domain`.

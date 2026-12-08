@@ -9,6 +9,7 @@
 - Compose uruchamia PostgreSQL, Redis i RabbitMQ. Audyt i źródłowy Outbox zapisują się atomowo przez TenantDbContext; relay przekazuje zdarzenia do trwałego Wolverine Outbox/Inbox przez RabbitMQ. Redis nadal nie ma integracji cache. Patrz [specyfikacja](specs/audit-reliable-events.md).
 - Metadata udostępnia rejestr encji oraz tenantowe definicje Custom Fields, walidację, prawa pól i filtry skalarne Customers. Kontrakty `EntityMetadata`/`ICustomFieldService` są w Platform.Core; szczegóły w [specyfikacji](specs/metadata-custom-fields.md).
 - Contacts i Activities udostępniają CRUD, wersjonowanie, terminy/statusy i Custom Fields. Publiczne kontrakty lookup Customers/Contacts są w osobnych bibliotekach `PublicContracts`; szczegóły i kolejność migracji opisuje [specyfikacja](specs/contacts-activities.md).
+- Sales obejmuje pipeline/stages, Opportunities, Quotes/Orders i atomową konwersję. Reguły, waluty, numeracja i blokady są w [specyfikacji](specs/sales.md); stosuj [crm-sales](../.agents/skills/crm-sales/SKILL.md).
 - Nie ma jeszcze frontendu, generatorów `dotnet new crm-*`, silnika rozszerzeń UI, `ISearchProvider`, wyszukiwarki ani silnika workflow. Zweryfikuj stan kodu przed ich wykorzystaniem.
 
 ## Architektura
@@ -32,7 +33,7 @@
 - Każda encja firmowa dziedziczy po `TenantEntity`. Jej kontekst dziedziczy po `TenantDbContext`, stosuje query filter na bieżący tenant i konfiguruje `TenantId` jako concurrency token.
 - Tenant pochodzi wyłącznie z podpisanego claimu `tenant_id`; nie ufaj identyfikatorom firm przesłanym w payloadzie, query string ani nagłówkach.
 - Relacje encji firmowych muszą zawierać `TenantId` w kluczu obcym i kluczu docelowym.
-- Kontakty i aktywności mają jawne międzykontekstowe klucze obce w migracjach, bez mapowania obcych encji EF. Stosuj migracje w kolejności Operations, Directory, Customers, Metadata, Contacts, Activities; cofaj w odwrotnej kolejności zależności. Nie kasuj historii kaskadowo.
+- Kontakty i aktywności mają jawne międzykontekstowe klucze obce w migracjach, bez mapowania obcych encji EF. Stosuj migracje w kolejności Operations, Directory, Customers, Metadata, Contacts, Activities, Sales; cofaj w odwrotnej kolejności zależności. Nie kasuj historii kaskadowo.
 - Nie omijaj izolacji przez `IgnoreQueryFilters`, surowy SQL ani zbiorcze operacje EF bez jawnej potrzeby i testów bezpieczeństwa.
 - Wymagaj uprawnień osobno dla odczytu, tworzenia, aktualizacji i usuwania.
 - Rejestruj nazwy i polityki przez `services.AddPermissions(...)`, aby katalog uprawnień i Owner widziały nowe operacje. Platform.Security korzysta z kontraktu `IUserAccessService`, którego implementację dostarcza Directory.
@@ -62,6 +63,7 @@ Write and maintain all project skills in English, including YAML descriptions, h
 | Model domenowy, DDD i CQRS z walidacją | [crm-ddd](../.agents/skills/crm-ddd/SKILL.md) |
 | Wolverine commands, queries, handlers and middleware | [crm-wolverine](../.agents/skills/crm-wolverine/SKILL.md) |
 | Specyfikacja i kryteria akceptacji | [crm-create-spec](../.agents/skills/crm-create-spec/SKILL.md) |
+| Sales: pipeline, opportunities, quotes/orders | [crm-sales](../.agents/skills/crm-sales/SKILL.md) |
 | Nowy moduł biznesowy | [crm-create-module](../.agents/skills/crm-create-module/SKILL.md) |
 | Encja, relacje i migracja | [crm-create-entity](../.agents/skills/crm-create-entity/SKILL.md) |
 | Endpointy CRUD | [crm-create-crud](../.agents/skills/crm-create-crud/SKILL.md) |

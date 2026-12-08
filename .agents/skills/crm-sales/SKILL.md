@@ -1,0 +1,21 @@
+---
+name: crm-sales
+description: Extend OpenNexus Sales pipelines, opportunities, quotes, orders and conversion while preserving commercial invariants, tenant access, totals, numbering and idempotency. Use for Sales behavior or persistence, not unrelated CRUD.
+---
+
+# Sales development
+
+Read [the Sales specification](../../../api/specs/sales.md), [backend conventions](../../../api/AGENTS.md), [DDD](../crm-ddd/SKILL.md) and [Wolverine](../crm-wolverine/SKILL.md). The module lives in [Sales](../../../api/src/Modules/Sales/SalesModule.cs); Domain remains BCL plus the shared kernel.
+
+- Treat Pipeline (including stage children), Opportunity, Quote and Order as distinct aggregates inside Sales. Preserve factory/method validation before mutation, private setters and optimistic versions. HTTP commands retain declared operation permissions and sequential FluentValidation.
+- Pipeline edits retain stage identities and historical stages; archive rather than remove them. When adding a stage to an existing tracked pipeline, explicitly register the new child as Added: its factory-assigned GUID must not make EF treat it as an existing row. Stage selection locks the pipeline row. Only active pipelines/stages may be newly selected or used to reopen an opportunity. Existing opportunities may close after archival; probability is a snapshot, not a live recalculation of stage configuration.
+- Open opportunities can close Won/Lost or closed opportunities explicitly reopen. Lost requires a reason. Keep server-owned UTC close data and closed-record edit/delete protection. Do not silently couple opportunity status to quote/order state.
+- Preserve the quote/order transition tables in the specification. Commercial content is editable only in Draft; final decisions are retained. Orders converted from quotes cannot be deleted even while Draft, because replay must continue to resolve their identity.
+- Use decimal arithmetic and the shared SalesLine validation/calculation policy. Round each line net first, then tax, to two decimals AwayFromZero; sum rounded lines. Retain the supported currency/precision/bounds policy unless the task deliberately changes it. Never trust client totals or infer jurisdiction-specific taxes from supplied percentages.
+- Allocate document numbers with SalesOperations.NextNumberAsync inside the business transaction. Its parameterized tenant/type/year UPSERT is technical allocator state and intentionally has no business audit. Do not replace it with MAX+1, an in-memory counter or a cross-tenant sequence.
+- Conversion locks the quote and atomically creates one order, marks Converted and saves audit/source events. Preserve the unique tenant/source-quote index. Repeating the original accepted version returns the existing order with current redaction; it never reapplies payload values. Require quote conversion/read and order create/read grants, plus normal grants for newly selected references.
+- Quote and Order Custom Fields are separate schemas. Conversion validates explicitly supplied orderCustomFields under the order schema and never copies quote fields blindly. All writers preserve schema locks, protected values and redacted responses; filters require field read grants.
+- Customers uses its public lookup contract. Document opportunity links lock the opportunity and validate compatible customer/currency; opportunity edits must preserve existing document links. Keep tenant-aware physical foreign keys, including cross-context Customers constraints explicitly maintained in the migration. Apply Sales after Operations and existing modules; roll it back before its principals.
+- TenantDbContext.SaveChanges records audit and source events atomically. Do not add post-commit publication or automatic EF transaction middleware around existing transactions. Extend durable subscribers separately when the user requests external effects.
+
+Verify domain rounding/lifecycle/atomicity, signed-JWT and direct-Wolverine access, cross-tenant/FK/detached writes, protected fields, concurrent stage selection/number allocation/conversion and rollback after a forced save failure. Update the English README, HTTP examples and specification to match the actual scope. Catalog pricing, payments, shipments, invoices, FX and public acceptance are separate features until implemented.
