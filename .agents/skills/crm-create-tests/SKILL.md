@@ -13,7 +13,7 @@ Read the [conventions](../../../api/AGENTS.md), specification and [ApiFixture](.
 - Verify acceptance criteria: successful outcomes, material errors, missing authentication and missing permission. For tenant-owned entities, use at least two tenants and check reads, lists and writes, including attempts to override TenantId in input.
 - Persistence security changes require an attempted write with a detached entity using another tenant's record ID and the attacking tenant's TenantId, to verify the SQL predicate rather than only the read filter. Add foreign-key cases for new tenant-owned relationships.
 - Do not replace real JWT validation with a test authorization bypass in security tests. Background work has no HttpContext; test its tenant scope separately when it is implemented.
-- Architecture tests inspect ProjectReference and actual Domain assembly references. Domain permits only BCL and the shared kernel; module implementations may reference Platform and their own Domain. When introducing contract assemblies, preserve the prohibition on references to other module implementations.
+- Architecture tests inspect ProjectReference and actual Domain/public contract assembly references. Domain permits only BCL and the shared kernel; module implementations may reference Platform, their own Domain and BCL-only `PublicContracts` projects. Preserve the prohibition on importing other module implementations or domains. Cross-context foreign keys maintained explicitly in migrations need PostgreSQL tests, not just model inspection.
 - Verify behavior rather than matching implementation code, method names or comment text. Documentation and skill changes require format/link checks, without artificial application tests.
 
 Run from `api`:

@@ -38,7 +38,7 @@
 2. Generyczny silnik CRUD oraz aplikacja Angular i współdzielone komponenty formularzy/tabel.
 3. [Metadane i Custom Fields](metadata-custom-fields.md) udostępniają tenantowe definicje, walidację typów, uprawnienia pól, archiwizację, filtr skalarny i indeks GIN. Legacy JSONB pozostaje obsługiwany do konfiguracji schematu; brak jeszcze frontendu konfiguratora, zaawansowanego filtrowania, rejestru rozszerzeń UI, widget injection i dynamicznego menu.
 4. Szablony `dotnet new crm-module`, OpenSpec i dalsze testy architektury. Instrukcje agentów, 15 skilli w języku angielskim (w tym DDD i Wolverine), szablon specyfikacji i testy granic Domain są już dostępne; zakres opisuje [rozwój przez AI](ai-development.md).
-5. Moduły Contacts, Activities i Sales; kontrakty współpracy między modułami.
+5. [Contacts i Activities](contacts-activities.md) są dostępne jako API z CRUD, metadanymi/Custom Fields, kontrolą wersji i publicznymi kontraktami lookup. Pozostają Sales, przypisywanie aktywności, przypomnienia, kalendarze i kolejne moduły.
 6. Transactional Outbox, integracja transportu RabbitMQ i cache Redis, OpenSearch/pgvector i `ISearchProvider`, workflows, powiadomienia i SignalR. Kontenery Redis/RabbitMQ są już dostępne w lokalnym Compose i uruchamiane przez profil Visual Studio; integracje aplikacyjne pozostają do implementacji.
 7. Telemetria OpenTelemetry/Grafana, generowanie klienta API przez NSwag, testy UI Playwright, pipeline wdrożeniowy i kolejne moduły biznesowe.
 

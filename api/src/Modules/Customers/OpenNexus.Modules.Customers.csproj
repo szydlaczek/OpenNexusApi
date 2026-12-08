@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <Compile Remove="Domain/**/*.cs" />
+    <Compile Remove="PublicContracts/**/*.cs" />
+    <ProjectReference Include="PublicContracts/OpenNexus.Modules.Customers.Contracts.csproj" />
     <ProjectReference Include="Domain/OpenNexus.Modules.Customers.Domain.csproj" />
     <ProjectReference Include="../../Platform/OpenNexus.Platform.Application/OpenNexus.Platform.Application.csproj" />
     <ProjectReference Include="../../Platform/OpenNexus.Platform.Core/OpenNexus.Platform.Core.csproj" />

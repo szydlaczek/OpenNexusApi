@@ -18,6 +18,8 @@ using OpenNexus.Platform.Core.Events;
 using OpenNexus.Platform.Core.Modules;
 using OpenNexus.Platform.Security;
 using OpenNexus.Platform.Application;
+using OpenNexus.Modules.Customers.PublicContracts;
+using OpenNexus.Modules.Customers.Services;
 
 namespace OpenNexus.Modules.Customers;
 
@@ -39,6 +41,7 @@ public sealed class CustomersModule : IModule
         services.AddHealthChecks().AddCheck<CustomersDatabaseHealthCheck>("customers-postgres", tags: ["ready"]);
         services.AddPermissions(CustomerPermissions.All);
         services.AddSingleton(CustomerMetadata.Definition);
+        services.AddScoped<ICustomerLookup, CustomerLookup>();
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)

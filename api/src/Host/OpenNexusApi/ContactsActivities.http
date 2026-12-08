@@ -1,0 +1,97 @@
+@host = http://localhost:5080
+@token = paste-active-owner-token-here
+@contactId = 00000000-0000-0000-0000-000000000000
+@activityId = 00000000-0000-0000-0000-000000000000
+@version = 1
+
+### Discover built-in and custom field metadata
+GET {{host}}/api/metadata/entities/contacts.contact
+Authorization: Bearer {{token}}
+
+### Activity form metadata
+GET {{host}}/api/metadata/entities/activities.activity
+Authorization: Bearer {{token}}
+
+### Create a standalone contact; copy the returned id to contactId
+POST {{host}}/api/contacts
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "firstName": "Ada",
+  "lastName": "Lovelace",
+  "email": "ada@example.com",
+  "jobTitle": "Engineer",
+  "isActive": true
+}
+
+### Search and paginate contacts; optional customerId filter requires an existing ID
+GET {{host}}/api/contacts?search=Ada%20Lovelace&isActive=true&page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+### Update requires the latest version and complete values
+PUT {{host}}/api/contacts/{{contactId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "expectedVersion": {{version}},
+  "values": { "firstName": "Ada", "lastName": "Lovelace", "email": "ada@example.com", "jobTitle": "Principal engineer" }
+}
+
+### Create a contact activity; copy the returned id to activityId
+POST {{host}}/api/activities
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "subject": "Call Ada about the proposal",
+  "kind": "Call",
+  "status": "Planned",
+  "contactId": "{{contactId}}",
+  "dueAt": "2026-12-10T10:00:00Z"
+}
+
+### List planned calls for the contact
+GET {{host}}/api/activities?contactId={{contactId}}&kind=Call&status=Planned&dueBefore=2026-12-11T00:00:00Z&page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+### Complete an activity; completedAt is assigned by the server
+PUT {{host}}/api/activities/{{activityId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "expectedVersion": {{version}},
+  "values": {
+    "subject": "Call Ada about the proposal",
+    "kind": "Call",
+    "status": "Completed",
+    "contactId": "{{contactId}}",
+    "dueAt": "2026-12-10T10:00:00Z"
+  }
+}
+
+### Delete using the latest activity version (after completion, normally 2)
+DELETE {{host}}/api/activities/{{activityId}}?expectedVersion={{version}}
+Authorization: Bearer {{token}}
+
+### Referenced contacts cannot be deleted until their activities are removed/unlinked
+DELETE {{host}}/api/contacts/{{contactId}}?expectedVersion={{version}}
+Authorization: Bearer {{token}}
+
+### Define an optional custom field for contacts; activities use activities.activity
+POST {{host}}/api/custom-field-definitions
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "entityType": "contacts.contact",
+  "key": "preferred_channel",
+  "type": "Select",
+  "configuration": { "label": "Preferred channel", "options": ["email", "phone"] }
+}
+
+### Scalar Custom Fields filter (define and populate preferred_channel first)
+GET {{host}}/api/contacts?customField=preferred_channel&customValue=%22email%22
+Authorization: Bearer {{token}}

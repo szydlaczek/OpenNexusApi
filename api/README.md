@@ -7,6 +7,7 @@ For a feature overview, see the [repository README](../README.md). This guide co
 ## Application and domain boundaries
 
 - **Customers** owns customer records and their business rules.
+- **Contacts** owns people and optional customer links; **Activities** owns tasks, notes, calls, meetings and optional customer/contact targets.
 - **Directory** owns tenants, user profiles, memberships, roles and access administration.
 - **Metadata** owns tenant custom field definitions and exposes registered entity metadata. Customers consumes `ICustomFieldService` from Platform.Core without referencing the Metadata implementation.
 - Each module has a separate Domain project referencing only `OpenNexus.Platform.Domain` and BCL.
@@ -16,6 +17,7 @@ For a feature overview, see the [repository README](../README.md). This guide co
 - Wolverine discovers public convention-based handlers in the host and registered module assemblies. Endpoints await `IMessageBus.InvokeAsync<TResponse>` with explicit response types.
 - `OpenNexus.Platform.Application` defines access-controlled request records and shared Wolverine middleware. It authorizes first, then runs FluentValidation validators sequentially in the message scope.
 - Module-owned DbContexts act as units of work. EF mapping and migrations stay outside Domain.
+- Small BCL-only `PublicContracts` assemblies expose customer/contact existence lookups. Modules never import another module's implementation or Domain. Cross-context relational foreign keys are explicitly owned by the new module migrations.
 
 The request flow is:
 
@@ -74,15 +76,17 @@ $env:ASPNETCORE_ENVIRONMENT = 'Development'
 dotnet ef database update --project src/Modules/Directory --startup-project src/Host/OpenNexusApi --context DirectoryDbContext
 dotnet ef database update --project src/Modules/Customers --startup-project src/Host/OpenNexusApi --context CustomersDbContext
 dotnet ef database update --project src/Modules/Metadata --startup-project src/Host/OpenNexusApi --context MetadataDbContext
+dotnet ef database update --project src/Modules/Contacts --startup-project src/Host/OpenNexusApi --context ContactsDbContext
+dotnet ef database update --project src/Modules/Activities --startup-project src/Host/OpenNexusApi --context ActivitiesDbContext
 dotnet run --project src/Host/OpenNexusApi --launch-profile http
 ```
 
-Migrations are explicit; the host does not apply them automatically. Apply all three contexts when upgrading. The Custom Fields migrations add `metadata.custom_field_definitions` and a GIN index to `customers.customers.CustomFields`, retaining existing customer values. Earlier DDD encapsulation migrations have no application table changes.
+Migrations are explicit; the host does not apply them automatically. Apply all five contexts in the order above. Contacts depends on Customers; Activities depends on Customers and Contacts. Reverse that dependency order when rolling these module migrations back. The new migrations add `contacts.contacts`, `activities.activities`, indexes and tenant-aware foreign keys without rewriting existing customer data. Cross-context foreign keys are deliberately maintained in module migrations rather than importing foreign EF entity mappings.
 
 - API: `http://localhost:5080`
 - OpenAPI JSON in Development: `http://localhost:5080/openapi/v1.json`
 - Liveness: `/health/live`
-- Readiness: `/health/ready`, checking connectivity and pending migrations for all three contexts.
+- Readiness: `/health/ready`, checking connectivity and pending migrations for all five contexts.
 
 Stopping debugging leaves containers available for the next run. Use `docker compose stop` to stop dependencies, or `docker compose down` to remove containers/network while keeping named volumes.
 
@@ -190,9 +194,52 @@ Examples: [OpenNexusApi.http](src/Host/OpenNexusApi/OpenNexusApi.http).
 
 Missing/invalid authentication returns 401, denied access returns 403, and records outside the current tenant return 404. Business conflicts and duplicate assignments return 409. Invalid request data returns 400 validation Problem Details.
 
+## Contacts and Activities
+
+Both modules use the same JWT/Directory access model and Wolverine middleware as Customers. Owner receives their registered operation permissions automatically; other roles need explicit grants.
+
+| Method | Path | Permission |
+| --- | --- | --- |
+| GET | `/api/contacts`, `/api/contacts/{id}` | `contacts.read` |
+| POST | `/api/contacts` | `contacts.create` |
+| PUT | `/api/contacts/{id}` | `contacts.update` |
+| DELETE | `/api/contacts/{id}?expectedVersion=1` | `contacts.delete` |
+| GET | `/api/activities`, `/api/activities/{id}` | `activities.read` |
+| POST | `/api/activities` | `activities.create` |
+| PUT | `/api/activities/{id}` | `activities.update` |
+| DELETE | `/api/activities/{id}?expectedVersion=1` | `activities.delete` |
+
+Contact creation takes `firstName` and `lastName` (required, up to 100 characters), optional `email` (320), `phone` (50), `jobTitle` (100), `customerId`, `isActive` (default true) and `customFields`. Search matches the full name or email using case-sensitive substrings. Lists also accept `customerId` and `isActive`.
+
+Activity creation takes `subject` (required, up to 200 characters), `kind` (`Task`, `Note`, `Call`, `Meeting`), `status`, optional `description` (4000), `dueAt`, `startsAt`, `endsAt`, `customerId` or `contactId`, and `customFields`. An activity has zero or one target, never both. Lists accept `search` (subject/description), `kind`, `status`, `customerId`, `contactId` and inclusive `dueBefore`. Ordering is due time (missing values last), creation time and ID. Contacts order by last name, first name and ID. Both use `page`/`pageSize` (1-100) and `customField`/JSON-scalar `customValue` filters.
+
+Submitting a customer link requires `customers.read`; submitting a contact link requires `contacts.read`, alongside the operation permission. This also applies to a complete PUT payload retaining a link. Unknown and foreign-tenant targets return a generic 400 validation error. Composite `(TenantId, Id)` foreign keys independently protect the database. Deleting a referenced customer/contact returns 409. Remove its links or delete the referencing records first; no activity history is cascade-deleted.
+
+### Versioned edits and lifecycle
+
+Responses include `version` (initially 1), `createdAt`, `updatedAt` and redacted `customFields`. PUT replaces record input values and requires the current version:
+
+```json
+{
+  "expectedVersion": 1,
+  "values": {
+    "firstName": "Ada",
+    "lastName": "Lovelace",
+    "email": "ada@example.com",
+    "isActive": true
+  }
+}
+```
+
+Activity PUT uses the same envelope with activity properties inside `values`. Each successful edit increments the version; a stale edit/delete returns 409. Missing/invalid versions return 400. Unknown or other-tenant IDs return 404. Custom Fields preserve protected, archived and historical unknown values according to the existing schema rules.
+
+New activities start `Planned` (default) or `InProgress`. Either can move to `Completed` or `Cancelled`. A terminal activity may keep its current status or reopen to `Planned` before moving to another state. Completion records server UTC `completedAt`; repeating a completed state preserves that time, and reopening clears it. End time requires a start and cannot precede it. Date/time input is normalized to UTC; past due dates are allowed. There are no automatic reminders or calendar operations.
+
+Form metadata is available at `/api/metadata/entities/contacts.contact` and `/api/metadata/entities/activities.activity`. Use those entity types when creating tenant Custom Field definitions. Examples: [ContactsActivities.http](src/Host/OpenNexusApi/ContactsActivities.http); design: [Contacts & Activities specification](specs/contacts-activities.md).
+
 ## Metadata and Custom Fields
 
-The first supported entity type is `customers.customer`. Modules register built-in metadata in code; tenants can add custom fields without changing C# entity properties or creating a migration for each field.
+Supported entity types are `customers.customer`, `contacts.contact` and `activities.activity`. Modules register built-in metadata in code; tenants can add custom fields without changing C# entity properties or creating a migration for each field.
 
 | Method | Path | Access |
 | --- | --- | --- |
@@ -318,6 +365,8 @@ Inspect model consistency after persistence changes:
 dotnet ef migrations has-pending-model-changes --project src/Modules/Directory --startup-project src/Host/OpenNexusApi --context DirectoryDbContext
 dotnet ef migrations has-pending-model-changes --project src/Modules/Customers --startup-project src/Host/OpenNexusApi --context CustomersDbContext
 dotnet ef migrations has-pending-model-changes --project src/Modules/Metadata --startup-project src/Host/OpenNexusApi --context MetadataDbContext
+dotnet ef migrations has-pending-model-changes --project src/Modules/Contacts --startup-project src/Host/OpenNexusApi --context ContactsDbContext
+dotnet ef migrations has-pending-model-changes --project src/Modules/Activities --startup-project src/Host/OpenNexusApi --context ActivitiesDbContext
 ```
 
 ## Adding a module
@@ -335,7 +384,7 @@ Read [AGENTS.md](AGENTS.md), the [DDD skill](../.agents/skills/crm-ddd/SKILL.md)
 
 For custom-field-capable entities, register `EntityMetadata`, consume the shared `ICustomFieldService`, and follow the Customers transaction/locking, validation and response-redaction pattern. Definition storage belongs to Metadata; do not query its DbContext from another module.
 
-Keep module implementation dependencies isolated. Extract public contract assemblies when cross-module communication needs them and update dependency tests precisely.
+Keep module implementation dependencies isolated. Extract BCL-only `PublicContracts/OpenNexus.Modules.<Name>.Contracts.csproj` assemblies for cross-module contracts, exclude their source from implementation compilation, and reference only those public assemblies across modules. Dependency tests enforce this boundary. Domain still references only the shared kernel.
 
 The in-process event bus still has no durable delivery or atomic save/publish guarantees. Use a Transactional Outbox before implementing reliable external side effects. Redis/RabbitMQ application integrations, search, workflows and the frontend remain future work.
 

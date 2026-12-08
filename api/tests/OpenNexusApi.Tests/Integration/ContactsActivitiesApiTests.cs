@@ -1,0 +1,410 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using FluentValidation;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using OpenNexus.Modules.Activities.Features;
+using OpenNexus.Modules.Contacts.Features;
+using OpenNexus.Modules.Metadata.Domain;
+using OpenNexus.Platform.Application;
+using OpenNexus.Platform.Persistence;
+using Wolverine;
+using Npgsql;
+using OpenNexus.Modules.Activities.Contracts;
+using OpenNexus.Modules.Activities.Domain;
+using OpenNexus.Modules.Activities.Permissions;
+using OpenNexus.Modules.Contacts.Contracts;
+using OpenNexus.Modules.Contacts.Domain;
+using OpenNexus.Modules.Contacts.Permissions;
+using OpenNexus.Modules.Customers.Contracts;
+using OpenNexus.Modules.Customers.Permissions;
+using OpenNexus.Modules.Metadata.Contracts;
+using OpenNexus.Modules.Metadata.Permissions;
+using OpenNexus.Platform.Core.Contracts;
+using OpenNexusApi.Tests.Infrastructure;
+
+namespace OpenNexusApi.Tests.Integration;
+
+public sealed class ContactsActivitiesApiTests(ApiFixture fixture) : IClassFixture<ApiFixture>
+{
+    private static IEnumerable<string> All => CustomerPermissions.All.Concat(ContactPermissions.All).Concat(ActivityPermissions.All).Concat(MetadataPermissions.All);
+    private static string PathFor(string module) => "/api/" + module;
+    private static object Input(string module, string text = "Sample", JsonElement? fields = null) => module == "contacts"
+        ? new ContactInput(text, "Example", CustomFields: fields) : new ActivityInput(text, CustomFields: fields);
+
+    [Fact]
+    public async Task Both_modules_and_metadata_are_discovered_and_readiness_checks_all_contexts()
+    {
+        using var client = fixture.Client(Guid.NewGuid(), All);
+        var modules = await client.GetStringAsync("/api/modules");
+        Assert.Contains("contacts", modules);
+        Assert.Contains("activities", modules);
+        foreach (var entity in new[] { "contacts.contact", "activities.activity" })
+            Assert.Equal(entity, (await client.GetFromJsonAsync<EntityMetadataResponse>($"/api/metadata/entities/{entity}"))!.EntityType);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/ready")).StatusCode);
+        var openapi = await client.GetStringAsync("/openapi/v1.json");
+        Assert.Contains("/api/contacts", openapi);
+        Assert.Contains("/api/activities", openapi);
+    }
+
+    [Theory]
+    [InlineData("contacts")]
+    [InlineData("activities")]
+    public async Task Crud_pagination_and_versions_work(string module)
+    {
+        using var client = fixture.Client(Guid.NewGuid(), All);
+        var created = await Create(client, module, Input(module, "Find me", Json("{\"source\":\"web\"}")));
+        var path = $"{PathFor(module)}/{created.GetProperty("id").GetGuid()}";
+        Assert.Equal(1, created.GetProperty("version").GetInt64());
+        Assert.Equal("web", created.GetProperty("customFields").GetProperty("source").GetString());
+        var list = await client.GetFromJsonAsync<JsonElement>($"{PathFor(module)}?pageSize=1&search=Find%20me");
+        Assert.Equal(1, list.GetProperty("totalCount").GetInt32());
+        Assert.Single(list.GetProperty("items").EnumerateArray());
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement>($"{PathFor(module)}?page=2&pageSize=1")).GetProperty("items").EnumerateArray());
+        var updated = await client.PutAsJsonAsync(path, new { expectedVersion = 1, values = Input(module, "Renamed") });
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        Assert.Equal(2, (await updated.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("version").GetInt64());
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PutAsJsonAsync(path, new { expectedVersion = 1, values = Input(module) })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.DeleteAsync(path + "?expectedVersion=1")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync(path + "?expectedVersion=2")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(path)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("contacts")]
+    [InlineData("activities")]
+    public async Task Authentication_and_every_operation_permission_are_required(string module)
+    {
+        using var anonymous = fixture.Factory.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(PathFor(module))).StatusCode);
+        using var reader = fixture.Client(Guid.NewGuid(), [module + ".read"]);
+        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync(PathFor(module))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync(PathFor(module), Input(module))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.PutAsJsonAsync($"{PathFor(module)}/{Guid.NewGuid()}", new { expectedVersion = 1, values = Input(module) })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.DeleteAsync($"{PathFor(module)}/{Guid.NewGuid()}?expectedVersion=1")).StatusCode);
+        using var noRead = fixture.Client(Guid.NewGuid(), [module + ".create"]);
+        Assert.Equal(HttpStatusCode.Forbidden, (await noRead.GetAsync(PathFor(module))).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("contacts")]
+    [InlineData("activities")]
+    public async Task Tenant_isolation_applies_to_lists_and_all_record_operations(string module)
+    {
+        using var owner = fixture.Client(Guid.NewGuid(), All);
+        using var other = fixture.Client(Guid.NewGuid(), All);
+        var record = await Create(owner, module, Input(module, "Private"));
+        var path = $"{PathFor(module)}/{record.GetProperty("id").GetGuid()}";
+        var list = await other.GetFromJsonAsync<JsonElement>(PathFor(module));
+        Assert.Equal(0, list.GetProperty("totalCount").GetInt32());
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PutAsJsonAsync(path, new { expectedVersion = 1, values = Input(module, "Hijack") })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.DeleteAsync(path + "?expectedVersion=1")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync(path)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("contacts")]
+    [InlineData("activities")]
+    public async Task Input_cannot_override_tenant_version_or_audit_fields(string module)
+    {
+        var tenant = Guid.NewGuid();
+        using var client = fixture.Client(tenant, All);
+        var response = await client.PostAsJsonAsync(PathFor(module), new
+        {
+            firstName = "Trusted", lastName = "Input", subject = "Trusted input", tenantId = Guid.NewGuid(), id = Guid.NewGuid(),
+            version = 99, createdAt = "2000-01-01T00:00:00Z", completedAt = "2000-01-01T00:00:00Z"
+        });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var record = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, record.GetProperty("version").GetInt64());
+        Assert.True(record.GetProperty("createdAt").GetDateTimeOffset().Year > 2000);
+        if (module == "contacts")
+        {
+            await using var db = fixture.ContactsContext(tenant);
+            Assert.Equal(tenant, (await db.Contacts.SingleAsync()).TenantId);
+        }
+        else
+        {
+            Assert.Equal(JsonValueKind.Null, record.GetProperty("completedAt").ValueKind);
+            await using var db = fixture.ActivitiesContext(tenant);
+            Assert.Equal(tenant, (await db.Activities.SingleAsync()).TenantId);
+        }
+    }
+
+    [Theory]
+    [InlineData("contacts")]
+    [InlineData("activities")]
+    public async Task Invalid_input_and_query_limits_return_400_without_writes(string module)
+    {
+        using var client = fixture.Client(Guid.NewGuid(), All);
+        foreach (var input in new[] { Input(module, ""), Input(module, "Valid", Json("[]")) })
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(PathFor(module), input)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(PathFor(module) + "?page=0")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(PathFor(module) + "?pageSize=101")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(PathFor(module) + "?customField=missing")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"{PathFor(module)}/{Guid.NewGuid()}", new { expectedVersion = 0, values = Input(module) })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"{PathFor(module)}/{Guid.NewGuid()}", new { expectedVersion = 1, values = (object?)null })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.DeleteAsync($"{PathFor(module)}/{Guid.NewGuid()}?expectedVersion=0")).StatusCode);
+        Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>(PathFor(module))).GetProperty("totalCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task Links_are_validated_and_referenced_records_cannot_be_deleted()
+    {
+        using var client = fixture.Client(Guid.NewGuid(), All);
+        var customer = await Customer(client);
+        var contact = await Create(client, "contacts", new ContactInput("Ada", "Lovelace", CustomerId: customer));
+        var contactId = contact.GetProperty("id").GetGuid();
+        var call = await Create(client, "activities", new ActivityInput("Customer call", "Call", CustomerId: customer));
+        var meeting = await Create(client, "activities", new ActivityInput("Contact meeting", "Meeting", ContactId: contactId));
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/activities", new ActivityInput("Both", CustomerId: customer, ContactId: contactId))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/contacts", new ContactInput("Unknown", "Customer", CustomerId: Guid.NewGuid()))).StatusCode);
+        using var noRelatedRead = fixture.Client(Guid.NewGuid(), ContactPermissions.All.Concat(ActivityPermissions.All));
+        Assert.Equal(HttpStatusCode.Forbidden, (await noRelatedRead.PostAsJsonAsync("/api/contacts", new ContactInput("Denied", "Link", CustomerId: customer))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await noRelatedRead.PostAsJsonAsync("/api/activities", new ActivityInput("Denied", CustomerId: customer))).StatusCode);
+        using var noContactRead = fixture.Client(Guid.NewGuid(), ActivityPermissions.All);
+        Assert.Equal(HttpStatusCode.Forbidden, (await noContactRead.PostAsJsonAsync("/api/activities", new ActivityInput("Denied", ContactId: contactId))).StatusCode);
+        using var otherTenant = fixture.Client(Guid.NewGuid(), All);
+        Assert.Equal(HttpStatusCode.BadRequest, (await otherTenant.PostAsJsonAsync("/api/contacts", new ContactInput("Foreign", "Link", CustomerId: customer))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await otherTenant.PostAsJsonAsync("/api/activities", new ActivityInput("Foreign", CustomerId: customer))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await otherTenant.PostAsJsonAsync("/api/activities", new ActivityInput("Foreign", ContactId: contactId))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.DeleteAsync($"/api/customers/{customer}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.DeleteAsync($"/api/contacts/{contactId}?expectedVersion=1")).StatusCode);
+        foreach (var activity in new[] { call, meeting })
+            Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/activities/{activity.GetProperty("id").GetGuid()}?expectedVersion=1")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/contacts/{contactId}?expectedVersion=1")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/customers/{customer}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Contact_and_activity_filters_and_activity_lifecycle_are_persisted()
+    {
+        using var client = fixture.Client(Guid.NewGuid(), All);
+        var customer = await Customer(client);
+        await Create(client, "contacts", new ContactInput("Ada", "Lovelace", CustomerId: customer, IsActive: false));
+        var contacts = await client.GetFromJsonAsync<PagedResult<ContactResponse>>($"/api/contacts?customerId={customer}&isActive=false&search=Ada%20Lovelace");
+        Assert.Equal(1, contacts!.TotalCount);
+        Assert.Empty((await client.GetFromJsonAsync<PagedResult<ContactResponse>>("/api/contacts?isActive=true"))!.Items);
+        var start = DateTimeOffset.Parse("2026-12-10T10:00:00+02:00");
+        var input = new ActivityInput("Scheduled meeting", "Meeting", CustomerId: customer, DueAt: start, StartsAt: start, EndsAt: start.AddHours(1));
+        var activity = await Create(client, "activities", input);
+        Assert.Equal(TimeSpan.Zero, activity.GetProperty("startsAt").GetDateTimeOffset().Offset);
+        var activityId = activity.GetProperty("id").GetGuid();
+        var list = await client.GetFromJsonAsync<PagedResult<ActivityResponse>>($"/api/activities?customerId={customer}&kind=Meeting&status=Planned&dueBefore=2026-12-11T00:00:00Z&search=Scheduled");
+        Assert.Equal(1, list!.TotalCount);
+        Assert.Empty((await client.GetFromJsonAsync<PagedResult<ActivityResponse>>("/api/activities?kind=Call"))!.Items);
+        var completed = await client.PutAsJsonAsync($"/api/activities/{activityId}", new UpdateActivityInput(1, input with { Status = "Completed" }));
+        Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
+        Assert.NotNull((await completed.Content.ReadFromJsonAsync<ActivityResponse>())!.CompletedAt);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.PutAsJsonAsync($"/api/activities/{activityId}", new UpdateActivityInput(2, input with { Status = "Cancelled" }))).StatusCode);
+        var reopened = await client.PutAsJsonAsync($"/api/activities/{activityId}", new UpdateActivityInput(2, input));
+        Assert.Equal(HttpStatusCode.OK, reopened.StatusCode);
+        Assert.Null((await reopened.Content.ReadFromJsonAsync<ActivityResponse>())!.CompletedAt);
+        foreach (var invalid in new[] { input with { Kind = "Unknown" }, input with { EndsAt = start.AddDays(-1) }, input with { StartsAt = null }, input with { Status = "Completed" } })
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/activities", invalid)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/activities?kind=Unknown")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("contacts", "contacts.contact")]
+    [InlineData("activities", "activities.activity")]
+    public async Task Custom_fields_validate_redact_preserve_and_filter_for_each_module(string module, string entityType)
+    {
+        var tenant = Guid.NewGuid();
+        using var admin = fixture.Client(tenant, All);
+        foreach (var definition in new[]
+        {
+            new CreateFieldInput(entityType, "score", "Integer", new("Score", Required: true, Minimum: 1, Maximum: 5)),
+            new CreateFieldInput(entityType, "secret", "Text", new("Secret", ReadPermission: module + ".delete"))
+        }) Assert.Equal(HttpStatusCode.Created, (await admin.PostAsJsonAsync("/api/custom-field-definitions", definition)).StatusCode);
+        var record = await Create(admin, module, Input(module, "With fields", Json("{\"score\":3,\"secret\":\"preserve\"}")));
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(PathFor(module), Input(module))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(PathFor(module), Input(module, "Invalid", Json("{\"score\":\"bad\"}")))).StatusCode);
+        using var staff = fixture.Client(tenant, [module + ".read", module + ".create", module + ".update"]);
+        var metadata = (await staff.GetFromJsonAsync<EntityMetadataResponse>($"/api/metadata/entities/{entityType}"))!;
+        Assert.Equal("score", Assert.Single(metadata.CustomFields).Key);
+        var path = $"{PathFor(module)}/{record.GetProperty("id").GetGuid()}";
+        Assert.False((await staff.GetFromJsonAsync<JsonElement>(path)).GetProperty("customFields").TryGetProperty("secret", out _));
+        var list = await staff.GetFromJsonAsync<JsonElement>(PathFor(module));
+        Assert.False(list.GetProperty("items")[0].GetProperty("customFields").TryGetProperty("secret", out _));
+        var updated = await staff.PutAsJsonAsync(path, new { expectedVersion = 1, values = Input(module, "Updated", Json("{\"score\":4}")) });
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        Assert.False((await updated.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("customFields").TryGetProperty("secret", out _));
+        Assert.Equal("preserve", (await admin.GetFromJsonAsync<JsonElement>(path)).GetProperty("customFields").GetProperty("secret").GetString());
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.PutAsJsonAsync(path, new { expectedVersion = 2, values = Input(module, "Denied", Json("{\"score\":4,\"secret\":null}")) })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync(PathFor(module) + "?customField=secret&customValue=%22preserve%22")).StatusCode);
+        Assert.Equal(1, (await staff.GetFromJsonAsync<JsonElement>(PathFor(module) + "?customField=score&customValue=4")).GetProperty("totalCount").GetInt32());
+        Assert.Equal(HttpStatusCode.Created, (await staff.PostAsJsonAsync(PathFor(module), Input(module, "Staff create", Json("{\"score\":2}")))).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("contacts")]
+    [InlineData("activities")]
+    public async Task Concurrent_edits_return_one_success_and_one_conflict(string module)
+    {
+        using var client = fixture.Client(Guid.NewGuid(), All);
+        var record = await Create(client, module, Input(module));
+        var path = $"{PathFor(module)}/{record.GetProperty("id").GetGuid()}";
+        var results = await Task.WhenAll(client.PutAsJsonAsync(path, new { expectedVersion = 1, values = Input(module, "First") }),
+            client.PutAsJsonAsync(path, new { expectedVersion = 1, values = Input(module, "Second") }));
+        Assert.Single(results, response => response.StatusCode == HttpStatusCode.OK);
+        Assert.Single(results, response => response.StatusCode == HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task PostgreSQL_composite_foreign_keys_independently_reject_foreign_targets()
+    {
+        var ownerTenant = Guid.NewGuid();
+        using var owner = fixture.Client(ownerTenant, All);
+        var customer = await Customer(owner);
+        var contact = await Create(owner, "contacts", new ContactInput("Private", "Contact"));
+        var foreignTenant = Guid.NewGuid();
+        await using (var db = fixture.ContactsContext(foreignTenant))
+        {
+            db.Contacts.Add(Contact.Create(foreignTenant, "Foreign", "Customer", customerId: customer));
+            var failure = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+            Assert.Equal("23503", Assert.IsType<PostgresException>(failure.InnerException).SqlState);
+        }
+        foreach (var useContact in new[] { false, true })
+        {
+            await using var db = fixture.ActivitiesContext(foreignTenant);
+            db.Activities.Add(Activity.Create(foreignTenant, "Foreign target", customerId: useContact ? null : customer,
+                contactId: useContact ? contact.GetProperty("id").GetGuid() : null));
+            var failure = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+            Assert.Equal("23503", Assert.IsType<PostgresException>(failure.InnerException).SqlState);
+        }
+    }
+
+    [Theory]
+    [InlineData("contacts", false)]
+    [InlineData("contacts", true)]
+    [InlineData("activities", false)]
+    [InlineData("activities", true)]
+    public async Task Persistence_rejects_cross_tenant_inserts_and_detached_spoofed_writes(string module, bool delete)
+    {
+        var ownerTenant = Guid.NewGuid();
+        using var owner = fixture.Client(ownerTenant, All);
+        var record = await Create(owner, module, Input(module, "Owner record"));
+        var id = record.GetProperty("id").GetGuid();
+        var attackerTenant = Guid.NewGuid();
+        if (module == "contacts")
+        {
+            await using var db = fixture.ContactsContext(attackerTenant);
+            var spoof = Contact.Create(attackerTenant, "Hijack", "Attempt");
+            db.Entry(spoof).Property(entity => entity.Id).CurrentValue = id;
+            if (delete) db.Remove(spoof); else db.Update(spoof);
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => db.SaveChangesAsync());
+            db.ChangeTracker.Clear();
+            db.Contacts.Add(Contact.Create(ownerTenant, "Foreign", "Insert"));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
+        }
+        else
+        {
+            await using var db = fixture.ActivitiesContext(attackerTenant);
+            var spoof = Activity.Create(attackerTenant, "Hijack");
+            db.Entry(spoof).Property(entity => entity.Id).CurrentValue = id;
+            if (delete) db.Remove(spoof); else db.Update(spoof);
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => db.SaveChangesAsync());
+            db.ChangeTracker.Clear();
+            db.Activities.Add(Activity.Create(ownerTenant, "Foreign insert"));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
+        }
+        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync($"{PathFor(module)}/{id}")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("contacts")]
+    [InlineData("activities")]
+    public async Task Direct_Wolverine_invocations_require_access_and_validate_before_writes(string module)
+    {
+        var tenant = Guid.NewGuid();
+        using var token = fixture.Client(tenant, All);
+        await InScope(token, async bus =>
+        {
+            if (module == "contacts")
+                await Assert.ThrowsAsync<ValidationException>(() => bus.InvokeAsync<ContactResponse>(new CreateContactCommand(new("", "Invalid"))));
+            else
+                await Assert.ThrowsAsync<ValidationException>(() => bus.InvokeAsync<ActivityResponse>(new CreateActivityCommand(new(""))));
+        });
+        using var reader = fixture.Client(tenant, [module + ".read"]);
+        await InScope(reader, async bus =>
+        {
+            if (module == "contacts")
+                await Assert.ThrowsAsync<RequestAccessDeniedException>(() => bus.InvokeAsync<ContactResponse>(new CreateContactCommand(new("", "Invalid"))));
+            else
+                await Assert.ThrowsAsync<RequestAccessDeniedException>(() => bus.InvokeAsync<ActivityResponse>(new CreateActivityCommand(new(""))));
+        });
+        await using var contacts = fixture.ContactsContext(tenant);
+        await using var activities = fixture.ActivitiesContext(tenant);
+        Assert.Empty(contacts.Contacts);
+        Assert.Empty(activities.Activities);
+    }
+
+    [Theory]
+    [InlineData("contacts", "contacts.contact")]
+    [InlineData("activities", "activities.activity")]
+    public async Task Writes_wait_for_schema_changes_and_validate_the_committed_definitions(string module, string entityType)
+    {
+        var tenant = Guid.NewGuid();
+        using var client = fixture.Client(tenant, All);
+        await using var db = fixture.MetadataContext(tenant);
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await EntitySchemaLocks.AcquireAsync(db, tenant, entityType, true, default);
+        db.Fields.Add(CustomFieldDefinition.Create(tenant, entityType, "required_value", CustomFieldType.Text, new("Required", true)));
+        await db.SaveChangesAsync();
+        var pending = client.PostAsJsonAsync(PathFor(module), Input(module));
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        var waiting = false;
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(10))
+        {
+            if (await db.Database.SqlQueryRaw<int>("SELECT COUNT(*)::int AS \"Value\" FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname=current_database())").SingleAsync() > 0)
+            { waiting = true; break; }
+            await Task.Delay(25);
+        }
+        Assert.True(waiting, "The module write must acquire the shared entity schema lock.");
+        Assert.False(pending.IsCompleted);
+        await transaction.CommitAsync();
+        var result = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
+        Assert.Contains("CustomFields.required_value", await result.Content.ReadAsStringAsync());
+        Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>(PathFor(module))).GetProperty("totalCount").GetInt32());
+    }
+
+    private async Task InScope(HttpClient token, Func<IMessageBus, Task> action)
+    {
+        using var scope = fixture.Factory.Services.CreateScope();
+        var accessor = scope.ServiceProvider.GetRequiredService<IHttpContextAccessor>();
+        var previous = accessor.HttpContext;
+        var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        context.Request.Headers.Authorization = token.DefaultRequestHeaders.Authorization!.ToString();
+        accessor.HttpContext = context;
+        try
+        {
+            var authentication = await context.AuthenticateAsync("Bearer");
+            Assert.True(authentication.Succeeded);
+            context.User = authentication.Principal!;
+            await action(scope.ServiceProvider.GetRequiredService<IMessageBus>());
+        }
+        finally { accessor.HttpContext = previous; }
+    }
+
+    private static async Task<JsonElement> Create(HttpClient client, string module, object input)
+    {
+        var response = await client.PostAsJsonAsync(PathFor(module), input);
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        var record = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal($"{PathFor(module)}/{record.GetProperty("id").GetGuid()}", response.Headers.Location!.ToString());
+        return record;
+    }
+    private static async Task<Guid> Customer(HttpClient client)
+    {
+        var response = await client.PostAsJsonAsync("/api/customers", new CustomerInput("Customer"));
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<CustomerResponse>())!.Id;
+    }
+    private static JsonElement Json(string value) { using var document = JsonDocument.Parse(value); return document.RootElement.Clone(); }
+}

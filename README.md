@@ -2,7 +2,7 @@
 
 OpenNexusApi is a modular CRM backend built with .NET 10. It provides shared infrastructure for business modules and project instructions that help AI agents extend the application consistently.
 
-The current implementation includes **Customers**, **Directory & Access**, and **Metadata & Custom Fields**. The frontend and additional CRM modules are planned.
+The current implementation includes **Customers**, **Contacts**, **Activities**, **Directory & Access**, and **Metadata & Custom Fields**. The frontend and additional CRM modules are planned.
 
 ## Implemented features
 
@@ -30,6 +30,17 @@ The current implementation includes **Customers**, **Directory & Access**, and *
 - Aggregate methods validate changes without exposing public setters.
 
 Example requests: [OpenNexusApi.http](api/src/Host/OpenNexusApi/OpenNexusApi.http).
+
+### Contacts and Activities
+
+- Contacts store people, email/phone, job title, active state and an optional customer link.
+- Activities support tasks, notes, calls and meetings with status, due/start/end times and an optional customer or contact target.
+- Activity completion timestamps are server-owned; terminal activities can reopen to Planned.
+- Both modules provide CRUD, paginated search, filters, versioned updates/deletes and separate operation permissions.
+- Metadata, Custom Fields validation, field permissions, response redaction and scalar JSONB filters work for both entities.
+- Public contract assemblies isolate cross-module lookups. Composite tenant foreign keys protect links and prevent deletion of referenced records.
+
+Usage and examples: [backend guide](api/README.md#contacts-and-activities) and [ContactsActivities.http](api/src/Host/OpenNexusApi/ContactsActivities.http).
 
 ### Directory & Access
 
@@ -103,6 +114,8 @@ OpenNexusApi/
           Persistence/
         Directory/                # Same module boundaries
         Metadata/                 # Definitions, metadata API and field validation
+        Contacts/                 # People and customer links; public lookup contract
+        Activities/               # Tasks, notes, calls and meetings
     tests/OpenNexusApi.Tests/
     specs/
 ```
@@ -141,10 +154,12 @@ $env:ASPNETCORE_ENVIRONMENT = 'Development'
 dotnet ef database update --project src/Modules/Directory --startup-project src/Host/OpenNexusApi --context DirectoryDbContext
 dotnet ef database update --project src/Modules/Customers --startup-project src/Host/OpenNexusApi --context CustomersDbContext
 dotnet ef database update --project src/Modules/Metadata --startup-project src/Host/OpenNexusApi --context MetadataDbContext
+dotnet ef database update --project src/Modules/Contacts --startup-project src/Host/OpenNexusApi --context ContactsDbContext
+dotnet ef database update --project src/Modules/Activities --startup-project src/Host/OpenNexusApi --context ActivitiesDbContext
 dotnet run --project src/Host/OpenNexusApi --launch-profile http
 ```
 
-Migrations are applied explicitly, outside application startup. Apply all three contexts. The Custom Fields migrations add the definition table in the `metadata` schema and a GIN index to Customers JSONB; existing customer values are retained.
+Migrations are applied explicitly, outside application startup. Apply all five contexts in the order shown: Contacts references Customers, and Activities references Customers/Contacts through tenant-aware foreign keys. New module migrations create their own tables and indexes; existing customer values are retained.
 
 Before using business endpoints, [configure the first administrator and create a tenant](api/README.md#first-administrator-and-tenant). Access requires a valid JWT, an active tenant, active membership and the relevant role permissions.
 
@@ -165,6 +180,10 @@ Before using business endpoints, [configure the first administrator and create a
 | GET / PUT | `/api/memberships/{id}` | Read / change membership access |
 | GET / POST | `/api/customers` | List / create customers |
 | GET / PUT / DELETE | `/api/customers/{id}` | Read / update / delete a customer |
+| GET / POST | `/api/contacts` | List / create contacts |
+| GET / PUT / DELETE | `/api/contacts/{id}` | Read / versioned update / delete a contact |
+| GET / POST | `/api/activities` | List / create activities |
+| GET / PUT / DELETE | `/api/activities/{id}` | Read / versioned update / delete an activity |
 | GET | `/api/metadata/entities`, `/api/metadata/entities/{entityType}` | Readable entity and form metadata |
 | GET / POST | `/api/custom-field-definitions` | List / create tenant field definitions |
 | GET / PUT / DELETE | `/api/custom-field-definitions/{id}` | Read / versioned update / archive a field |
@@ -188,7 +207,7 @@ Skills cover specifications, DDD, Wolverine, modules, entities, CRUD, permission
 
 ## Planned work and current limitations
 
-- Contacts, Activities, Sales and further business modules.
+- Sales and further business modules; assignees, reminders, recurring activities and calendar integration.
 - Angular frontend, shared forms/tables and dashboards.
 - Further Custom Fields features: defaults, calculated/unique values, range queries, multiple combined filters, sorting and cross-module search.
 - User invitations, organization hierarchies within a tenant and deployment-specific identity-provider setup.
@@ -198,4 +217,4 @@ Skills cover specifications, DDD, Wolverine, modules, entities, CRUD, permission
 
 The current event bus is in memory and publishes after database save. It provides no durable delivery, retry or atomic save-and-publish guarantee. Wolverine handles application requests inline; no RabbitMQ transport, durable inbox/outbox or automatic EF transaction integration is enabled.
 
-Design documents: [platform foundation](api/specs/platform-foundation.md), [Directory & Access](api/specs/directory-access.md), [Metadata & Custom Fields](api/specs/metadata-custom-fields.md), [DDD refactor](api/specs/ddd-refactor.md), [Wolverine refactor](api/specs/wolverine-refactor.md), [local infrastructure](api/specs/local-infrastructure.md), and [AI development](api/specs/ai-development.md).
+Design documents: [platform foundation](api/specs/platform-foundation.md), [Directory & Access](api/specs/directory-access.md), [Contacts & Activities](api/specs/contacts-activities.md), [Metadata & Custom Fields](api/specs/metadata-custom-fields.md), [DDD refactor](api/specs/ddd-refactor.md), [Wolverine refactor](api/specs/wolverine-refactor.md), [local infrastructure](api/specs/local-infrastructure.md), and [AI development](api/specs/ai-development.md).

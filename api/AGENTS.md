@@ -8,6 +8,7 @@
 - Pierwsze firmy tworzą tylko pary Issuer/Subject z `Directory:ProvisioningAdministrators` (domyślnie pusto). Nie dodawaj automatycznego administratora deweloperskiego ani obejścia dostępu do danych innych firm.
 - Redis i RabbitMQ są uruchamiane przez lokalny Compose; aplikacja nie ma jeszcze cache Redis ani transportu RabbitMQ/Outbox.
 - Metadata udostępnia rejestr encji oraz tenantowe definicje Custom Fields, walidację, prawa pól i filtry skalarne Customers. Kontrakty `EntityMetadata`/`ICustomFieldService` są w Platform.Core; szczegóły w [specyfikacji](specs/metadata-custom-fields.md).
+- Contacts i Activities udostępniają CRUD, wersjonowanie, terminy/statusy i Custom Fields. Publiczne kontrakty lookup Customers/Contacts są w osobnych bibliotekach `PublicContracts`; szczegóły i kolejność migracji opisuje [specyfikacja](specs/contacts-activities.md).
 - Nie ma jeszcze frontendu, generatorów `dotnet new crm-*`, silnika rozszerzeń UI, `ISearchProvider`, wyszukiwarki ani silnika workflow. Zweryfikuj stan kodu przed ich wykorzystaniem.
 
 ## Architektura
@@ -24,12 +25,14 @@
 - Moduł ma własny `IModule`, projekt w `Domain`, katalogi `Features`, `Contracts`, `Permissions`, `Persistence` i własne migracje/schemat PostgreSQL. Projekt implementacji wyklucza `Domain/**/*.cs` z Compile i referencjonuje swój projekt domenowy.
 - Dodanie modułu wymaga referencji projektu w hoście i solution; rejestrację wykonuje skanowanie bibliotek. Konfiguracja Wolverine uwzględnia assembly zarejestrowanych modułów po AddModules. Nie dodawaj rejestracji modułów ani biznesowych handlerów do `Program.cs`.
 - Gdy komunikacja wymaga nowej biblioteki kontraktów, wydziel ją poza implementację modułu i rozszerz test granic zależności o dozwolone kontrakty; zachowaj zakaz referencji do implementacji innych modułów.
+- Biblioteki `PublicContracts/OpenNexus.Modules.<Name>.Contracts.csproj` zależą wyłącznie od BCL; implementacja wyklucza `PublicContracts/**/*.cs` z Compile. Testy dopuszczają takie publiczne kontrakty, a nie Domain ani implementacje innych modułów.
 
 ## Dane i bezpieczeństwo
 
 - Każda encja firmowa dziedziczy po `TenantEntity`. Jej kontekst dziedziczy po `TenantDbContext`, stosuje query filter na bieżący tenant i konfiguruje `TenantId` jako concurrency token.
 - Tenant pochodzi wyłącznie z podpisanego claimu `tenant_id`; nie ufaj identyfikatorom firm przesłanym w payloadzie, query string ani nagłówkach.
 - Relacje encji firmowych muszą zawierać `TenantId` w kluczu obcym i kluczu docelowym.
+- Kontakty i aktywności mają jawne międzykontekstowe klucze obce w migracjach, bez mapowania obcych encji EF. Stosuj migracje w kolejności Directory, Customers, Metadata, Contacts, Activities; cofaj w odwrotnej kolejności zależności. Nie kasuj historii kaskadowo.
 - Nie omijaj izolacji przez `IgnoreQueryFilters`, surowy SQL ani zbiorcze operacje EF bez jawnej potrzeby i testów bezpieczeństwa.
 - Wymagaj uprawnień osobno dla odczytu, tworzenia, aktualizacji i usuwania.
 - Rejestruj nazwy i polityki przez `services.AddPermissions(...)`, aby katalog uprawnień i Owner widziały nowe operacje. Platform.Security korzysta z kontraktu `IUserAccessService`, którego implementację dostarcza Directory.

@@ -1,0 +1,40 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using OpenNexus.Modules.Activities.Contracts;
+using OpenNexus.Modules.Activities.Permissions;
+using OpenNexus.Platform.Core.Contracts;
+using Wolverine;
+
+namespace OpenNexus.Modules.Activities.Features;
+
+internal static class ActivityEndpoints
+{
+    public static void Map(RouteGroupBuilder group)
+    {
+        group.MapGet("", async (IMessageBus bus, CancellationToken ct, int page = 1, int pageSize = 20, string? search = null,
+            string? kind = null, string? status = null, Guid? customerId = null, Guid? contactId = null, DateTimeOffset? dueBefore = null,
+            string? customField = null, string? customValue = null) =>
+            Results.Ok(await bus.InvokeAsync<PagedResult<ActivityResponse>>(new ListActivitiesQuery(page, pageSize, search, kind, status,
+                customerId, contactId, dueBefore, customField, customValue), ct)))
+            .WithName("ListActivities").RequireAuthorization(ActivityPermissions.Read).Produces<PagedResult<ActivityResponse>>().ProducesValidationProblem();
+        group.MapGet("/{id:guid}", async (Guid id, IMessageBus bus, CancellationToken ct) =>
+        {
+            var result = await bus.InvokeAsync<ActivityResponse?>(new GetActivityQuery(id), ct);
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        }).WithName("GetActivity").RequireAuthorization(ActivityPermissions.Read).Produces<ActivityResponse>().Produces(404);
+        group.MapPost("", async (ActivityInput input, IMessageBus bus, CancellationToken ct) =>
+        {
+            var result = await bus.InvokeAsync<ActivityResponse>(new CreateActivityCommand(input), ct);
+            return Results.Created($"/api/activities/{result.Id}", result);
+        }).WithName("CreateActivity").RequireAuthorization(ActivityPermissions.Create).Produces<ActivityResponse>(201).ProducesValidationProblem();
+        group.MapPut("/{id:guid}", async (Guid id, UpdateActivityInput input, IMessageBus bus, CancellationToken ct) =>
+        {
+            var result = await bus.InvokeAsync<ActivityResponse?>(new UpdateActivityCommand(id, input), ct);
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        }).WithName("UpdateActivity").RequireAuthorization(ActivityPermissions.Update).Produces<ActivityResponse>().ProducesValidationProblem().Produces(404).Produces(409);
+        group.MapDelete("/{id:guid}", async (Guid id, long expectedVersion, IMessageBus bus, CancellationToken ct) =>
+            await bus.InvokeAsync<bool>(new DeleteActivityCommand(id, expectedVersion), ct) ? Results.NoContent() : Results.NotFound())
+            .WithName("DeleteActivity").RequireAuthorization(ActivityPermissions.Delete).Produces(204).Produces(404).Produces(409);
+    }
+}
