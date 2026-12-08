@@ -16,6 +16,6 @@ internal static class ProfileEndpoints
         endpoints.MapPut("/api/me", async (ProfileInput input, IMessageBus bus, CancellationToken ct) =>
                 Results.Ok(await bus.InvokeAsync<ProfileResponse>(new UpdateProfileCommand(input), ct)))
             .WithTags("Directory").WithName("UpdateMe").RequireAuthorization(SecurityPolicies.AuthenticatedIdentity)
-            .Produces<ProfileResponse>().ProducesValidationProblem();
+            .Produces<ProfileResponse>().ProducesValidationProblem().Produces(409);
     }
 }

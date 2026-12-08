@@ -1,5 +1,6 @@
 using FluentValidation;
 using OpenNexus.Modules.Directory.Contracts;
+using OpenNexus.Modules.Directory.Features.Roles;
 using OpenNexus.Platform.Core.Security;
 
 namespace OpenNexus.Modules.Directory.Features;
@@ -15,7 +16,11 @@ internal sealed class CreateTenantValidator : AbstractValidator<CreateTenantInpu
 
 internal sealed class UpdateTenantValidator : AbstractValidator<UpdateTenantInput>
 {
-    public UpdateTenantValidator() => RuleFor(input => input.Name).NotEmpty().MaximumLength(200);
+    public UpdateTenantValidator()
+    {
+        RuleFor(input => input.Name).NotEmpty().MaximumLength(200);
+        RuleFor(input => input.ExpectedVersion).NotNull().GreaterThan(0);
+    }
 }
 
 internal sealed class ProfileValidator : AbstractValidator<ProfileInput>
@@ -23,6 +28,7 @@ internal sealed class ProfileValidator : AbstractValidator<ProfileInput>
     public ProfileValidator()
     {
         RuleFor(input => input.DisplayName).NotEmpty().MaximumLength(200);
+        RuleFor(input => input.ExpectedVersion).NotNull().GreaterThanOrEqualTo(0);
         RuleFor(input => input.Email).MaximumLength(320).EmailAddress().When(input => !string.IsNullOrEmpty(input.Email));
     }
 }
@@ -56,12 +62,29 @@ internal sealed class CreateMembershipValidator : AbstractValidator<CreateMember
 
 internal sealed class UpdateMembershipValidator : AbstractValidator<UpdateMembershipInput>
 {
-    public UpdateMembershipValidator() => RuleFor(input => input.RoleIds).NotNull().Must(DirectoryValidation.ValidRoleIds)
-        .WithMessage("Supply at most 100 distinct, nonempty role IDs.");
+    public UpdateMembershipValidator()
+    {
+        RuleFor(input => input.RoleIds).NotNull().Must(DirectoryValidation.ValidRoleIds)
+            .WithMessage("Supply at most 100 distinct, nonempty role IDs.");
+        RuleFor(input => input.ExpectedVersion).NotNull().GreaterThan(0);
+    }
 }
 
 internal static class DirectoryValidation
 {
     public static bool ValidRoleIds(Guid[]? ids) => ids is null ||
         ids.Length <= 100 && ids.All(id => id != Guid.Empty) && ids.Distinct().Count() == ids.Length;
+}
+
+internal sealed class UpdateRoleValidator : AbstractValidator<UpdateRoleInput>
+{
+    public UpdateRoleValidator(IValidator<RoleInput> values)
+    {
+        RuleFor(input => input.ExpectedVersion).NotNull().GreaterThan(0);
+        RuleFor(input => new RoleInput(input.Name, input.Permissions)).SetValidator(values).OverridePropertyName(string.Empty);
+    }
+}
+internal sealed class DeleteRoleValidator : AbstractValidator<DeleteRoleCommand>
+{
+    public DeleteRoleValidator() => RuleFor(input => input.ExpectedVersion).NotNull().GreaterThan(0);
 }

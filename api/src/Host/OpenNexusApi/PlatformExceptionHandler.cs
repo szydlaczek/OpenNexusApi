@@ -24,6 +24,15 @@ internal sealed class PlatformExceptionHandler(IProblemDetailsService problems) 
                 ProblemDetails = new HttpValidationProblemDetails(errors) { Status = StatusCodes.Status400BadRequest }
             });
         }
+        if (exception is BadHttpRequestException { StatusCode: StatusCodes.Status400BadRequest })
+        {
+            httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return await problems.TryWriteAsync(new ProblemDetailsContext
+            {
+                HttpContext = httpContext,
+                ProblemDetails = new ProblemDetails { Status = StatusCodes.Status400BadRequest, Title = "Invalid request format." }
+            });
+        }
         if (exception is DomainException domain)
         {
             var status = domain.Failure switch

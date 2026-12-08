@@ -6,9 +6,9 @@ This is the shared, living plan for this repository. Read it before planning wor
 
 ## Current focus
 
-No implementation item is currently in progress. The most recent request created this shared plan; it did not start another Directory implementation.
+**DIR-02 is Done.** Tenants, profiles, roles and memberships now enforce optimistic versions, including first-profile creation and role deletion. See [the specification and verification](api/specs/directory-concurrency.md). No implementation item is currently in progress.
 
-**Next recommended item: DIR-02 — optimistic concurrency in Directory.** Follow it with CUST-01, SAL-02 and META-02 before moving to integrations. This order is a recommendation and may be changed by the user.
+**Next recommended item: CUST-01 — optimistic concurrency in Customers.** Follow it with SAL-02 and META-02 before integrations. These items remain Planned until requested; this order is a recommendation and may be changed by the user.
 
 Directory's tenants, profiles, memberships, roles, current database permissions and access-revocation tests already exist. Do not recreate that MVP when the user asks to continue Directory work.
 
@@ -28,10 +28,10 @@ Keep this roadmap and future additions in English. Update it for each relevant i
 
 | Stage | Status | Available today | Remaining from the plan |
 | --- | --- | --- | --- |
-| 1. Directory & Access | Done — MVP | Tenants, issuer/subject profiles, memberships, roles, current permissions, revocation/isolation/Owner protection | MVP complete; DIR-02 adds stale-edit protection |
+| 1. Directory & Access | Done — MVP | Tenants, issuer/subject profiles, memberships, roles, current permissions, revocation/isolation/Owner protection and optimistic versions (DIR-02) | Invitations and organization hierarchies are DIR-03 extensions |
 | 2. Metadata & Custom Fields | Partial | Entity/field registry, typed tenant definitions, validation, field grants, redaction, protected-value preservation and scalar filters | META-02: explicit operation/capability metadata |
 | 3. Contacts & Activities | Done — MVP | Contacts linked to customers; tasks, notes, calls and meetings linked to a customer or contact, lifecycle, dates and Custom Fields | Broader timeline/assignment/reminder features are extensions |
-| 4. Audit & reliable events | Partial | Append-only audit metadata, transactional source Outbox, PostgreSQL-backed Wolverine inbox/outbox, RabbitMQ, retry, deduplication and replay | DIR-02/CUST-01: optimistic versions are not yet consistent across modules |
+| 4. Audit & reliable events | Partial | Append-only audit metadata, transactional source Outbox, PostgreSQL-backed Wolverine inbox/outbox, RabbitMQ, retry, deduplication and replay; Directory versions are complete | CUST-01: Customers still needs optimistic versions |
 | 5. Sales | Partial | Pipelines, stages, opportunities, values/customer links; additionally quotes, orders and idempotent conversion | SAL-02: opportunity/contact links |
 | 6. Integrations & search | Planned | Reliable event delivery and an Outbox background worker provide a foundation; Redis is provisioned | API keys, webhooks, integration jobs, cross-module search and application caching |
 | 7. Module generators | Partial | English project skills and architecture tests are available | Actual project/module/feature templates and generators |
@@ -41,22 +41,22 @@ Keep this roadmap and future additions in English. Update it for each relevant i
 | ID | Delivered scope | Evidence |
 | --- | --- | --- |
 | DIR-01 | Directory & Access MVP, external identity mapping, tenant access administration and immediate revocation on the next request | [Specification](api/specs/directory-access.md), [API/security tests](api/tests/OpenNexusApi.Tests/Integration/DirectoryAccessTests.cs) |
+| DIR-02 | Version/expectedVersion for Directory roots, stale-edit/delete conflicts, profile creation semantics and migration/backfill, preserving access and audit invariants | [Specification](api/specs/directory-concurrency.md), [concurrency tests](api/tests/OpenNexusApi.Tests/Integration/DirectoryConcurrencyTests.cs), [domain tests](api/tests/OpenNexusApi.Tests/Unit/DirectoryVersionTests.cs) |
 | META-01 | Entity metadata and tenant Custom Fields foundation | [Specification](api/specs/metadata-custom-fields.md) |
 | CRM-01 | Contacts and Activities API with lifecycle, versions and customer/contact references | [Specification](api/specs/contacts-activities.md); commit `bfddb55` |
 | AUD-01 | Transactional audit/source events and durable Wolverine/RabbitMQ delivery | [Specification](api/specs/audit-reliable-events.md); commit `61c9870` |
 | SAL-01 | Pipeline/stage configuration, opportunities, quotes/orders, calculations, numbering and conversion | [Specification](api/specs/sales.md); commit `da1c811` |
 | ARCH-01 | Module/Domain/public-contract dependency checks and reusable project instructions | [Architecture tests](api/tests/OpenNexusApi.Tests/Architecture/DependencyTests.cs), [skill catalog](api/AGENTS.md) |
 
-Last verified application baseline: `da1c811` (Sales). Final Release suite: **211 passed, 0 failed, 0 skipped**; solution build: zero warnings/errors; all seven EF model checks passed. Sales migrations were applied only to the verified local development database. These are historical verification results, not a claim that tests were rerun for subsequent documentation edits.
+Last verified application baseline: DIR-02 (this change), 2026-12-08. Final Release suite: **248 passed, 0 failed, 0 skipped**, including 37 new Directory cases; solution build: zero warnings/errors; all seven EF model checks passed. Directory migration SQL and backfill were verified, then applied only to the verified local Compose database. Local API liveness/readiness and OpenAPI returned 200; anonymous `/api/me` returned 401. Smoke API was stopped after verification. Subsequent documentation-only edits do not imply another application test run.
 
 ## Next implementation queue
 
 | Order | ID | Status | Scope and completion criteria |
 | --- | --- | --- | --- |
-| 1 | DIR-02 | Planned | Add Version/expectedVersion to tenant, profile, role and membership edits and applicable deletes. Define initial profile creation semantics and API compatibility. Two stale clients must not silently overwrite each other: return 409 without additional writes/audit/events. Preserve exact issuer/subject ownership, provisioning/restoration, current permissions, tenant locks and last-Owner protection. Update migrations, DTOs, examples and regression tests. |
-| 2 | CUST-01 | Planned | Add optimistic versions to Customers update/delete. Preserve schema/row locks, tenant predicates and protected Custom Fields. Verify stale writes/deletes return 409, including concurrent edits, with no phantom audit/events. |
-| 3 | SAL-02 | Planned | Link opportunities to contacts using public Contracts rather than importing another module. Specify contact cardinality and customer/contact consistency first. Add tenant-aware FK protection, required lookup grants, metadata/filter/DTO updates and cross-tenant/reference/deletion tests. |
-| 4 | META-02 | Planned | Expose supported operations and caller-specific capabilities for registered entities, including applicable status transitions. Distinguish entity-level capability from record-level rules. Reflect current database grants and lifecycle/version constraints; execution must still authorize independently. Do not expose hidden fields or foreign records. |
+| 1 | CUST-01 | Planned | Add optimistic versions to Customers update/delete. Preserve schema/row locks, tenant predicates and protected Custom Fields. Verify stale writes/deletes return 409, including concurrent edits, with no phantom audit/events. |
+| 2 | SAL-02 | Planned | Link opportunities to contacts using public Contracts rather than importing another module. Specify contact cardinality and customer/contact consistency first. Add tenant-aware FK protection, required lookup grants, metadata/filter/DTO updates and cross-tenant/reference/deletion tests. |
+| 3 | META-02 | Planned | Expose supported operations and caller-specific capabilities for registered entities, including applicable status transitions. Distinguish entity-level capability from record-level rules. Reflect current database grants and lifecycle/version constraints; execution must still authorize independently. Do not expose hidden fields or foreign records. |
 
 ## Integrations, search and generators
 
@@ -94,3 +94,4 @@ These are separate from closing the original MVP gaps and require their own agre
 | --- | --- | --- |
 | 2026-12-08 | SAL-01 delivered and committed as `da1c811` | 211 Release tests, seven EF model checks, local migration and API smoke; see Sales specification |
 | 2026-12-08 | Created this shared roadmap and linked it from agent instructions/README files | Markdown links/fences, task-ID uniqueness and Git whitespace validated. Application tests not rerun (documentation only). Next recommended implementation: DIR-02; not started |
+| 2026-12-08 | DIR-02 completed: Directory optimistic concurrency, first-profile contract, safe provisioner target read and migration/backfill | 248 Release tests, clean Release build, seven EF model checks, local migration and API/OpenAPI smoke passed. English docs/examples updated. Next recommended implementation: CUST-01; not started |

@@ -111,15 +111,15 @@ public sealed class AuditEventsTests(AuditEventsFixture fixture) : IClassFixture
         Assert.Contains(entries, e => e.EntityType == "directory.membership");
         Assert.All(entries, e => Assert.Equal(ApiFixture.ProvisioningSubject, e.ActorSubject));
         Assert.DoesNotContain(entries, e => e.TenantId == selectedTenant);
-        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"/api/tenants/{tenant.Id}", new UpdateTenantInput("Disabled", false))).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"/api/tenants/{tenant.Id}", new UpdateTenantInput("Restored", true))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"/api/tenants/{tenant.Id}", new UpdateTenantInput("Disabled", false, ExpectedVersion: 1))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"/api/tenants/{tenant.Id}", new UpdateTenantInput("Restored", true, ExpectedVersion: 2))).StatusCode);
         var tenantHistory = await db.Audit.Where(e => e.EntityType == "directory.tenant" && e.EntityId == tenant.Id).ToArrayAsync();
         Assert.Equal(3, tenantHistory.Length);
         Assert.All(tenantHistory, e => Assert.Equal(tenant.Id, e.TenantId));
 
         var subject = Guid.NewGuid().ToString();
         using var identity = fixture.IdentityClient(subject);
-        Assert.Equal(HttpStatusCode.OK, (await identity.PutAsJsonAsync("/api/me", new ProfileInput("Hidden name", "hidden@example.org"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await identity.PutAsJsonAsync("/api/me", new ProfileInput("Hidden name", "hidden@example.org", ExpectedVersion: 0))).StatusCode);
         var personal = (await identity.GetFromJsonAsync<PagedResult<AuditResponse>>("/api/audit/me"))!;
         var entry = Assert.Single(personal.Items);
         Assert.Null(entry.TenantId);

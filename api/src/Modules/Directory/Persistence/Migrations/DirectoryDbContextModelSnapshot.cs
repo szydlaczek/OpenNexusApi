@@ -45,6 +45,12 @@ namespace OpenNexus.Modules.Directory.Persistence.Migrations
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
 
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L);
+
                     b.HasKey("Id");
 
                     b.HasIndex("UserId");
@@ -55,6 +61,8 @@ namespace OpenNexus.Modules.Directory.Persistence.Migrations
                     b.ToTable("memberships", "directory", t =>
                         {
                             t.HasCheckConstraint("CK_memberships_tenant_nonempty", "\"TenantId\" <> '00000000-0000-0000-0000-000000000000'::uuid");
+
+                            t.HasCheckConstraint("CK_memberships_version", "\"Version\" > 0");
                         });
                 });
 
@@ -119,6 +127,12 @@ namespace OpenNexus.Modules.Directory.Persistence.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L);
+
                     b.PrimitiveCollection<string[]>("_permissions")
                         .IsRequired()
                         .HasColumnType("text[]")
@@ -136,6 +150,8 @@ namespace OpenNexus.Modules.Directory.Persistence.Migrations
                     b.ToTable("roles", "directory", t =>
                         {
                             t.HasCheckConstraint("CK_roles_tenant_nonempty", "\"TenantId\" <> '00000000-0000-0000-0000-000000000000'::uuid");
+
+                            t.HasCheckConstraint("CK_roles_version", "\"Version\" > 0");
                         });
                 });
 
@@ -159,11 +175,19 @@ namespace OpenNexus.Modules.Directory.Persistence.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L);
+
                     b.HasKey("Id");
 
                     b.ToTable("tenants", "directory", t =>
                         {
                             t.HasCheckConstraint("CK_tenants_nonempty", "\"Id\" <> '00000000-0000-0000-0000-000000000000'::uuid");
+
+                            t.HasCheckConstraint("CK_tenants_version", "\"Version\" > 0");
                         });
                 });
 
@@ -186,11 +210,13 @@ namespace OpenNexus.Modules.Directory.Persistence.Migrations
                         .HasColumnType("character varying(320)");
 
                     b.Property<string>("Issuer")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)");
 
                     b.Property<string>("Subject")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
@@ -198,12 +224,21 @@ namespace OpenNexus.Modules.Directory.Persistence.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L);
+
                     b.HasKey("Id");
 
                     b.HasIndex("Issuer", "Subject")
                         .IsUnique();
 
-                    b.ToTable("users", "directory");
+                    b.ToTable("users", "directory", t =>
+                        {
+                            t.HasCheckConstraint("CK_users_version", "\"Version\" > 0");
+                        });
                 });
 
             modelBuilder.Entity("OpenNexus.Platform.Persistence.Operations.AuditEntry", b =>

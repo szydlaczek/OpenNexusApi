@@ -30,6 +30,6 @@ internal static class TenantEndpoints
             {
                 var tenant = await bus.InvokeAsync<TenantResponse?>(new UpdateTenantCommand(id, input), ct);
                 return tenant is null ? Results.NotFound() : Results.Ok(tenant);
-            }).WithName("UpdateTenant").Produces<TenantResponse>().ProducesValidationProblem();
+            }).WithName("UpdateTenant").Produces<TenantResponse>().ProducesValidationProblem().Produces(409);
     }
 }

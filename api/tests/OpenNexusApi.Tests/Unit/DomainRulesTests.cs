@@ -22,8 +22,8 @@ public sealed class DomainRulesTests
         var tenant = Guid.NewGuid();
         var owner = Role.CreateOwner(tenant);
         var actor = new DirectoryActor(tenant, true, ["customers.read"]);
-        Assert.Throws<DomainException>(() => owner.Update("Changed", [], actor));
-        Assert.Throws<DomainException>(() => owner.EnsureCanDelete(actor, false));
+        Assert.Throws<DomainException>(() => owner.Update(1, "Changed", [], actor));
+        Assert.Throws<DomainException>(() => owner.EnsureCanDelete(1, actor, false));
         Assert.True(owner.IsOwner);
         Assert.Equal("Owner", owner.Name);
     }
@@ -45,7 +45,7 @@ public sealed class DomainRulesTests
         var tenant = Guid.NewGuid();
         var actor = new DirectoryActor(tenant, false, ["customers.read"]);
         var role = Role.Create(tenant, "Reader", ["customers.read"], actor);
-        var failure = Assert.Throws<DomainException>(() => role.Update("Escalated", ["customers.delete"], actor));
+        var failure = Assert.Throws<DomainException>(() => role.Update(1, "Escalated", ["customers.delete"], actor));
         Assert.Equal(DomainFailure.AccessDenied, failure.Failure);
         Assert.Equal("Reader", role.Name);
         Assert.Equal("customers.read", Assert.Single(role.Permissions));
@@ -60,7 +60,7 @@ public sealed class DomainRulesTests
         var actor = new DirectoryActor(tenant, true, []);
         var role = Role.CreateOwner(tenant);
         var membership = Membership.Create(tenant, UserProfile.Create(new UserIdentity("issuer", "owner"), "Owner"), [role], actor);
-        var failure = Assert.Throws<DomainException>(() => membership.ChangeAccess(!disable, disable ? [role] : [], actor, false));
+        var failure = Assert.Throws<DomainException>(() => membership.ChangeAccess(1, !disable, disable ? [role] : [], actor, false));
         Assert.Equal("last_owner_required", failure.Code);
         Assert.True(membership.IsActive);
         Assert.True(membership.IsOwner);
@@ -74,7 +74,7 @@ public sealed class DomainRulesTests
         var role = Role.CreateOwner(tenant);
         var member = Membership.Create(tenant, UserProfile.Create(new UserIdentity("issuer", "owner"), "Owner"), [role], actor);
         Assert.Throws<NotSupportedException>(() => ((ICollection<MembershipRole>)member.Roles).Clear());
-        member.ChangeAccess(true, [], actor, hasAnotherActiveOwner: true);
+        member.ChangeAccess(1, true, [], actor, hasAnotherActiveOwner: true);
         Assert.True(member.IsActive);
         Assert.False(member.IsOwner);
         Assert.Empty(member.Roles);
@@ -96,12 +96,12 @@ public sealed class DomainRulesTests
     public void Ordinary_owner_cannot_restore_a_disabled_tenant()
     {
         var tenant = Tenant.Create("Tenant");
-        tenant.Update("Disabled", false, provisioningAdministrator: false);
-        var failure = Assert.Throws<DomainException>(() => tenant.Update("Restored", true, provisioningAdministrator: false));
+        tenant.Update(1, "Disabled", false, provisioningAdministrator: false);
+        var failure = Assert.Throws<DomainException>(() => tenant.Update(2, "Restored", true, provisioningAdministrator: false));
         Assert.Equal(DomainFailure.AccessDenied, failure.Failure);
         Assert.False(tenant.IsActive);
         Assert.Equal("Disabled", tenant.Name);
-        tenant.Update("Restored", true, provisioningAdministrator: true);
+        tenant.Update(2, "Restored", true, provisioningAdministrator: true);
         Assert.True(tenant.IsActive);
     }
 
@@ -109,7 +109,7 @@ public sealed class DomainRulesTests
     public void Invalid_profile_update_does_not_change_name_or_identity()
     {
         var profile = UserProfile.Create(new UserIdentity("issuer", "subject"), "Original");
-        Assert.Throws<DomainException>(() => profile.UpdateProfile("Changed", "not-an-email"));
+        Assert.Throws<DomainException>(() => profile.UpdateProfile(1, "Changed", "not-an-email"));
         Assert.Equal("Original", profile.DisplayName);
         Assert.Equal(new UserIdentity("issuer", "subject"), profile.Identity);
     }

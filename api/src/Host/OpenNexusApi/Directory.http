@@ -3,6 +3,12 @@
 @tenantId = 11111111-1111-1111-1111-111111111111
 @roleId = 00000000-0000-0000-0000-000000000000
 @membershipId = 00000000-0000-0000-0000-000000000000
+# Copy current versions from GET responses before each mutation. A stale version returns 409.
+# profileVersion is 0 only when GET /api/me returns profile.id=null; bootstrap already creates version 1.
+@profileVersion = 1
+@tenantVersion = 1
+@roleVersion = 1
+@membershipVersion = 1
 
 ### Requires a configured Directory:ProvisioningAdministrators identity. Run once.
 POST {{baseUrl}}/api/tenants
@@ -11,7 +17,7 @@ Content-Type: application/json
 
 {
   "id": "{{tenantId}}",
-  "name": "Moja firma"
+  "name": "My company"
 }
 
 ###
@@ -25,7 +31,8 @@ Content-Type: application/json
 
 {
   "displayName": "Developer",
-  "email": "developer@example.com"
+  "email": "developer@example.com",
+  "expectedVersion": {{profileVersion}}
 }
 
 ###
@@ -73,5 +80,40 @@ Content-Type: application/json
 
 {
   "isActive": false,
-  "roleIds": ["{{roleId}}"]
+  "roleIds": ["{{roleId}}"],
+  "expectedVersion": {{membershipVersion}}
 }
+
+### Read target tenant/version. Provisioners may also read disabled/unjoined tenants.
+GET {{baseUrl}}/api/tenants/{{tenantId}}
+Authorization: Bearer {{token}}
+
+### Disable tenant. To restore, read the new version and use isActive=true as a configured provisioner.
+PUT {{baseUrl}}/api/tenants/{{tenantId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "My company",
+  "isActive": false,
+  "expectedVersion": {{tenantVersion}}
+}
+
+### Read a role and copy its current version to roleVersion.
+GET {{baseUrl}}/api/roles/{{roleId}}
+Authorization: Bearer {{token}}
+
+### Edit a custom role (the system Owner is immutable).
+PUT {{baseUrl}}/api/roles/{{roleId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Customer reader",
+  "permissions": ["customers.read"],
+  "expectedVersion": {{roleVersion}}
+}
+
+### Only an unassigned custom role can be deleted. Refresh roleVersion after editing it.
+DELETE {{baseUrl}}/api/roles/{{roleId}}?expectedVersion={{roleVersion}}
+Authorization: Bearer {{token}}

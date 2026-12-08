@@ -169,7 +169,7 @@ Changing the active tenant requires an identity-provider token with a different 
 | Method | Path | Required access |
 | --- | --- | --- |
 | GET / PUT | `/api/me` | Authenticated issuer/subject; current profile/access or profile update |
-| GET | `/api/tenants`, `/api/tenants/{id}` | Own active memberships/tenants; no active tenant claim required |
+| GET | `/api/tenants`, `/api/tenants/{id}` | Own active memberships/tenants; configured provisioners may also read a target tenant, including disabled/unjoined tenants |
 | POST | `/api/tenants` | Configured provisioning administrator |
 | PUT | `/api/tenants/{id}` | Current active tenant's `directory.tenants.manage`, or provisioning administrator |
 | GET | `/api/permissions` | `directory.roles.read` |
@@ -181,6 +181,16 @@ Changing the active tenant requires an identity-provider token with a different 
 Tenant, role and membership lists return `PagedResult` with `page` starting at 1 and `pageSize` from 1 to 100. Membership creation takes the member's exact issuer and subject. Membership PUT replaces its role IDs and active state.
 
 Examples: [Directory.http](src/Host/OpenNexusApi/Directory.http).
+
+### Directory versions (DIR-02)
+
+Tenant, profile, role and membership responses expose `version`, initially 1. Their PUT requests retain flat JSON and require `expectedVersion` copied from the latest read. For example, a role edit is `{ "name": "Reader", "permissions": ["customers.read"], "expectedVersion": 1 }`; a membership edit is `{ "isActive": false, "roleIds": [], "expectedVersion": 1 }`. Role DELETE requires `?expectedVersion=...`. Creation inputs for tenants, roles and memberships are unchanged.
+
+A successful edit increments the root's version once, including a change to membership roles alone. A stale version returns 409; a missing/null/invalid version returns 400. Reload before resolving a conflict; the API does not automatically retry and overwrite the newer record. Failed writes create no additional audit or source events. System Owner, last-Owner, current-grant and tenant restrictions still apply.
+
+GET `/api/me` returns `profile.id: null` and `profile.version: 0` when the exact issuer/subject profile does not yet exist. Use `{ "displayName": "Developer", "email": "developer@example.com", "expectedVersion": 0 }` only for first creation, producing version 1. Otherwise send the existing positive profile version; a concurrent first creation or positive version for a missing profile returns 409. Profiles are global across memberships: changing profile data or role permissions does not change every referencing membership's version.
+
+Configured provisioning administrators can GET `/api/tenants/{id}` to learn the current version before restoring a disabled tenant. This exposes tenant details only; business data, roles and memberships still require ordinary tenant access. Tenant lists continue to show only the caller's own active memberships in active tenants. Full contract and verification: [Directory concurrency](specs/directory-concurrency.md).
 
 ## Customers endpoints
 

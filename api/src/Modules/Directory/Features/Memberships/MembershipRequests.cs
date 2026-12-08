@@ -78,8 +78,10 @@ public sealed class UpdateMembershipHandler(DirectoryDbContext db, DirectoryOper
         var hasAnotherOwner = await db.Memberships.AnyAsync(other => other.Id != member.Id && other.IsActive &&
             other.Roles.Any(assignment => assignment.Role.IsOwner), ct);
         var previous = member.Roles.ToArray();
-        member.ChangeAccess(request.Input.IsActive, roles, await operations.ActorAsync(ct), hasAnotherOwner);
+        member.ChangeAccess(request.Input.ExpectedVersion!.Value, request.Input.IsActive, roles, await operations.ActorAsync(ct), hasAnotherOwner);
         db.MembershipRoles.RemoveRange(previous.Where(assignment => !member.Roles.Contains(assignment)));
+        var existingIds = previous.Select(assignment => assignment.Id).ToHashSet();
+        db.MembershipRoles.AddRange(member.Roles.Where(assignment => !existingIds.Contains(assignment.Id)));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return MembershipResponse.From(member);

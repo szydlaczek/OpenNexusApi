@@ -17,17 +17,18 @@ public sealed record ListTenantsQuery(int Page = 1, int PageSize = 20) : Identit
 public sealed record CreateTenantCommand(CreateTenantInput Input) : IdentityRequest<TenantResponse>, IHasInput<CreateTenantInput>;
 public sealed record UpdateTenantCommand(Guid Id, UpdateTenantInput Input) : IdentityRequest<TenantResponse?>, IHasInput<UpdateTenantInput>;
 
-public sealed class GetTenantHandler(DirectoryDbContext db, ICurrentUser user)
+public sealed class GetTenantHandler(DirectoryDbContext db, ICurrentUser user, IOptions<ProvisioningOptions> options)
 {
     public async ValueTask<TenantResponse?> Handle(GetTenantQuery request, CancellationToken ct)
     {
         var identity = ExternalIdentity.From(user.Principal)!;
-        // Explicit self-only global lookup; tenant IDs and other user identities are not trusted inputs.
+        // Provisioners can read target tenant/version for safe restoration, never business data.
+        var provisioner = options.Value.Allows(user.Principal);
         var member = await db.Memberships.IgnoreQueryFilters().AnyAsync(member => member.TenantId == request.Id && member.IsActive &&
             member.User.Issuer == identity.Issuer && member.User.Subject == identity.Subject, ct);
-        if (!member) return null;
-        return await db.Tenants.AsNoTracking().Where(tenant => tenant.Id == request.Id && tenant.IsActive)
-            .Select(tenant => new TenantResponse(tenant.Id, tenant.Name, tenant.IsActive)).SingleOrDefaultAsync(ct);
+        if (!provisioner && !member) return null;
+        return await db.Tenants.AsNoTracking().Where(tenant => tenant.Id == request.Id && (tenant.IsActive || provisioner))
+            .Select(tenant => new TenantResponse(tenant.Id, tenant.Name, tenant.IsActive, tenant.Version)).SingleOrDefaultAsync(ct);
     }
 }
 
@@ -42,7 +43,7 @@ public sealed class ListTenantsHandler(DirectoryDbContext db, ICurrentUser user)
         var total = await query.CountAsync(ct);
         var items = await query.OrderBy(tenant => tenant.Name).ThenBy(tenant => tenant.Id)
             .Skip((request.Page - 1) * request.PageSize).Take(request.PageSize)
-            .Select(tenant => new TenantResponse(tenant.Id, tenant.Name, tenant.IsActive)).ToArrayAsync(ct);
+            .Select(tenant => new TenantResponse(tenant.Id, tenant.Name, tenant.IsActive, tenant.Version)).ToArrayAsync(ct);
         return new PagedResult<TenantResponse>(items, request.Page, request.PageSize, total);
     }
 }
@@ -68,7 +69,7 @@ public sealed class CreateTenantHandler(IOptions<ProvisioningOptions> options, D
         db.Roles.Add(ownerRole);
         db.Memberships.Add(Membership.Create(tenant.Id, profile, [ownerRole], actor));
         await db.SaveChangesAsync(ct);
-        return new TenantResponse(tenant.Id, tenant.Name, tenant.IsActive);
+        return new TenantResponse(tenant.Id, tenant.Name, tenant.IsActive, tenant.Version);
     }
 
     private sealed record ProvisioningTenantContext(Guid? TenantId) : ITenantContext;
@@ -90,9 +91,9 @@ public sealed class UpdateTenantHandler(IOptions<ProvisioningOptions> options, D
         var entity = await db.Tenants.FromSqlInterpolated($"SELECT * FROM directory.tenants WHERE \"Id\" = {request.Id} FOR UPDATE")
             .SingleOrDefaultAsync(ct);
         if (entity is null) return null;
-        entity.Update(request.Input.Name, request.Input.IsActive, provisioningAdministrator);
+        entity.Update(request.Input.ExpectedVersion!.Value, request.Input.Name, request.Input.IsActive, provisioningAdministrator);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        return new TenantResponse(entity.Id, entity.Name, entity.IsActive);
+        return new TenantResponse(entity.Id, entity.Name, entity.IsActive, entity.Version);
     }
 }

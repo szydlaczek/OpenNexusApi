@@ -20,7 +20,7 @@ public sealed class GetMeHandler(DirectoryDbContext db, ICurrentUser user, ITena
         var access = tenant.TenantId is { } id
             ? await accessService.GetAccessAsync(user.Principal, id, ct) : TenantAccess.Denied;
         return new MeResponse(new ProfileResponse(profile?.Id, identity.Issuer, identity.Subject,
-            profile?.DisplayName ?? identity.Subject, profile?.Email), tenant.TenantId,
+            profile?.DisplayName ?? identity.Subject, profile?.Email, profile?.Version ?? 0), tenant.TenantId,
             access.IsActive, access.IsOwner, access.Permissions.Order(StringComparer.Ordinal).ToArray());
     }
 }
@@ -33,11 +33,13 @@ public sealed class UpdateProfileHandler(DirectoryDbContext db, ICurrentUser use
         var profile = await DirectoryOperations.FindUserAsync(db, identity, ct);
         if (profile is null)
         {
-            profile = UserProfile.Create(new UserIdentity(identity.Issuer, identity.Subject), request.Input.DisplayName);
+            if (request.Input.ExpectedVersion != 0)
+                throw new OpenNexus.Platform.Domain.DomainException("profile_missing", "The profile does not exist. Reload it before creating.");
+            profile = UserProfile.Create(new UserIdentity(identity.Issuer, identity.Subject), request.Input.DisplayName, request.Input.Email);
             db.Users.Add(profile);
         }
-        profile.UpdateProfile(request.Input.DisplayName, request.Input.Email);
+        else profile.UpdateProfile(request.Input.ExpectedVersion!.Value, request.Input.DisplayName, request.Input.Email);
         await db.SaveChangesAsync(ct);
-        return new ProfileResponse(profile.Id, profile.Issuer, profile.Subject, profile.DisplayName, profile.Email);
+        return new ProfileResponse(profile.Id, profile.Issuer, profile.Subject, profile.DisplayName, profile.Email, profile.Version);
     }
 }

@@ -15,8 +15,8 @@ public sealed record GetRoleQuery(Guid Id) : PermissionRequest<RoleResponse?>(Di
 public sealed record ListRolesQuery(int Page = 1, int PageSize = 20)
     : PermissionRequest<PagedResult<RoleResponse>>(DirectoryPermissions.RolesRead), IPagedRequest;
 public sealed record CreateRoleCommand(RoleInput Input) : PermissionRequest<RoleResponse>(DirectoryPermissions.RolesManage), IHasInput<RoleInput>;
-public sealed record UpdateRoleCommand(Guid Id, RoleInput Input) : PermissionRequest<RoleResponse?>(DirectoryPermissions.RolesManage), IHasInput<RoleInput>;
-public sealed record DeleteRoleCommand(Guid Id) : PermissionRequest<bool>(DirectoryPermissions.RolesManage);
+public sealed record UpdateRoleCommand(Guid Id, UpdateRoleInput Input) : PermissionRequest<RoleResponse?>(DirectoryPermissions.RolesManage), IHasInput<UpdateRoleInput>;
+public sealed record DeleteRoleCommand(Guid Id, long? ExpectedVersion = null) : PermissionRequest<bool>(DirectoryPermissions.RolesManage);
 
 public sealed class GetPermissionsHandler(PermissionCatalog catalog)
 {
@@ -67,7 +67,7 @@ public sealed class UpdateRoleHandler(DirectoryDbContext db, DirectoryOperations
         await operations.LockActiveTenantAsync(ct);
         var role = await db.Roles.SingleOrDefaultAsync(role => role.Id == request.Id, ct);
         if (role is null) return null;
-        role.Update(request.Input.Name, request.Input.Permissions, await operations.ActorAsync(ct));
+        role.Update(request.Input.ExpectedVersion!.Value, request.Input.Name, request.Input.Permissions, await operations.ActorAsync(ct));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return operations.RoleResponse(role);
@@ -83,7 +83,7 @@ public sealed class DeleteRoleHandler(DirectoryDbContext db, DirectoryOperations
         var role = await db.Roles.SingleOrDefaultAsync(role => role.Id == request.Id, ct);
         if (role is null) return false;
         var hasAssignments = await db.MembershipRoles.AnyAsync(assignment => assignment.RoleId == role.Id, ct);
-        role.EnsureCanDelete(await operations.ActorAsync(ct), hasAssignments);
+        role.EnsureCanDelete(request.ExpectedVersion!.Value, await operations.ActorAsync(ct), hasAssignments);
         db.Roles.Remove(role);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);

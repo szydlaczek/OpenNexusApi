@@ -30,6 +30,6 @@ internal static class MembershipEndpoints
             {
                 var member = await bus.InvokeAsync<MembershipResponse?>(new UpdateMembershipCommand(id, input), ct);
                 return member is null ? Results.NotFound() : Results.Ok(member);
-            }).WithName("UpdateMembership").RequireAuthorization(DirectoryPermissions.MembersManage).Produces<MembershipResponse>().ProducesValidationProblem();
+            }).WithName("UpdateMembership").RequireAuthorization(DirectoryPermissions.MembersManage).Produces<MembershipResponse>().ProducesValidationProblem().Produces(409);
     }
 }

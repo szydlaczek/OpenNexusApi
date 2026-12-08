@@ -8,6 +8,7 @@ public sealed class Role : TenantEntity, IAggregateRoot
     public string Name { get; private set; } = string.Empty;
     public bool IsOwner { get; private set; }
     public IReadOnlyList<string> Permissions => Array.AsReadOnly(_permissions);
+    public long Version { get; private set; } = 1;
     private Role() { }
     private Role(Guid tenantId, string name, bool owner, string[] permissions) : base(tenantId)
     {
@@ -25,21 +26,24 @@ public sealed class Role : TenantEntity, IAggregateRoot
         return new Role(tenantId, RoleName(name), false, values);
     }
 
-    public void Update(string name, IEnumerable<string> permissions, DirectoryActor actor)
+    public void Update(long expectedVersion, string name, IEnumerable<string> permissions, DirectoryActor actor)
     {
         EnsureEditable();
         actor.EnsureCanManage(this);
+        DirectoryVersion.Ensure(Version, expectedVersion);
         var values = NormalizePermissions(permissions);
         actor.EnsureCanGrant(values);
         var normalizedName = RoleName(name);
         Name = normalizedName;
         _permissions = values;
+        Version++;
     }
 
-    public void EnsureCanDelete(DirectoryActor actor, bool hasAssignments)
+    public void EnsureCanDelete(long expectedVersion, DirectoryActor actor, bool hasAssignments)
     {
         EnsureEditable();
         actor.EnsureCanManage(this);
+        DirectoryVersion.Ensure(Version, expectedVersion);
         if (hasAssignments) throw new DomainException("role_in_use", "The role is still assigned to a membership.");
     }
 

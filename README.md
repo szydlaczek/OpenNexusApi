@@ -67,6 +67,7 @@ Usage, lifecycle and limits: [Sales guide](api/README.md#sales), [Sales.http](ap
 - Atomic creation of a tenant, its Owner role and the creator's membership.
 - Protection against cross-tenant role assignment, privilege escalation and removal of the last active Owner.
 - Transactional tenant locking for concurrent administrative changes.
+- Optimistic versions for tenants, profiles, roles and memberships; stale edits/deletes return 409 without extra audit or events. See [DIR-02 contracts](api/specs/directory-concurrency.md).
 
 The API validates external JWTs; it does not store passwords or issue tokens. JWT `permission` and `role` claims do not grant application access. Current permissions come from the Directory database.
 

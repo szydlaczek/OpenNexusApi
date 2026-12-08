@@ -38,6 +38,7 @@
 - Wymagaj uprawnień osobno dla odczytu, tworzenia, aktualizacji i usuwania.
 - Rejestruj nazwy i polityki przez `services.AddPermissions(...)`, aby katalog uprawnień i Owner widziały nowe operacje. Platform.Security korzysta z kontraktu `IUserAccessService`, którego implementację dostarcza Directory.
 - Tenant i UserProfile są globalnymi korzeniami Directory. Zapytania o własne firmy mogą świadomie używać `IgnoreQueryFilters` wyłącznie po zweryfikowanym issuer/subject. Zmiany członkostw/ról wymagają transakcyjnej blokady bieżącego tenanta i ochrony ostatniego aktywnego Owner.
+- Directory mutations require the caller's expectedVersion, enforced by aggregate methods and EF concurrency tokens; preserve the flat request contract, first-profile version 0 semantics and narrow provisioner target read described in [DIR-02](specs/directory-concurrency.md). Do not retry stale business writes automatically or replace the expected version with a fresh server read.
 - Używaj DTO, FluentValidation, paginacji z limitem i UTC dla znaczników czasu.
 - Encje z Custom Fields rejestrują metadane w module. Zapisy pobierają aktualny `ICustomFieldSchema` pod współdzieloną transakcyjną blokadą `EntitySchemaLocks`, wywołują `PrepareWrite` i zachowują chronione wartości. Każda odpowiedź przechodzi przez `Read`; filtry wymagają prawa odczytu pola. Zmiany definicji należą do Metadata i korzystają z blokady wyłącznej. Nie odwołuj się do DbContext Metadata z innego modułu.
 - Nie zapisuj sekretów ani tokenów w repozytorium. Wersje NuGet zmieniaj w `Directory.Packages.props`.

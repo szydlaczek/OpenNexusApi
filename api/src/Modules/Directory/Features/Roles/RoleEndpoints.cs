@@ -28,13 +28,13 @@ internal static class RoleEndpoints
                 var role = await bus.InvokeAsync<RoleResponse>(new CreateRoleCommand(input), ct);
                 return Results.Created($"/api/roles/{role.Id}", role);
             }).WithName("CreateRole").RequireAuthorization(DirectoryPermissions.RolesManage).Produces<RoleResponse>(StatusCodes.Status201Created).ProducesValidationProblem();
-        group.MapPut("/{id:guid}", async (Guid id, RoleInput input, IMessageBus bus, CancellationToken ct) =>
+        group.MapPut("/{id:guid}", async (Guid id, UpdateRoleInput input, IMessageBus bus, CancellationToken ct) =>
             {
                 var role = await bus.InvokeAsync<RoleResponse?>(new UpdateRoleCommand(id, input), ct);
                 return role is null ? Results.NotFound() : Results.Ok(role);
-            }).WithName("UpdateRole").RequireAuthorization(DirectoryPermissions.RolesManage).Produces<RoleResponse>().ProducesValidationProblem();
-        group.MapDelete("/{id:guid}", async (Guid id, IMessageBus bus, CancellationToken ct) =>
-                await bus.InvokeAsync<bool>(new DeleteRoleCommand(id), ct) ? Results.NoContent() : Results.NotFound())
-            .WithName("DeleteRole").RequireAuthorization(DirectoryPermissions.RolesManage).Produces(StatusCodes.Status204NoContent);
+            }).WithName("UpdateRole").RequireAuthorization(DirectoryPermissions.RolesManage).Produces<RoleResponse>().ProducesValidationProblem().Produces(409);
+        group.MapDelete("/{id:guid}", async (Guid id, long? expectedVersion, IMessageBus bus, CancellationToken ct) =>
+                await bus.InvokeAsync<bool>(new DeleteRoleCommand(id, expectedVersion), ct) ? Results.NoContent() : Results.NotFound())
+            .WithName("DeleteRole").RequireAuthorization(DirectoryPermissions.RolesManage).Produces(StatusCodes.Status204NoContent).ProducesValidationProblem().Produces(409);
     }
 }

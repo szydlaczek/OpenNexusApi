@@ -73,10 +73,10 @@ public sealed class DirectoryAccessTests(ApiFixture fixture) : IClassFixture<Api
         Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync("/api/customers", new CustomerInput("No create"))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await reader.DeleteAsync($"/api/customers/{Guid.NewGuid()}")).StatusCode);
 
-        Assert.Equal(HttpStatusCode.OK, (await owner.PutAsJsonAsync($"/api/roles/{role.Id}", new RoleInput(role.Name, []))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await owner.PutAsJsonAsync($"/api/roles/{role.Id}", new UpdateRoleInput(role.Name, [], ExpectedVersion: 1))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await reader.GetAsync("/api/customers")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await owner.PutAsJsonAsync($"/api/roles/{role.Id}", new RoleInput(role.Name,
-            [CustomerPermissions.Read, CustomerPermissions.Create]))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await owner.PutAsJsonAsync($"/api/roles/{role.Id}", new UpdateRoleInput(role.Name,
+            [CustomerPermissions.Read, CustomerPermissions.Create], ExpectedVersion: 2))).StatusCode);
         Assert.Equal(HttpStatusCode.Created, (await reader.PostAsJsonAsync("/api/customers", new CustomerInput("Allowed"))).StatusCode);
     }
 
@@ -91,12 +91,12 @@ public sealed class DirectoryAccessTests(ApiFixture fixture) : IClassFixture<Api
         using var reader = fixture.IdentityClient(subject, tenant);
         Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync("/api/customers")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await owner.PutAsJsonAsync($"/api/memberships/{member.Id}",
-            new UpdateMembershipInput(false, [role.Id]))).StatusCode);
+            new UpdateMembershipInput(false, [role.Id], ExpectedVersion: 1))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await reader.GetAsync("/api/customers")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await reader.GetAsync("/api/modules")).StatusCode);
         Assert.Empty((await reader.GetFromJsonAsync<PagedResult<TenantResponse>>("/api/tenants"))!.Items);
         Assert.Equal(HttpStatusCode.OK, (await owner.PutAsJsonAsync($"/api/memberships/{member.Id}",
-            new UpdateMembershipInput(true, [role.Id]))).StatusCode);
+            new UpdateMembershipInput(true, [role.Id], ExpectedVersion: 2))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync("/api/customers")).StatusCode);
     }
 
@@ -105,14 +105,14 @@ public sealed class DirectoryAccessTests(ApiFixture fixture) : IClassFixture<Api
     {
         var tenant = await CreateTenantAsync();
         using var owner = Owner(tenant);
-        Assert.Equal(HttpStatusCode.OK, (await owner.PutAsJsonAsync($"/api/tenants/{tenant}", new UpdateTenantInput("Disabled", false))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await owner.PutAsJsonAsync($"/api/tenants/{tenant}", new UpdateTenantInput("Disabled", false, ExpectedVersion: 1))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync("/api/customers")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync("/api/modules")).StatusCode);
         Assert.False((await owner.GetFromJsonAsync<MeResponse>("/api/me"))!.HasActiveMembership);
         Assert.DoesNotContain((await owner.GetFromJsonAsync<PagedResult<TenantResponse>>("/api/tenants"))!.Items,
             item => item.Id == tenant);
         using var bootstrap = Owner(null);
-        Assert.Equal(HttpStatusCode.OK, (await bootstrap.PutAsJsonAsync($"/api/tenants/{tenant}", new UpdateTenantInput("Restored", true))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await bootstrap.PutAsJsonAsync($"/api/tenants/{tenant}", new UpdateTenantInput("Restored", true, ExpectedVersion: 2))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync("/api/customers")).StatusCode);
     }
 
@@ -126,9 +126,9 @@ public sealed class DirectoryAccessTests(ApiFixture fixture) : IClassFixture<Api
         await AddMemberAsync(bootstrap, subject, [ownerRole.Id]);
         using var ordinaryOwner = fixture.IdentityClient(subject, tenant);
         Assert.Equal(HttpStatusCode.Forbidden, (await ordinaryOwner.PostAsJsonAsync("/api/tenants", new CreateTenantInput("Another"))).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await ordinaryOwner.PutAsJsonAsync($"/api/tenants/{tenant}", new UpdateTenantInput("Disabled", false))).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await ordinaryOwner.PutAsJsonAsync($"/api/tenants/{tenant}", new UpdateTenantInput("Denied restore", true))).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await bootstrap.PutAsJsonAsync($"/api/tenants/{tenant}", new UpdateTenantInput("Restored", true))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await ordinaryOwner.PutAsJsonAsync($"/api/tenants/{tenant}", new UpdateTenantInput("Disabled", false, ExpectedVersion: 1))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await ordinaryOwner.PutAsJsonAsync($"/api/tenants/{tenant}", new UpdateTenantInput("Denied restore", true, ExpectedVersion: 2))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await bootstrap.PutAsJsonAsync($"/api/tenants/{tenant}", new UpdateTenantInput("Restored", true, ExpectedVersion: 2))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await ordinaryOwner.GetAsync("/api/customers")).StatusCode);
     }
 
@@ -154,9 +154,9 @@ public sealed class DirectoryAccessTests(ApiFixture fixture) : IClassFixture<Api
         await using var db = fixture.DirectoryContext(tenantId);
         await using var transaction = await db.Database.BeginTransactionAsync();
         var tenant = await db.Tenants.FromSqlInterpolated($"SELECT * FROM directory.tenants WHERE \"Id\" = {tenantId} FOR UPDATE").SingleAsync();
-        var pendingUpdate = owner.PutAsJsonAsync($"/api/tenants/{tenantId}", new UpdateTenantInput("Must stay disabled", true));
+        var pendingUpdate = owner.PutAsJsonAsync($"/api/tenants/{tenantId}", new UpdateTenantInput("Must stay disabled", true, ExpectedVersion: 1));
         await authorized.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        tenant.Update(tenant.Name, false, provisioningAdministrator: true);
+        tenant.Update(1, tenant.Name, false, provisioningAdministrator: true);
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
         Assert.Equal(HttpStatusCode.Forbidden, (await pendingUpdate.WaitAsync(TimeSpan.FromSeconds(10))).StatusCode);
@@ -179,14 +179,14 @@ public sealed class DirectoryAccessTests(ApiFixture fixture) : IClassFixture<Api
         Assert.Equal(2, ownTenants.TotalCount);
         Assert.Contains(ownTenants.Items, item => item.Id == first);
         Assert.Contains(ownTenants.Items, item => item.Id == second);
-        var profile = await user.PutAsJsonAsync("/api/me", new ProfileInput("Own profile", "own@example.com"));
+        var profile = await user.PutAsJsonAsync("/api/me", new ProfileInput("Own profile", "own@example.com", ExpectedVersion: 1));
         Assert.Equal(HttpStatusCode.OK, profile.StatusCode);
         Assert.Equal("Own profile", (await user.GetFromJsonAsync<MeResponse>("/api/me"))!.Profile.DisplayName);
 
         using var otherIssuer = fixture.IdentityClient(subject, first, ApiFixture.OtherIssuer);
         Assert.Empty((await otherIssuer.GetFromJsonAsync<PagedResult<TenantResponse>>("/api/tenants"))!.Items);
         Assert.Equal(HttpStatusCode.Forbidden, (await otherIssuer.GetAsync("/api/customers")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await otherIssuer.PutAsJsonAsync("/api/me", new ProfileInput("Other identity"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await otherIssuer.PutAsJsonAsync("/api/me", new ProfileInput("Other identity", ExpectedVersion: 0))).StatusCode);
         Assert.Equal("Other identity", (await otherIssuer.GetFromJsonAsync<MeResponse>("/api/me"))!.Profile.DisplayName);
         Assert.Equal("Own profile", (await user.GetFromJsonAsync<MeResponse>("/api/me"))!.Profile.DisplayName);
     }
@@ -198,7 +198,7 @@ public sealed class DirectoryAccessTests(ApiFixture fixture) : IClassFixture<Api
         var before = (await user.GetFromJsonAsync<MeResponse>("/api/me"))!;
         Assert.Null(before.Profile.Id);
         Assert.Null(before.TenantId);
-        Assert.Equal(HttpStatusCode.OK, (await user.PutAsJsonAsync("/api/me", new ProfileInput("New profile"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await user.PutAsJsonAsync("/api/me", new ProfileInput("New profile", ExpectedVersion: 0))).StatusCode);
         Assert.NotNull((await user.GetFromJsonAsync<MeResponse>("/api/me"))!.Profile.Id);
         Assert.Equal(HttpStatusCode.Forbidden, (await user.GetAsync("/api/customers")).StatusCode);
     }
@@ -218,15 +218,15 @@ public sealed class DirectoryAccessTests(ApiFixture fixture) : IClassFixture<Api
             member => member.Id == firstMember.Id);
         Assert.Equal(HttpStatusCode.NotFound, (await secondOwner.GetAsync($"/api/roles/{firstRole.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await secondOwner.GetAsync($"/api/memberships/{firstMember.Id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await secondOwner.PutAsJsonAsync($"/api/roles/{firstRole.Id}", new RoleInput("Hijacked", []))).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await secondOwner.DeleteAsync($"/api/roles/{firstRole.Id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await secondOwner.PutAsJsonAsync($"/api/memberships/{firstMember.Id}", new UpdateMembershipInput(false, []))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await secondOwner.PutAsJsonAsync($"/api/roles/{firstRole.Id}", new UpdateRoleInput("Hijacked", [], ExpectedVersion: 1))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await secondOwner.DeleteAsync($"/api/roles/{firstRole.Id}?expectedVersion=1")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await secondOwner.PutAsJsonAsync($"/api/memberships/{firstMember.Id}", new UpdateMembershipInput(false, [], ExpectedVersion: 1))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await secondOwner.PostAsJsonAsync("/api/memberships",
             new CreateMembershipInput(ApiFixture.Issuer, Guid.NewGuid().ToString(), "Cross tenant", [firstRole.Id]))).StatusCode);
         using var ordinaryFirstMember = fixture.IdentityClient(firstMember.Subject, first);
         Assert.Equal(HttpStatusCode.NotFound, (await ordinaryFirstMember.GetAsync($"/api/tenants/{second}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await ordinaryFirstMember.PutAsJsonAsync($"/api/tenants/{second}",
-            new UpdateTenantInput("Hijacked", false))).StatusCode);
+            new UpdateTenantInput("Hijacked", false, ExpectedVersion: 1))).StatusCode);
     }
 
     [Theory]
@@ -238,7 +238,7 @@ public sealed class DirectoryAccessTests(ApiFixture fixture) : IClassFixture<Api
         using var owner = Owner(tenant);
         var membership = (await owner.GetFromJsonAsync<PagedResult<MembershipResponse>>("/api/memberships"))!.Items.Single();
         Assert.Equal(HttpStatusCode.Conflict, (await owner.PutAsJsonAsync($"/api/memberships/{membership.Id}",
-            new UpdateMembershipInput(!disable, disable ? membership.RoleIds : []))).StatusCode);
+            new UpdateMembershipInput(!disable, disable ? membership.RoleIds : [], ExpectedVersion: 1))).StatusCode);
         Assert.True((await owner.GetFromJsonAsync<MeResponse>("/api/me"))!.IsOwner);
     }
 
@@ -252,8 +252,8 @@ public sealed class DirectoryAccessTests(ApiFixture fixture) : IClassFixture<Api
         var other = await AddMemberAsync(owner, otherSubject, ownMembership.RoleIds);
         using var otherOwner = fixture.IdentityClient(otherSubject, tenant);
         var results = await Task.WhenAll(
-            owner.PutAsJsonAsync($"/api/memberships/{ownMembership.Id}", new UpdateMembershipInput(true, [])),
-            otherOwner.PutAsJsonAsync($"/api/memberships/{other.Id}", new UpdateMembershipInput(true, [])));
+            owner.PutAsJsonAsync($"/api/memberships/{ownMembership.Id}", new UpdateMembershipInput(true, [], ExpectedVersion: 1)),
+            otherOwner.PutAsJsonAsync($"/api/memberships/{other.Id}", new UpdateMembershipInput(true, [], ExpectedVersion: 1)));
         Assert.Equal(1, results.Count(result => result.StatusCode == HttpStatusCode.OK));
         Assert.Equal(1, results.Count(result => result.StatusCode == HttpStatusCode.Conflict));
         await using var db = fixture.DirectoryContext(tenant);
@@ -266,13 +266,13 @@ public sealed class DirectoryAccessTests(ApiFixture fixture) : IClassFixture<Api
         var tenant = await CreateTenantAsync();
         using var owner = Owner(tenant);
         var ownerRole = (await owner.GetFromJsonAsync<PagedResult<RoleResponse>>("/api/roles"))!.Items.Single();
-        Assert.Equal(HttpStatusCode.Conflict, (await owner.PutAsJsonAsync($"/api/roles/{ownerRole.Id}", new RoleInput("Changed", []))).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await owner.DeleteAsync($"/api/roles/{ownerRole.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PutAsJsonAsync($"/api/roles/{ownerRole.Id}", new UpdateRoleInput("Changed", [], ExpectedVersion: 1))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.DeleteAsync($"/api/roles/{ownerRole.Id}?expectedVersion=1")).StatusCode);
         var role = await CreateRoleAsync(owner, []);
         var member = await AddMemberAsync(owner, Guid.NewGuid().ToString(), [role.Id]);
-        Assert.Equal(HttpStatusCode.Conflict, (await owner.DeleteAsync($"/api/roles/{role.Id}")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await owner.PutAsJsonAsync($"/api/memberships/{member.Id}", new UpdateMembershipInput(true, []))).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"/api/roles/{role.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.DeleteAsync($"/api/roles/{role.Id}?expectedVersion=1")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await owner.PutAsJsonAsync($"/api/memberships/{member.Id}", new UpdateMembershipInput(true, [], ExpectedVersion: 1))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"/api/roles/{role.Id}?expectedVersion=1")).StatusCode);
     }
 
     [Fact]
@@ -288,10 +288,10 @@ public sealed class DirectoryAccessTests(ApiFixture fixture) : IClassFixture<Api
         Assert.Equal(HttpStatusCode.Forbidden, (await manager.PostAsJsonAsync("/api/roles",
             new RoleInput("Escalated", [CustomerPermissions.Delete]))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await manager.PutAsJsonAsync($"/api/roles/{limitedRole.Id}",
-            new RoleInput(limitedRole.Name, [CustomerPermissions.Delete]))).StatusCode);
+            new UpdateRoleInput(limitedRole.Name, [CustomerPermissions.Delete], ExpectedVersion: 1))).StatusCode);
         var powerfulRole = await CreateRoleAsync(owner, [CustomerPermissions.Delete]);
-        Assert.Equal(HttpStatusCode.Forbidden, (await manager.PutAsJsonAsync($"/api/roles/{powerfulRole.Id}", new RoleInput("Stripped", []))).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await manager.DeleteAsync($"/api/roles/{powerfulRole.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await manager.PutAsJsonAsync($"/api/roles/{powerfulRole.Id}", new UpdateRoleInput("Stripped", [], ExpectedVersion: 1))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await manager.DeleteAsync($"/api/roles/{powerfulRole.Id}?expectedVersion=1")).StatusCode);
         var ownerRole = (await owner.GetFromJsonAsync<PagedResult<RoleResponse>>("/api/roles"))!.Items.Single(role => role.IsOwner);
         Assert.Equal(HttpStatusCode.Forbidden, (await manager.PostAsJsonAsync("/api/memberships",
             new CreateMembershipInput(ApiFixture.Issuer, Guid.NewGuid().ToString(), "Escalation", [ownerRole.Id]))).StatusCode);
@@ -310,7 +310,7 @@ public sealed class DirectoryAccessTests(ApiFixture fixture) : IClassFixture<Api
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostAsJsonAsync("/api/roles", new { name = "Null", permissions = (string[]?)null })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostAsJsonAsync("/api/memberships",
             new CreateMembershipInput("", "", "", [Guid.Empty]))).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync("/api/me", new ProfileInput(" ", "invalid"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync("/api/me", new ProfileInput(" ", "invalid", ExpectedVersion: 1))).StatusCode);
         foreach (var route in new[] { "/api/roles", "/api/memberships", "/api/tenants" })
             Assert.Equal(HttpStatusCode.BadRequest, (await owner.GetAsync(route + "?pageSize=101")).StatusCode);
         var subject = Guid.NewGuid().ToString();

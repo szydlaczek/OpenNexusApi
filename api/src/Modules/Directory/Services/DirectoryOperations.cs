@@ -41,7 +41,7 @@ public sealed class DirectoryOperations(DirectoryDbContext db, ITenantContext te
     }
 
     public RoleResponse RoleResponse(Role role) => new(role.Id, role.Name, role.IsOwner,
-        role.IsOwner ? catalog.All.ToArray() : role.Permissions.ToArray());
+        role.IsOwner ? catalog.All.ToArray() : role.Permissions.ToArray(), role.Version);
 
     public static Task<UserProfile?> FindUserAsync(DirectoryDbContext db, ExternalIdentity identity, CancellationToken ct) =>
         db.Users.SingleOrDefaultAsync(user => user.Issuer == identity.Issuer && user.Subject == identity.Subject, ct);

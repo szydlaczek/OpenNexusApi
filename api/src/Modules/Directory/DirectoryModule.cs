@@ -37,13 +37,15 @@ public sealed class DirectoryModule : IModule
         services.AddScoped<IValidator<UpdateTenantInput>, UpdateTenantValidator>();
         services.AddScoped<IValidator<ProfileInput>, ProfileValidator>();
         services.AddScoped<IValidator<RoleInput>, RoleValidator>();
+        services.AddScoped<IValidator<UpdateRoleInput>, UpdateRoleValidator>();
+        services.AddScoped<IValidator<DeleteRoleCommand>, DeleteRoleValidator>();
         services.AddScoped<IValidator<CreateMembershipInput>, CreateMembershipValidator>();
         services.AddScoped<IValidator<UpdateMembershipInput>, UpdateMembershipValidator>();
         services.AddInputValidation<CreateTenantCommand, CreateTenantInput>();
         services.AddInputValidation<UpdateTenantCommand, UpdateTenantInput>();
         services.AddInputValidation<UpdateProfileCommand, ProfileInput>();
         services.AddInputValidation<CreateRoleCommand, RoleInput>();
-        services.AddInputValidation<UpdateRoleCommand, RoleInput>();
+        services.AddInputValidation<UpdateRoleCommand, UpdateRoleInput>();
         services.AddInputValidation<CreateMembershipCommand, CreateMembershipInput>();
         services.AddInputValidation<UpdateMembershipCommand, UpdateMembershipInput>();
         services.AddScoped<IValidator<ListTenantsQuery>, PagedRequestValidator<ListTenantsQuery>>();

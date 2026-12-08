@@ -31,11 +31,19 @@ public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> opti
         user.ToTable("users");
         user.HasKey(entity => entity.Id);
         user.Ignore(entity => entity.Identity);
-        user.Property(entity => entity.Issuer).HasMaxLength(512).IsRequired();
-        user.Property(entity => entity.Subject).HasMaxLength(256).IsRequired();
+        user.Property(entity => entity.Issuer).HasMaxLength(512).IsRequired().IsConcurrencyToken();
+        user.Property(entity => entity.Subject).HasMaxLength(256).IsRequired().IsConcurrencyToken();
         user.Property(entity => entity.DisplayName).HasMaxLength(200).IsRequired();
         user.Property(entity => entity.Email).HasMaxLength(320);
         user.HasIndex(entity => new { entity.Issuer, entity.Subject }).IsUnique();
+
+        foreach (var (type, table) in new[] { (typeof(Tenant), "tenants"), (typeof(UserProfile), "users"),
+            (typeof(Role), "roles"), (typeof(Membership), "memberships") })
+        {
+            var root = modelBuilder.Entity(type);
+            root.Property<long>("Version").IsRequired().HasDefaultValue(1L).IsConcurrencyToken();
+            root.ToTable(table, config => config.HasCheckConstraint("CK_" + table + "_version", "\"Version\" > 0"));
+        }
 
         var role = ConfigureTenantEntity(modelBuilder.Entity<Role>(), "roles");
         role.Property(entity => entity.Name).HasMaxLength(100).IsRequired();
