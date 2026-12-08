@@ -79,6 +79,7 @@ Write and maintain all project skills in English, including YAML descriptions, h
 
 ## Przebieg zadania
 
+- Przed rozpoczęciem sprawdź [ROADMAP.md](../ROADMAP.md). To wspólny plan i bieżące statusy; szczegółowe kontrakty pozostają w specs. W tej samej zmianie aktualizuj właściwe ID, status, pozostały zakres i weryfikację. Po przerwaniu pozostaw dokładny punkt wznowienia; nie oznaczaj częściowej pracy jako Done ani nie commituj nieukończonej implementacji z powodu limitu czasu/tokenów. Proponowane zadanie pozostaje Planned do rzeczywistego rozpoczęcia. Plan i nowe wpisy utrzymuj po angielsku.
 - Dla nowej funkcjonalności zapisz cel, zakres, kontrakty, wpływ na tenantów i mierzalne kryteria w `specs/`, korzystając z [_template.md](specs/_template.md). Dla drobnej poprawki wykorzystaj istniejącą specyfikację lub kryteria zadania.
 - Rozdziel wymagania z zadania od założeń i odłożonych etapów. Korzystaj z istniejących mechanizmów; potrzebny brakujący fundament uwzględnij w zakresie zamiast tworzyć pozorną integrację.
 - Nie zmieniaj źródła tenanta, sposobu uruchamiania infrastruktury ani granic modułów przy okazji innej funkcjonalności.

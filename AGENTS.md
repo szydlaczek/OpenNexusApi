@@ -2,6 +2,8 @@
 
 Backend znajduje się w `api/`. Przed jego zmianą przeczytaj [api/AGENTS.md](api/AGENTS.md); polecenia .NET i Docker Compose wykonuj z katalogu `api`.
 
+Przed planowaniem zadania przeczytaj [ROADMAP.md](ROADMAP.md), wspólny plan i bieżący stan projektu. Aktualizuj go w tej samej zmianie co realizowane zadanie: status, pozostały zakres, wyniki weryfikacji i punkt wznowienia. Zachowuj stałe identyfikatory zadań, odróżniaj gotowe MVP od rozszerzeń i nie oznaczaj nieukończonej pracy jako gotowej. Sam zapis w planie nie rozpoczyna implementacji. ROADMAP.md utrzymuj w języku angielskim.
+
 Skille projektowe znajdują się w [.agents/skills](.agents/skills). Wybierz właściwy skill z katalogu w [api/AGENTS.md](api/AGENTS.md) i przeczytaj jego `SKILL.md` przed wykonaniem zadania. Ładuj tylko instrukcje związane z zadaniem. Agenty bez mechanizmu odkrywania skilli mogą odczytać te same pliki bezpośrednio.
 
 Dla nowej funkcjonalności przygotuj specyfikację w `api/specs/` na podstawie [szablonu](api/specs/_template.md). Implementuj i weryfikuj uzgodniony zakres; istnienie skilla nie oznacza, że odpowiadający mu silnik platformy jest już dostępny.

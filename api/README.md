@@ -4,6 +4,8 @@ A .NET 10 modular CRM API using ASP.NET Core Minimal API, DDD, vertical slices, 
 
 For a feature overview, see the [repository README](../README.md). This guide covers architecture, local setup, access administration and development.
 
+Read and maintain the shared [development roadmap](../ROADMAP.md) for current status, priorities and remaining work. Detailed feature contracts stay in specs.
+
 ## Application and domain boundaries
 
 - **Customers** owns customer records and their business rules.

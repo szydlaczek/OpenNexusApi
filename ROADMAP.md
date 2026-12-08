@@ -1,0 +1,96 @@
+# OpenNexus development roadmap
+
+Last updated: 2026-12-08.
+
+This is the shared, living plan for this repository. Read it before planning work and update it in the same change as the work it tracks. Feature specifications describe contracts and implementation details; this file records current status, remaining work and priorities. README files provide the product/setup overview.
+
+## Current focus
+
+No implementation item is currently in progress. The most recent request created this shared plan; it did not start another Directory implementation.
+
+**Next recommended item: DIR-02 — optimistic concurrency in Directory.** Follow it with CUST-01, SAL-02 and META-02 before moving to integrations. This order is a recommendation and may be changed by the user.
+
+Directory's tenants, profiles, memberships, roles, current database permissions and access-revocation tests already exist. Do not recreate that MVP when the user asks to continue Directory work.
+
+## Status and update rules
+
+- **Done**: the stated scope is implemented and its required checks passed. Link evidence/specifications; completion of an MVP does not mean every possible extension exists.
+- **Partial**: a named part is available, with remaining gaps explicitly listed.
+- **Planned**: no implementation has started. A recommendation alone does not change this status.
+- **In progress**: authorized implementation is underway. Record the current scope and remaining steps.
+- **Blocked**: identify the concrete dependency or missing decision and how work can resume.
+
+Keep task IDs stable. At task start, read the relevant row and specification, check the code, and update the status for work actually started. When scope changes, update the item and specification. At completion, record the result, verification and remaining limitations. If interrupted or running out of budget, retain the incomplete status and leave an exact resume point; never mark unfinished work Done or commit a partial implementation because time/tokens are running out. Documentation-only tasks use documentation checks rather than an unnecessary application test run.
+
+Keep this roadmap and future additions in English. Update it for each relevant implementation, review finding, user decision or reprioritization. Avoid copying detailed feature specifications or maintaining a competing backlog elsewhere.
+
+## Original seven-stage plan
+
+| Stage | Status | Available today | Remaining from the plan |
+| --- | --- | --- | --- |
+| 1. Directory & Access | Done — MVP | Tenants, issuer/subject profiles, memberships, roles, current permissions, revocation/isolation/Owner protection | MVP complete; DIR-02 adds stale-edit protection |
+| 2. Metadata & Custom Fields | Partial | Entity/field registry, typed tenant definitions, validation, field grants, redaction, protected-value preservation and scalar filters | META-02: explicit operation/capability metadata |
+| 3. Contacts & Activities | Done — MVP | Contacts linked to customers; tasks, notes, calls and meetings linked to a customer or contact, lifecycle, dates and Custom Fields | Broader timeline/assignment/reminder features are extensions |
+| 4. Audit & reliable events | Partial | Append-only audit metadata, transactional source Outbox, PostgreSQL-backed Wolverine inbox/outbox, RabbitMQ, retry, deduplication and replay | DIR-02/CUST-01: optimistic versions are not yet consistent across modules |
+| 5. Sales | Partial | Pipelines, stages, opportunities, values/customer links; additionally quotes, orders and idempotent conversion | SAL-02: opportunity/contact links |
+| 6. Integrations & search | Planned | Reliable event delivery and an Outbox background worker provide a foundation; Redis is provisioned | API keys, webhooks, integration jobs, cross-module search and application caching |
+| 7. Module generators | Partial | English project skills and architecture tests are available | Actual project/module/feature templates and generators |
+
+## Completed implementation baseline
+
+| ID | Delivered scope | Evidence |
+| --- | --- | --- |
+| DIR-01 | Directory & Access MVP, external identity mapping, tenant access administration and immediate revocation on the next request | [Specification](api/specs/directory-access.md), [API/security tests](api/tests/OpenNexusApi.Tests/Integration/DirectoryAccessTests.cs) |
+| META-01 | Entity metadata and tenant Custom Fields foundation | [Specification](api/specs/metadata-custom-fields.md) |
+| CRM-01 | Contacts and Activities API with lifecycle, versions and customer/contact references | [Specification](api/specs/contacts-activities.md); commit `bfddb55` |
+| AUD-01 | Transactional audit/source events and durable Wolverine/RabbitMQ delivery | [Specification](api/specs/audit-reliable-events.md); commit `61c9870` |
+| SAL-01 | Pipeline/stage configuration, opportunities, quotes/orders, calculations, numbering and conversion | [Specification](api/specs/sales.md); commit `da1c811` |
+| ARCH-01 | Module/Domain/public-contract dependency checks and reusable project instructions | [Architecture tests](api/tests/OpenNexusApi.Tests/Architecture/DependencyTests.cs), [skill catalog](api/AGENTS.md) |
+
+Last verified application baseline: `da1c811` (Sales). Final Release suite: **211 passed, 0 failed, 0 skipped**; solution build: zero warnings/errors; all seven EF model checks passed. Sales migrations were applied only to the verified local development database. These are historical verification results, not a claim that tests were rerun for subsequent documentation edits.
+
+## Next implementation queue
+
+| Order | ID | Status | Scope and completion criteria |
+| --- | --- | --- | --- |
+| 1 | DIR-02 | Planned | Add Version/expectedVersion to tenant, profile, role and membership edits and applicable deletes. Define initial profile creation semantics and API compatibility. Two stale clients must not silently overwrite each other: return 409 without additional writes/audit/events. Preserve exact issuer/subject ownership, provisioning/restoration, current permissions, tenant locks and last-Owner protection. Update migrations, DTOs, examples and regression tests. |
+| 2 | CUST-01 | Planned | Add optimistic versions to Customers update/delete. Preserve schema/row locks, tenant predicates and protected Custom Fields. Verify stale writes/deletes return 409, including concurrent edits, with no phantom audit/events. |
+| 3 | SAL-02 | Planned | Link opportunities to contacts using public Contracts rather than importing another module. Specify contact cardinality and customer/contact consistency first. Add tenant-aware FK protection, required lookup grants, metadata/filter/DTO updates and cross-tenant/reference/deletion tests. |
+| 4 | META-02 | Planned | Expose supported operations and caller-specific capabilities for registered entities, including applicable status transitions. Distinguish entity-level capability from record-level rules. Reflect current database grants and lifecycle/version constraints; execution must still authorize independently. Do not expose hidden fields or foreign records. |
+
+## Integrations, search and generators
+
+These are planned implementation items, not capabilities supplied by a container or a skill.
+
+| ID | Status | Scope and completion criteria |
+| --- | --- | --- |
+| INT-01 | Planned | Tenant-scoped API keys for machine integrations: define trusted service identity/grants, hashed secret storage, expiry, rotation/revocation and audit. Verify least-privilege access and immediate revocation without weakening JWT/Directory access. |
+| INT-02 | Planned | Authenticated administration of outbound webhook subscriptions, signed deliveries, stable event IDs, idempotency, bounded retries, delivery inspection and replay. Reuse durable delivery and explicitly define safe tenant/payload boundaries. |
+| INT-03 | Planned | Durable integration/background jobs with explicit trusted tenant scope, cancellation/timeouts, idempotent effects and failure recovery. The existing Outbox relay is already a background worker; a general business-job facility does not yet exist. |
+| SEARCH-01 | Planned | Authorized cross-module search over Customers, Contacts, Activities and Sales through public contracts/projections. Specify indexing, deletion/rebuild, pagination and field visibility. Test tenant isolation and permission revocation in both results and counts. |
+| CACHE-01 | Planned | Application Redis caching with tenant-aware keys, bounded lifetime and mutation invalidation. Define what can safely be cached; avoid making current access revocation or field permissions depend on stale cache entries. |
+| GEN-01 | Planned | Versioned dotnet templates/generation for module + pure Domain, feature requests/handlers, permissions, metadata, persistence and tests. Generate a sample that builds and respects current DDD/Wolverine/audit conventions. |
+| GEN-02 | Planned | Extend existing architecture checks to generated output and consistency of newly scaffolded modules. Architecture tests already exist; this item covers generator-specific coverage. |
+
+## Further extensions
+
+These are separate from closing the original MVP gaps and require their own agreed scope.
+
+| ID | Status | Candidate work |
+| --- | --- | --- |
+| PLATFORM-01 | Planned | API for non-secret tenant/platform settings, with explicit defaults, ownership, permissions and versions. Current appsettings/environment configuration and module-specific settings are not a general settings API. |
+| DIR-03 | Planned | User invitations and organization hierarchies within a tenant; keep sign-in/password handling at the external OIDC provider. |
+| CRM-02 | Planned | Unified customer/contact/opportunity activity timeline; assignees, reminders, recurring activities and calendar integration. |
+| META-03 | Planned | Custom Field defaults, calculated/unique values, fieldsets, range/combined filters and sorting; specify migrations/backfills and visibility semantics as needed. |
+| AUD-02 | Planned | Optional before/after business history with explicit field masking and retention rules. Current audit intentionally stores changed property names, not old/new values. |
+| AUD-03 | Planned | Operational monitoring, delivery alerts, retention/archival and privileged inspection of failed deliveries; preserve the distinction between Queued and Received. |
+| SAL-03 | Planned | Product/catalog pricing, payments, fulfillment, invoices, FX, public quote acceptance and deliberate opportunity/document automation. Current supplied-tax arithmetic is not an invoicing/tax-determination engine. |
+| UI-01 | Planned | Angular frontend, shared forms/tables and dashboards consuming the API and metadata. |
+| OPS-01 | Planned | Deployment pipeline, telemetry, generated API clients and deployment-specific identity-provider setup. |
+
+## Recent updates
+
+| Date | Change | Verification / resume point |
+| --- | --- | --- |
+| 2026-12-08 | SAL-01 delivered and committed as `da1c811` | 211 Release tests, seven EF model checks, local migration and API smoke; see Sales specification |
+| 2026-12-08 | Created this shared roadmap and linked it from agent instructions/README files | Markdown links/fences, task-ID uniqueness and Git whitespace validated. Application tests not rerun (documentation only). Next recommended implementation: DIR-02; not started |

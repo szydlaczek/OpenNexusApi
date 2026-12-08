@@ -4,6 +4,8 @@ OpenNexusApi is a modular CRM backend built with .NET 10. It provides shared inf
 
 The current implementation includes **Customers**, **Contacts**, **Activities**, **Sales**, **Directory & Access**, and **Metadata & Custom Fields**. The frontend and additional CRM modules are planned.
 
+Current status, remaining gaps and the next implementation queue: [development roadmap](ROADMAP.md). Update this shared plan alongside each relevant change.
+
 ## Implemented features
 
 ### Platform
