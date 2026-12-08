@@ -1,3 +1,4 @@
+using OpenNexus.Platform.Core.Events;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using OpenNexus.Modules.Activities.Domain;
@@ -6,11 +7,12 @@ using OpenNexus.Platform.Persistence;
 
 namespace OpenNexus.Modules.Activities.Persistence;
 
-public sealed class ActivitiesDbContext(DbContextOptions<ActivitiesDbContext> options, ITenantContext tenant) : TenantDbContext(options, tenant)
+public sealed class ActivitiesDbContext(DbContextOptions<ActivitiesDbContext> options, ITenantContext tenant, IAuditActor? actor = null) : TenantDbContext(options, tenant, actor)
 {
     public DbSet<Activity> Activities => Set<Activity>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema("activities");
         var activity = modelBuilder.Entity<Activity>();
         activity.ToTable("activities", table =>

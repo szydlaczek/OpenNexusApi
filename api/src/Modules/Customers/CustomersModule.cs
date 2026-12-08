@@ -13,8 +13,6 @@ using OpenNexus.Modules.Customers.Features.GetCustomers;
 using OpenNexus.Modules.Customers.Features.UpdateCustomer;
 using OpenNexus.Modules.Customers.Permissions;
 using OpenNexus.Modules.Customers.Persistence;
-using OpenNexus.Modules.Customers.Subscribers;
-using OpenNexus.Platform.Core.Events;
 using OpenNexus.Platform.Core.Modules;
 using OpenNexus.Platform.Security;
 using OpenNexus.Platform.Application;
@@ -37,7 +35,6 @@ public sealed class CustomersModule : IModule
         services.AddInputValidation<CreateCustomerCommand, CustomerInput>();
         services.AddInputValidation<UpdateCustomerCommand, CustomerInput>();
         services.AddScoped<IValidator<ListCustomersQuery>, ListCustomersValidator>();
-        services.AddScoped<IEventHandler<CustomerCreatedEvent>, CustomerCreatedLogger>();
         services.AddHealthChecks().AddCheck<CustomersDatabaseHealthCheck>("customers-postgres", tags: ["ready"]);
         services.AddPermissions(CustomerPermissions.All);
         services.AddSingleton(CustomerMetadata.Definition);

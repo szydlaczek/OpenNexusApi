@@ -1,5 +1,8 @@
 # Lokalna infrastruktura przy uruchamianiu z Visual Studio
 
+> Current delivery foundation: [Audit and reliable events](audit-reliable-events.md) adds persistent audit and PostgreSQL-backed Wolverine Outbox/Inbox over RabbitMQ. Earlier exclusions below describe the original scope. Redis caching remains unimplemented.
+
+
 ## Zakres
 
 Standardowy profil uruchomienia hosta (`http`) w Visual Studio i `dotnet run` uruchamia PostgreSQL, Redis i RabbitMQ przez Docker Compose przed startem API. Mechanizm działa wyłącznie w Development, po jawnym włączeniu przez profil uruchomienia. Samo otwarcie solution nie tworzy kontenerów.

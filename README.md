@@ -18,7 +18,7 @@ The current implementation includes **Customers**, **Contacts**, **Activities**,
 - Tenant query filters, write checks and tenant-aware UPDATE/DELETE concurrency predicates.
 - Problem Details responses, input validation, UTC audit timestamps and OpenAPI in Development.
 - Liveness and readiness endpoints; readiness checks database connectivity and pending migrations.
-- An in-process event bus and a sample `CustomerCreatedEvent` subscriber.
+- Append-only audit and a transactional source Outbox across all five modules, with PostgreSQL-backed Wolverine delivery through RabbitMQ and idempotent receipts.
 
 ### Customers
 
@@ -151,6 +151,7 @@ docker compose up -d --wait
 dotnet restore
 dotnet tool restore
 $env:ASPNETCORE_ENVIRONMENT = 'Development'
+dotnet ef database update --project src/Platform/OpenNexus.Platform.Persistence --startup-project src/Host/OpenNexusApi --context OperationsDbContext
 dotnet ef database update --project src/Modules/Directory --startup-project src/Host/OpenNexusApi --context DirectoryDbContext
 dotnet ef database update --project src/Modules/Customers --startup-project src/Host/OpenNexusApi --context CustomersDbContext
 dotnet ef database update --project src/Modules/Metadata --startup-project src/Host/OpenNexusApi --context MetadataDbContext
@@ -159,7 +160,7 @@ dotnet ef database update --project src/Modules/Activities --startup-project src
 dotnet run --project src/Host/OpenNexusApi --launch-profile http
 ```
 
-Migrations are applied explicitly, outside application startup. Apply all five contexts in the order shown: Contacts references Customers, and Activities references Customers/Contacts through tenant-aware foreign keys. New module migrations create their own tables and indexes; existing customer values are retained.
+Migrations are applied explicitly, outside application startup. Apply Operations first, then all five module contexts in the order shown: Contacts references Customers, and Activities references Customers/Contacts through tenant-aware foreign keys. New module migrations create their own tables and indexes; existing customer values are retained.
 
 Before using business endpoints, [configure the first administrator and create a tenant](api/README.md#first-administrator-and-tenant). Access requires a valid JWT, an active tenant, active membership and the relevant role permissions.
 
@@ -184,9 +185,18 @@ Before using business endpoints, [configure the first administrator and create a
 | GET / PUT / DELETE | `/api/contacts/{id}` | Read / versioned update / delete a contact |
 | GET / POST | `/api/activities` | List / create activities |
 | GET / PUT / DELETE | `/api/activities/{id}` | Read / versioned update / delete an activity |
+| GET | `/api/audit`, `/api/audit/{id}`, `/api/audit/me` | Tenant audit or own global identity history |
+| GET | `/api/events`, `/api/events/{id}` | Delivery state |
+| POST | `/api/events/{id}/retry` | Replay an unreceived queued/failed event |
 | GET | `/api/metadata/entities`, `/api/metadata/entities/{entityType}` | Readable entity and form metadata |
 | GET / POST | `/api/custom-field-definitions` | List / create tenant field definitions |
 | GET / PUT / DELETE | `/api/custom-field-definitions/{id}` | Read / versioned update / archive a field |
+
+## Audit and reliable events
+
+All module writes persist audit metadata and a source event atomically with the business record. Audit identifies the actor, entity, UTC time, operation, changed property names and correlation ID; it stores no business field values. PostgreSQL rejects updates/deletes of audit entries. Tenant history requires `audit.read`; `/api/audit/me` shows only global entries attributed to the authenticated issuer/subject.
+
+A background relay hands source events to Wolverine's PostgreSQL durable outbox. RabbitMQ delivers them through a durable inbox; the receiver deduplicates by stable source event ID. `events.read` exposes delivery status and `events.retry` permits replay after fixing delivery failures. Broker downtime does not fail an already committed business write. See [setup, statuses and operational commands](api/README.md#audit-and-reliable-events) and the [specification](api/specs/audit-reliable-events.md).
 
 ## Verification
 
@@ -197,7 +207,7 @@ dotnet build OpenNexusApi.slnx
 dotnet test OpenNexusApi.slnx
 ```
 
-Tests cover domain invariants without a database, direct Wolverine authorization/validation, API behavior, JWT signatures, revocation, tenant isolation, PostgreSQL foreign keys, concurrent Owner protection, custom value types, field permissions, JSONB filters and schema locks. Integration tests create their own PostgreSQL containers through Testcontainers. Architecture tests check project boundaries and domain assembly dependencies.
+Tests cover domain invariants without a database, direct Wolverine authorization/validation, API behavior, JWT signatures, revocation, tenant isolation, PostgreSQL foreign keys, concurrent Owner protection, custom value types, field permissions, JSONB filters and schema locks. Integration tests create their own PostgreSQL and RabbitMQ containers through Testcontainers. Architecture tests check project boundaries and domain assembly dependencies.
 
 ## AI-assisted development
 
@@ -211,10 +221,10 @@ Skills cover specifications, DDD, Wolverine, modules, entities, CRUD, permission
 - Angular frontend, shared forms/tables and dashboards.
 - Further Custom Fields features: defaults, calculated/unique values, range queries, multiple combined filters, sorting and cross-module search.
 - User invitations, organization hierarchies within a tenant and deployment-specific identity-provider setup.
-- Redis application caching, RabbitMQ transport and Transactional Outbox. Containers are ready; application integrations are pending.
+- Redis application caching and specific external integration subscribers; Redis is provisioned but unused.
 - Cross-module search, OpenSearch/pgvector, workflows and UI extension slots.
 - Module generators, OpenSpec tooling, OpenTelemetry/Grafana, NSwag clients and Playwright UI tests.
 
-The current event bus is in memory and publishes after database save. It provides no durable delivery, retry or atomic save-and-publish guarantee. Wolverine handles application requests inline; no RabbitMQ transport, durable inbox/outbox or automatic EF transaction integration is enabled.
+Change delivery is at least once. The initial asynchronous subscriber records an idempotent receipt; external effects need their own transactional receipt and idempotency key. Retention/archival policies and a cross-tenant operations dashboard remain deployment work. Automatic EF transaction middleware is intentionally disabled: existing business transactions include audit and source events through SaveChanges.
 
 Design documents: [platform foundation](api/specs/platform-foundation.md), [Directory & Access](api/specs/directory-access.md), [Contacts & Activities](api/specs/contacts-activities.md), [Metadata & Custom Fields](api/specs/metadata-custom-fields.md), [DDD refactor](api/specs/ddd-refactor.md), [Wolverine refactor](api/specs/wolverine-refactor.md), [local infrastructure](api/specs/local-infrastructure.md), and [AI development](api/specs/ai-development.md).

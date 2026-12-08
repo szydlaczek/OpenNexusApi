@@ -1,3 +1,4 @@
+using OpenNexus.Platform.Core.Events;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using OpenNexus.Modules.Directory.Domain;
@@ -7,8 +8,8 @@ using OpenNexus.Platform.Domain;
 
 namespace OpenNexus.Modules.Directory.Persistence;
 
-public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> options, ITenantContext tenantContext)
-    : TenantDbContext(options, tenantContext)
+public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> options, ITenantContext tenantContext, IAuditActor? actor = null)
+    : TenantDbContext(options, tenantContext, actor)
 {
     public DbSet<Tenant> Tenants => Set<Tenant>();
     public DbSet<UserProfile> Users => Set<UserProfile>();
@@ -18,6 +19,7 @@ public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> opti
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema("directory");
         var tenant = modelBuilder.Entity<Tenant>();
         tenant.ToTable("tenants", table => table.HasCheckConstraint("CK_tenants_nonempty",
@@ -57,6 +59,13 @@ public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> opti
             .HasForeignKey(entity => new { entity.TenantId, entity.RoleId })
             .HasPrincipalKey(entity => new { entity.TenantId, entity.Id }).OnDelete(DeleteBehavior.Restrict);
     }
+
+    protected override Guid? AuditTenantId(Entity entity) => entity switch
+    {
+        Tenant tenant => tenant.Id,
+        UserProfile => null,
+        _ => base.AuditTenantId(entity)
+    };
 
     private EntityTypeBuilder<T> ConfigureTenantEntity<T>(EntityTypeBuilder<T> entity, string tableName) where T : TenantEntity
     {

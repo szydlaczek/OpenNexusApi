@@ -6,7 +6,7 @@
 - Działający wzorzec backendu to `src/Modules/Customers`; testy referencyjne znajdują się w `tests/OpenNexusApi.Tests`.
 - JWT uwierzytelnia zewnętrzną tożsamość `(iss, sub)` i wskazuje `tenant_id`. Directory zarządza profilami, firmami, członkostwami i rolami; dostęp rozstrzyga baza przy każdym żądaniu. Claimy `permission`/`role` nie nadają praw.
 - Pierwsze firmy tworzą tylko pary Issuer/Subject z `Directory:ProvisioningAdministrators` (domyślnie pusto). Nie dodawaj automatycznego administratora deweloperskiego ani obejścia dostępu do danych innych firm.
-- Redis i RabbitMQ są uruchamiane przez lokalny Compose; aplikacja nie ma jeszcze cache Redis ani transportu RabbitMQ/Outbox.
+- Compose uruchamia PostgreSQL, Redis i RabbitMQ. Audyt i źródłowy Outbox zapisują się atomowo przez TenantDbContext; relay przekazuje zdarzenia do trwałego Wolverine Outbox/Inbox przez RabbitMQ. Redis nadal nie ma integracji cache. Patrz [specyfikacja](specs/audit-reliable-events.md).
 - Metadata udostępnia rejestr encji oraz tenantowe definicje Custom Fields, walidację, prawa pól i filtry skalarne Customers. Kontrakty `EntityMetadata`/`ICustomFieldService` są w Platform.Core; szczegóły w [specyfikacji](specs/metadata-custom-fields.md).
 - Contacts i Activities udostępniają CRUD, wersjonowanie, terminy/statusy i Custom Fields. Publiczne kontrakty lookup Customers/Contacts są w osobnych bibliotekach `PublicContracts`; szczegóły i kolejność migracji opisuje [specyfikacja](specs/contacts-activities.md).
 - Nie ma jeszcze frontendu, generatorów `dotnet new crm-*`, silnika rozszerzeń UI, `ISearchProvider`, wyszukiwarki ani silnika workflow. Zweryfikuj stan kodu przed ich wykorzystaniem.
@@ -19,7 +19,7 @@
 - Domain modułu jest osobnym projektem i zależy wyłącznie od `OpenNexus.Platform.Domain` oraz BCL. Nie referencjonuje Core, Application, EF Core, FluentValidation, Wolverine ani ASP.NET Core.
 - Agregaty mają fabryki, prywatne settery i kontrolowane metody zmiany stanu. Niezmienniki i reguły przekrojowe agregatów należą do domeny; aplikacja dostarcza fakty i granicę transakcji, w tym blokadę ostatniego Owner.
 - Endpointy wykonują komendy/zapytania przez `Wolverine.IMessageBus.InvokeAsync<TResponse>` z jawnym typem odpowiedzi. Publiczne klasy kończące się na Handler w Features mają metodę Handle/HandleAsync przyjmującą żądanie jako pierwszy parametr. Koordynują DbContext, transakcje i zdarzenia, wywołując zachowanie domeny. Nie zwracają IResult ani nie odwołują się do HttpContext; nie wymagają interfejsów Mediator/MediatR.
-- Każde żądanie dziedziczy po właściwym `IdentityRequest`, `MembershipRequest` lub `PermissionRequest`. `ApplicationRequestPolicy` stosuje middleware Wolverine: najpierw autoryzacja, potem sekwencyjny FluentValidation, także poza HTTP. Rejestruj walidatory komend/zapytań, nie filtry endpointów. Zachowuj scoped DI oraz jawne konfiguracje `AlwaysUseServiceLocationFor` dla kontekstów/opcji EF, usług dostępu, walidatorów i event busa.
+- Każde żądanie dziedziczy po właściwym `IdentityRequest`, `MembershipRequest` lub `PermissionRequest`. `ApplicationRequestPolicy` stosuje middleware Wolverine: najpierw autoryzacja, potem sekwencyjny FluentValidation, także poza HTTP. Rejestruj walidatory komend/zapytań, nie filtry endpointów. Zachowuj scoped DI oraz jawne konfiguracje `AlwaysUseServiceLocationFor` dla kontekstów/opcji EF, usług dostępu, walidatorów i IAuditActor.
 - Platforma nie zależy od hosta ani modułów biznesowych.
 - Moduły nie odwołują się do encji, DbContext ani wewnętrznych implementacji innych modułów. Współpracują przez publiczne kontrakty i zdarzenia. W razie potrzeby wydziel biblioteki kontraktów.
 - Moduł ma własny `IModule`, projekt w `Domain`, katalogi `Features`, `Contracts`, `Permissions`, `Persistence` i własne migracje/schemat PostgreSQL. Projekt implementacji wyklucza `Domain/**/*.cs` z Compile i referencjonuje swój projekt domenowy.
@@ -32,7 +32,7 @@
 - Każda encja firmowa dziedziczy po `TenantEntity`. Jej kontekst dziedziczy po `TenantDbContext`, stosuje query filter na bieżący tenant i konfiguruje `TenantId` jako concurrency token.
 - Tenant pochodzi wyłącznie z podpisanego claimu `tenant_id`; nie ufaj identyfikatorom firm przesłanym w payloadzie, query string ani nagłówkach.
 - Relacje encji firmowych muszą zawierać `TenantId` w kluczu obcym i kluczu docelowym.
-- Kontakty i aktywności mają jawne międzykontekstowe klucze obce w migracjach, bez mapowania obcych encji EF. Stosuj migracje w kolejności Directory, Customers, Metadata, Contacts, Activities; cofaj w odwrotnej kolejności zależności. Nie kasuj historii kaskadowo.
+- Kontakty i aktywności mają jawne międzykontekstowe klucze obce w migracjach, bez mapowania obcych encji EF. Stosuj migracje w kolejności Operations, Directory, Customers, Metadata, Contacts, Activities; cofaj w odwrotnej kolejności zależności. Nie kasuj historii kaskadowo.
 - Nie omijaj izolacji przez `IgnoreQueryFilters`, surowy SQL ani zbiorcze operacje EF bez jawnej potrzeby i testów bezpieczeństwa.
 - Wymagaj uprawnień osobno dla odczytu, tworzenia, aktualizacji i usuwania.
 - Rejestruj nazwy i polityki przez `services.AddPermissions(...)`, aby katalog uprawnień i Owner widziały nowe operacje. Platform.Security korzysta z kontraktu `IUserAccessService`, którego implementację dostarcza Directory.
@@ -40,7 +40,7 @@
 - Używaj DTO, FluentValidation, paginacji z limitem i UTC dla znaczników czasu.
 - Encje z Custom Fields rejestrują metadane w module. Zapisy pobierają aktualny `ICustomFieldSchema` pod współdzieloną transakcyjną blokadą `EntitySchemaLocks`, wywołują `PrepareWrite` i zachowują chronione wartości. Każda odpowiedź przechodzi przez `Read`; filtry wymagają prawa odczytu pola. Zmiany definicji należą do Metadata i korzystają z blokady wyłącznej. Nie odwołuj się do DbContext Metadata z innego modułu.
 - Nie zapisuj sekretów ani tokenów w repozytorium. Wersje NuGet zmieniaj w `Directory.Packages.props`.
-- InProcessEventBus nie ma gwarancji dostawy; przed niezawodnymi skutkami biznesowymi zaimplementuj Transactional Outbox.
+- Zachowuj IAuditActor oraz base.OnModelCreating w kontekstach modułów. OperationsDbContext zarządza wspólnymi tabelami audytu, Outbox i potwierdzeń; mapowania modułów wykluczają je z migracji. Audyt nie kopiuje wartości pól. Nie publikuj zdarzeń po commicie. Relay działa bez HttpContext; jedynym wyjątkiem infrastrukturalnym w polityce Wolverine jest sealed RecordedChange z identyfikatorem kanonicznego zdarzenia. Nowi odbiorcy wymagają własnej deduplikacji i atomowości efektu; dostawa jest at least once.
 
 ## Weryfikacja
 

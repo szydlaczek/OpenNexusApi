@@ -1,3 +1,4 @@
+using OpenNexus.Platform.Core.Events;
 using Microsoft.EntityFrameworkCore;
 using OpenNexus.Modules.Metadata.Domain;
 using OpenNexus.Platform.Core.MultiTenancy;
@@ -5,11 +6,12 @@ using OpenNexus.Platform.Persistence;
 
 namespace OpenNexus.Modules.Metadata.Persistence;
 
-public sealed class MetadataDbContext(DbContextOptions<MetadataDbContext> options, ITenantContext tenant) : TenantDbContext(options, tenant)
+public sealed class MetadataDbContext(DbContextOptions<MetadataDbContext> options, ITenantContext tenant, IAuditActor? actor = null) : TenantDbContext(options, tenant, actor)
 {
     public DbSet<CustomFieldDefinition> Fields => Set<CustomFieldDefinition>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema("metadata");
         var field = modelBuilder.Entity<CustomFieldDefinition>();
         field.ToTable("custom_field_definitions", table => table.HasCheckConstraint("CK_fields_tenant_nonempty", "\"TenantId\" <> '00000000-0000-0000-0000-000000000000'::uuid"));

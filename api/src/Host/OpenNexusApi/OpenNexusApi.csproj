@@ -4,6 +4,8 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="WolverineFx.RuntimeCompilation" />
+    <PackageReference Include="WolverineFx.Postgresql" />
+    <PackageReference Include="WolverineFx.RabbitMQ" />
     <ProjectReference Include="../../Platform/OpenNexus.Platform.Application/OpenNexus.Platform.Application.csproj" />
     <ProjectReference Include="../../Platform/OpenNexus.Platform.Core/OpenNexus.Platform.Core.csproj" />
     <ProjectReference Include="../../Platform/OpenNexus.Platform.MultiTenancy/OpenNexus.Platform.MultiTenancy.csproj" />

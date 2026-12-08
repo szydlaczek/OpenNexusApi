@@ -1,3 +1,9 @@
+using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Containers;
+using Microsoft.Extensions.Configuration;
+using OpenNexus.Platform.Persistence.Operations;
+using Microsoft.Extensions.Hosting;
+using OpenNexusApi.Operations;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
@@ -25,24 +31,44 @@ using Testcontainers.PostgreSql;
 
 namespace OpenNexusApi.Tests.Infrastructure;
 
-public sealed class ApiFixture : IAsyncLifetime
+public class ApiFixture : IAsyncLifetime
 {
     public const string Issuer = "opennexus-tests";
     public const string OtherIssuer = "opennexus-tests-other";
     public const string ProvisioningSubject = "provisioning-admin";
     private readonly PostgreSqlContainer database = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private readonly IContainer rabbit = new ContainerBuilder("rabbitmq:4-management-alpine")
+        .WithPortBinding(5672, true).WithEnvironment("RABBITMQ_DEFAULT_USER", "opennexus")
+        .WithEnvironment("RABBITMQ_DEFAULT_PASS", "test-only-password")
+        .WithWaitStrategy(Wait.ForUnixContainer().UntilInternalTcpPortIsAvailable(5672)).Build();
+    public string ConnectionString => database.GetConnectionString();
+    public bool EnableOutboxWorker { get; init; } = true;
+    public string RabbitConnectionString => $"amqp://opennexus:test-only-password@{rabbit.Hostname}:{rabbit.GetMappedPublicPort(5672)}/";
     private readonly byte[] signingKey = RandomNumberGenerator.GetBytes(64);
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
     public HttpStatusCode ReadinessBeforeMigrations { get; private set; }
 
     public async Task InitializeAsync()
     {
-        await database.StartAsync();
+        await Task.WhenAll(database.StartAsync(), rabbit.StartAsync());
         Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Postgres"] = ConnectionString,
+                ["ConnectionStrings:RabbitMq"] = RabbitConnectionString,
+                ["LocalInfrastructure:Enabled"] = "false"
+            }));
             builder.ConfigureTestServices(services =>
             {
+                if (!EnableOutboxWorker)
+                    foreach (var registration in services.Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(OutboxWorker)).ToArray())
+                        services.Remove(registration);
+                services.RemoveAll<DbContextOptions<OperationsDbContext>>();
+                services.RemoveAll<IDbContextOptionsConfiguration<OperationsDbContext>>();
+                services.AddDbContext<OperationsDbContext>(options => options.UseNpgsql(ConnectionString,
+                    postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "messaging")));
                 services.RemoveAll<DbContextOptions<CustomersDbContext>>();
                 services.RemoveAll<IDbContextOptionsConfiguration<CustomersDbContext>>();
                 services.AddDbContext<CustomersDbContext>(options => options.UseNpgsql(database.GetConnectionString(),
@@ -82,6 +108,7 @@ public sealed class ApiFixture : IAsyncLifetime
         using var probe = Factory.CreateClient();
         ReadinessBeforeMigrations = (await probe.GetAsync("/health/ready")).StatusCode;
         using var scope = Factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<OperationsDbContext>().Database.MigrateAsync();
         await scope.ServiceProvider.GetRequiredService<DirectoryDbContext>().Database.MigrateAsync();
         await scope.ServiceProvider.GetRequiredService<CustomersDbContext>().Database.MigrateAsync();
         await scope.ServiceProvider.GetRequiredService<MetadataDbContext>().Database.MigrateAsync();
@@ -159,9 +186,24 @@ public sealed class ApiFixture : IAsyncLifetime
         new DbContextOptionsBuilder<ActivitiesDbContext>().UseNpgsql(database.GetConnectionString(),
             postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "activities")).Options, new FixedTenantContext(tenantId));
 
+    public OperationsDbContext OperationsContext() => new(new DbContextOptionsBuilder<OperationsDbContext>()
+        .UseNpgsql(ConnectionString, postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "messaging")).Options);
+
+    public async Task StopRabbitAsync()
+    {
+        var result = await rabbit.ExecAsync(["rabbitmqctl", "stop_app"]);
+        if (result.ExitCode != 0) throw new InvalidOperationException("Cannot stop test RabbitMQ application.");
+    }
+    public async Task StartRabbitAsync()
+    {
+        var result = await rabbit.ExecAsync(["rabbitmqctl", "start_app"]);
+        if (result.ExitCode != 0) throw new InvalidOperationException("Cannot restart test RabbitMQ application.");
+    }
+
     public async Task DisposeAsync()
     {
         if (Factory is not null) await Factory.DisposeAsync();
+        await rabbit.DisposeAsync();
         await database.DisposeAsync();
     }
 

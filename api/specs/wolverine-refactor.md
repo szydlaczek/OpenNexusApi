@@ -1,5 +1,8 @@
 # Wolverine application dispatch refactor
 
+> Current delivery foundation: [Audit and reliable events](audit-reliable-events.md) adds persistent audit and PostgreSQL-backed Wolverine Outbox/Inbox over RabbitMQ. Earlier exclusions below describe the original scope. Redis caching remains unimplemented.
+
+
 Status: completed
 Area: Platform.Application, HTTP host, Customers, Directory, Metadata and project skills.
 

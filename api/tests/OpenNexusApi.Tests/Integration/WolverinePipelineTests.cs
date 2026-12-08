@@ -18,9 +18,9 @@ using OpenNexus.Modules.Metadata.Permissions;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using OpenNexus.Modules.Customers.Domain;
 using OpenNexus.Modules.Customers.Persistence;
-using OpenNexus.Platform.Core.Events;
 
 namespace OpenNexusApi.Tests.Integration;
 
@@ -98,7 +98,7 @@ public sealed class WolverinePipelineTests(ApiFixture fixture) : IClassFixture<A
     }
 
     [Fact]
-    public async Task Async_validators_run_sequentially_in_the_same_scope_as_handler_persistence_and_events()
+    public async Task Async_validators_run_sequentially_in_the_same_scope_as_handler_persistence()
     {
         var tenant = Guid.NewGuid();
         var observations = new ValidationObservations();
@@ -106,33 +106,18 @@ public sealed class WolverinePipelineTests(ApiFixture fixture) : IClassFixture<A
         {
             services.AddScoped<ValidationTrace>();
             services.AddSingleton(observations);
+            services.AddDbContext<CustomersDbContext>(options => options.AddInterceptors(new SaveObserver(observations)));
             services.AddScoped<IValidator<CreateCustomerCommand>, FirstAsyncValidator>();
             services.AddScoped<IValidator<CreateCustomerCommand>, SecondAsyncValidator>();
-            services.AddScoped<IEventHandler<CustomerCreatedEvent>, ValidationObserver>();
         }));
         using var token = fixture.Client(tenant);
         CustomerResponse? response = null;
         await InAuthenticatedScope(token, async bus => response = await bus.InvokeAsync<CustomerResponse>(
             new CreateCustomerCommand(new CustomerInput("Scoped Wolverine write"))), factory);
-        Assert.NotNull(response);
-        Assert.Equal(new[] { 1, 2, 3 }, observations.Steps);
-        Assert.Single(observations.ContextIds.Distinct());
+        Assert.Equal(new[] { 1, 2 }, observations.Steps);
+        Assert.All(observations.ContextIds, id => Assert.Equal(observations.SaveContextId, id));
         Assert.True(observations.HandlerEntityWasTracked);
-    }
-
-    [Fact]
-    public async Task Failure_after_commit_does_not_implicitly_retry_the_customer_write()
-    {
-        var tenant = Guid.NewGuid();
-        await using var factory = fixture.Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-            services.AddScoped<IEventHandler<CustomerCreatedEvent>, FailingSubscriber>()));
-        using var token = fixture.Client(tenant);
-        using var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = token.DefaultRequestHeaders.Authorization;
-        var response = await client.PostAsJsonAsync("/api/customers", new CustomerInput("Committed once"));
-        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
-        await using var db = fixture.DbContext(tenant);
-        Assert.Single(await db.Customers.ToArrayAsync());
+        Assert.NotNull(response);
     }
 
     public sealed class ValidationTrace
@@ -144,7 +129,18 @@ public sealed class WolverinePipelineTests(ApiFixture fixture) : IClassFixture<A
     {
         public int[] Steps { get; set; } = [];
         public Guid[] ContextIds { get; set; } = [];
+        public Guid SaveContextId { get; set; }
         public bool HandlerEntityWasTracked { get; set; }
+    }
+    public sealed class SaveObserver(ValidationObservations observations) : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            observations.SaveContextId = eventData.Context!.ContextId.InstanceId;
+            observations.HandlerEntityWasTracked = eventData.Context.ChangeTracker.Entries<Customer>().Any();
+            return ValueTask.FromResult(result);
+        }
     }
     public sealed class FirstAsyncValidator : AbstractValidator<CreateCustomerCommand>
     {
@@ -159,32 +155,16 @@ public sealed class WolverinePipelineTests(ApiFixture fixture) : IClassFixture<A
     }
     public sealed class SecondAsyncValidator : AbstractValidator<CreateCustomerCommand>
     {
-        public SecondAsyncValidator(ValidationTrace trace, CustomersDbContext db) => RuleFor(message => message).CustomAsync(async (_, _, ct) =>
+        public SecondAsyncValidator(ValidationTrace trace, CustomersDbContext db, ValidationObservations observations) => RuleFor(message => message).CustomAsync(async (_, _, ct) =>
         {
             await Task.Yield();
             ct.ThrowIfCancellationRequested();
             Assert.Equal(new[] { 1 }, trace.Steps);
             trace.ContextIds.Add(db.ContextId.InstanceId);
             trace.Steps.Add(2);
-        });
-    }
-    public sealed class ValidationObserver(ValidationTrace trace, CustomersDbContext db, ValidationObservations observations)
-        : IEventHandler<CustomerCreatedEvent>
-    {
-        public Task HandleAsync(CustomerCreatedEvent message, CancellationToken cancellationToken)
-        {
-            trace.Steps.Add(3);
-            trace.ContextIds.Add(db.ContextId.InstanceId);
             observations.Steps = trace.Steps.ToArray();
             observations.ContextIds = trace.ContextIds.ToArray();
-            observations.HandlerEntityWasTracked = db.ChangeTracker.Entries<Customer>().Any(entry => entry.Entity.Id == message.CustomerId);
-            return Task.CompletedTask;
-        }
-    }
-    public sealed class FailingSubscriber : IEventHandler<CustomerCreatedEvent>
-    {
-        public Task HandleAsync(CustomerCreatedEvent message, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("Simulated post-commit subscriber failure.");
+        });
     }
 
     private async Task InAuthenticatedScope(HttpClient token, Func<IMessageBus, Task> action, WebApplicationFactory<Program>? factory = null)

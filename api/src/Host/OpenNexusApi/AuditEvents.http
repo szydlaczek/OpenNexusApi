@@ -1,0 +1,23 @@
+@host = http://localhost:5080
+@token = replace-with-signed-jwt
+@eventId = 00000000-0000-0000-0000-000000000000
+
+### Current tenant history (audit.read)
+GET {{host}}/api/audit?entityType=customers.customer&page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+### Own global profile audit (identity only; no selected tenant required)
+GET {{host}}/api/audit/me
+Authorization: Bearer {{token}}
+
+### Current tenant delivery status (events.read)
+GET {{host}}/api/events?status=Failed&page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+### Inspect source delivery
+GET {{host}}/api/events/{{eventId}}
+Authorization: Bearer {{token}}
+
+### Replay queued/failed event without receipt after fixing the cause (events.retry)
+POST {{host}}/api/events/{{eventId}}/retry
+Authorization: Bearer {{token}}

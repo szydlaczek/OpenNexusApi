@@ -6,6 +6,7 @@ using OpenNexus.Platform.MultiTenancy;
 using OpenNexus.Platform.Security;
 using OpenNexus.Platform.Application;
 using Wolverine;
+using OpenNexusApi.Operations;
 
 namespace OpenNexusApi;
 
@@ -20,7 +21,7 @@ internal static class PlatformExtensions
         services.AddHealthChecks();
         services.AddMultiTenancy();
         services.AddPlatformSecurity(configuration, environment);
-        services.AddScoped<IEventBus, InProcessEventBus>();
+        services.AddOperations(configuration);
         return services;
     }
 
@@ -35,6 +36,7 @@ internal static class PlatformExtensions
         }
         app.UseAuthentication();
         app.UseAuthorization();
+        app.MapOperations();
         app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
         app.MapHealthChecks("/health/ready", new HealthCheckOptions
         {

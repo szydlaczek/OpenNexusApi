@@ -1,19 +1,19 @@
 ---
 name: crm-create-subscriber
-description: Add an OpenNexus event subscriber with the correct DI scope, tenant context and delivery guarantees for its business effects.
+description: Add an OpenNexus durable event subscriber with atomic effects, stable idempotency keys and trusted tenant attribution. Use when implementing asynchronous event effects, not inline API commands.
 ---
 
-# Event subscribers
+# Durable event subscribers
 
-Read the [conventions](../../../api/AGENTS.md), event contract and [InProcessEventBus](../../../api/src/Platform/OpenNexus.Platform.Events/InProcessEventBus.cs).
+Read the [conventions](../../../api/AGENTS.md), [delivery design](../../../api/specs/audit-reliable-events.md), [relay](../../../api/src/Platform/OpenNexus.Platform.Events/OutboxRelay.cs) and [receipt handler](../../../api/src/Platform/OpenNexus.Platform.Events/RecordedChangeHandler.cs). Use [crm-wolverine](../crm-wolverine/SKILL.md) for request execution.
 
-Wolverine currently dispatches application commands/queries, as described in [crm-wolverine](../crm-wolverine/SKILL.md). The `IEventBus` below remains separate; adopting Wolverine does not itself migrate event subscribers or enable durable transport. Change that boundary only when the task requests event integration.
+- Module SaveChanges inserts audit metadata and a source Outbox event in the business transaction. Preserve TenantDbContext interception, IAuditActor and base.OnModelCreating; do not reintroduce post-commit publication. Audit stores property names and identifiers, never field values or JSON content.
+- The relay hands a stable source event ID to Wolverine's PostgreSQL durable outbox and RabbitMQ; its receiver uses the durable inbox. Queued means accepted by Wolverine, not completed by a subscriber. Delivery is at least once, including duplicate native envelopes after a relay crash.
+- The sealed RecordedChange infrastructure message is an explicit exception in ApplicationRequestPolicy. It resolves canonical source data by ID and records an idempotent receipt, without running business commands. Do not extend that bypass to arbitrary application messages or accept tenant/access from broker headers.
+- Put public business event contracts in an owner-controlled contract assembly when needed. Do not import another module's implementation or Domain. Keep identifiers, schema version and only the values the consumer actually needs; avoid personal data and secrets.
+- A new effect needs its own subscriber ID and unique (subscriber ID, source event ID) receipt. Commit the receipt and local effect in one transaction. For external effects, use the source event ID as the provider idempotency key and define reconciliation for an ambiguous timeout. The existing operational receipt does not deduplicate another subscriber's work.
+- Background handlers have no HttpContext or authenticated HTTP user. Resolve the canonical event tenant from trusted persistence, create an explicit immutable tenant scope and constrain every tenant-owned read/write. Never use global mutable tenant state or pretend a background event carries user permissions.
+- Add deliberate Wolverine handler discovery, routing and delayed retries for the new contract. Keep business commands/queries under access middleware and avoid automatic EF transactional middleware around existing explicit transactions.
+- Source handoff retries are bounded with exponential backoff; receiver retries end in native PostgreSQL error storage. Keep errors diagnosable without exposing native payloads or exception details through tenant endpoints. Tenant replay requires events.retry, preserves the source ID and creates audit evidence.
 
-- The published contract belongs to the event owner's public `Contracts`; extract it into a separate assembly when another module needs to consume it. Do not reference the publishing module's implementation.
-- Implement `IEventHandler<TEvent>.HandleAsync(TEvent, CancellationToken)` in `Subscribers`, and register `AddScoped<IEventHandler<TEvent>, ...>` in the module.
-- The current bus executes handlers sequentially in the request scope, and an exception stops further delivery. It has no persistence, retries, deduplication or delivery guarantee; publishing after `SaveChanges` does not roll back the save when a handler fails.
-- In an HTTP scope, the event tenant must match the operation tenant. A future background consumer has neither a signed user nor a working `HttpTenantContext`: provide an explicit trusted tenant scope for the consumer. Do not use a global mutable tenant or bypass query filters.
-- For payments, orders, notifications requiring delivery guarantees or external calls, implement Transactional Outbox and idempotency before treating delivery as reliable. A RabbitMQ container alone does not provide transport integration.
-- Keep secrets and entire entities containing personal data out of events when identifiers and the necessary values are sufficient.
-
-Test the handler's observable effect, correct tenant and failure behavior. For durable transport, also test duplicates and redelivery.
+Test atomic rollback, duplicate and concurrent receipt handling, trusted tenant isolation, broker failure/recovery, exhausted retries and replay. Verify effects rather than only invocation counts. Apply Operations migrations before module migrations; production native storage/topology setup is explicit.

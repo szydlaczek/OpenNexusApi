@@ -73,6 +73,7 @@ docker compose up -d --wait
 dotnet restore
 dotnet tool restore
 $env:ASPNETCORE_ENVIRONMENT = 'Development'
+dotnet ef database update --project src/Platform/OpenNexus.Platform.Persistence --startup-project src/Host/OpenNexusApi --context OperationsDbContext
 dotnet ef database update --project src/Modules/Directory --startup-project src/Host/OpenNexusApi --context DirectoryDbContext
 dotnet ef database update --project src/Modules/Customers --startup-project src/Host/OpenNexusApi --context CustomersDbContext
 dotnet ef database update --project src/Modules/Metadata --startup-project src/Host/OpenNexusApi --context MetadataDbContext
@@ -81,24 +82,24 @@ dotnet ef database update --project src/Modules/Activities --startup-project src
 dotnet run --project src/Host/OpenNexusApi --launch-profile http
 ```
 
-Migrations are explicit; the host does not apply them automatically. Apply all five contexts in the order above. Contacts depends on Customers; Activities depends on Customers and Contacts. Reverse that dependency order when rolling these module migrations back. The new migrations add `contacts.contacts`, `activities.activities`, indexes and tenant-aware foreign keys without rewriting existing customer data. Cross-context foreign keys are deliberately maintained in module migrations rather than importing foreign EF entity mappings.
+Migrations are explicit; the host does not apply them automatically. Apply Operations first, then all five module contexts in the order above. Contacts depends on Customers; Activities depends on Customers and Contacts. Reverse that dependency order when rolling these module migrations back. The new migrations add `contacts.contacts`, `activities.activities`, indexes and tenant-aware foreign keys without rewriting existing customer data. Cross-context foreign keys are deliberately maintained in module migrations rather than importing foreign EF entity mappings.
 
 - API: `http://localhost:5080`
 - OpenAPI JSON in Development: `http://localhost:5080/openapi/v1.json`
 - Liveness: `/health/live`
-- Readiness: `/health/ready`, checking connectivity and pending migrations for all five contexts.
+- Readiness: `/health/ready`, checking connectivity and pending migrations for Operations and all five module contexts.
 
 Stopping debugging leaves containers available for the next run. Use `docker compose stop` to stop dependencies, or `docker compose down` to remove containers/network while keeping named volumes.
 
 ### Configuration overrides
 
-Compose and `appsettings.Development.json` contain matching local PostgreSQL, Redis and RabbitMQ settings. Redis caching and RabbitMQ event transport are not implemented yet; the services and connection settings are prepared.
+Compose and `appsettings.Development.json` contain matching local PostgreSQL, Redis and RabbitMQ settings. RabbitMQ carries durable change notifications through Wolverine. Redis remains provisioned; application caching is not implemented.
 
 Optionally copy `.env.example` to `.env` to change container settings. A Compose `.env` file does not configure the .NET process. Update the corresponding .NET settings as well:
 
 - `ConnectionStrings__Postgres`
 - `ConnectionStrings__Redis`
-- `RabbitMq__Host`, `RabbitMq__Port`, `RabbitMq__Username`, `RabbitMq__Password`
+- `ConnectionStrings__RabbitMq` (AMQP URI; encode special characters in credentials)
 
 For example:
 
@@ -324,12 +325,44 @@ Definition mutations hold an exclusive transaction advisory lock per tenant/enti
 
 Examples: [Metadata.http](src/Host/OpenNexusApi/Metadata.http). Design and acceptance criteria: [metadata specification](specs/metadata-custom-fields.md).
 
+## Audit and reliable events
+
+`TenantDbContext.SaveChanges` writes business changes, append-only `audit.entries` and immutable source IDs in `messaging.outbox` in one PostgreSQL transaction, including existing explicit module transactions. Apply `OperationsDbContext` migrations before module migrations. The five `SharedAuditOutbox` migrations only update EF snapshots; Operations owns the shared tables. Audit has a database trigger rejecting UPDATE/DELETE. It covers future writes; it does not reconstruct historical changes or audit raw SQL/bulk operations bypassing SaveChanges.
+
+Audit records UTC time, entity type/ID, Created/Updated/Deleted operation, changed column names, verified issuer/subject (null for explicit system work), and trace correlation ID. It stores no previous/current field values, JSON keys/values, tokens or role grants. The actor identifiers are themselves identity data and require appropriate retention/access policies. Tenant creation/restoration is attributed to the actual target tenant, while global UserProfile changes have no tenant.
+
+| Method | Path | Access |
+| --- | --- | --- |
+| GET | `/api/audit`, `/api/audit/{id}` | `audit.read`, current tenant only |
+| GET | `/api/audit/me` | Authenticated issuer/subject, own global entries only |
+| GET | `/api/events`, `/api/events/{id}` | `events.read`, current tenant only |
+| POST | `/api/events/{id}/retry` | `events.retry`, queued/failed and unreceived only |
+
+Lists accept `page` (1-1000000) and `pageSize` (1-100). Audit also accepts `entityType` (e.g. `customers.customer`), `entityId`, `operation`, inclusive UTC `from`/`to`. Events accept `status`: `Pending`, `Queued`, `Received`, `Failed`. Foreign IDs return 404. Replay returns 204, or 409 if pending/already received, and appends its own `Retried` audit entry. The catalog grants these permissions to Owner automatically; ordinary roles need explicit grants.
+
+The relay uses `FOR UPDATE SKIP LOCKED` for concurrent workers. It hands a `RecordedChange(EventId)` to Wolverine's durable PostgreSQL outbox before marking the source queued. Wolverine publishes to durable RabbitMQ queue `opennexus.changes.v1` and receives through a PostgreSQL durable inbox. A unique receipt keyed by source event ID makes repeated notifications idempotent, including a crash between native handoff and source commit. The consumer resolves canonical data in the trusted store; it takes no tenant or business payload from headers and needs no HttpContext.
+
+`Pending` means waiting for handoff. `Queued` means Wolverine accepted durable responsibility, **not** that a consumer completed: broker outages, delayed retries or a native dead letter may still be outstanding. `Received` means the initial receipt subscriber committed. `Failed` means the source relay exhausted its handoff attempts. This receipt is an operational example, not an email/webhook or other integration effect.
+
+Relay defaults: 10 handoff attempts, exponential delays of 2 seconds up to 5 minutes, and polling every second. Configure `Outbox__MaxAttempts` (1-100) and `Outbox__PollIntervalMilliseconds` (100-60000). Cancellation retains the pending event. Broker outages are retried by Wolverine's native durable transport. Receiver exceptions retry after 1, 5 and 30 seconds, then enter Wolverine's PostgreSQL dead-letter storage. These policies apply only to the internal notification; inline business commands retain their existing failure behavior. Error codes in the tenant API exclude raw exception details. Native error storage is privileged infrastructure data and must not be exposed as an unfiltered tenant endpoint.
+
+Development provisions the native `wolverine` storage schema and Rabbit topology on startup. EF business/Operations migrations remain explicit. Production disables automatic resource changes: with production database, AMQP and identity-provider configuration set, provision resources before starting the API:
+
+```powershell
+dotnet run --project src/Host/OpenNexusApi --no-launch-profile -- resources setup
+```
+
+JasperFx tooling is enabled by the host. Use `-- help` and `-- storage --help` to inspect installed storage commands. Avoid `storage clear`, `storage rebuild` or resource teardown on a populated deployment: they remove message data. Inspect native dead letters through Wolverine's privileged `IDeadLetters` tooling, fix the cause, then use the tenant replay API for a known source event. Replay retains its source ID; the existing native failed envelope remains available for diagnosis.
+
+Delivery is **at least once**. New integration subscribers need a separate subscriber receipt key and an atomic receipt + local effect, or an external provider idempotency key. Do not equate transport deduplication with exactly-once external side effects. Retention, archival, monitoring/alerts and specific business integrations are separate follow-up work. Design: [audit and reliable events](specs/audit-reliable-events.md). Examples: [AuditEvents.http](src/Host/OpenNexusApi/AuditEvents.http).
+
 ## Production configuration
 
 Configure the database, trusted identity provider and audience using environment variables or your deployment's secret store:
 
 ```text
 ConnectionStrings__Postgres=Host=...;Database=...;Username=...;Password=...
+ConnectionStrings__RabbitMq=amqps://user:password@rabbit.example/vhost
 Authentication__Schemes__Bearer__Authority=https://your-identity-provider
 Authentication__Schemes__Bearer__Audience=opennexus-api
 Directory__ProvisioningAdministrators__0__Issuer=https://your-identity-provider
@@ -349,7 +382,7 @@ dotnet build OpenNexusApi.slnx
 dotnet test OpenNexusApi.slnx
 ```
 
-Domain unit tests require no database. API and direct-Wolverine integration tests use signed JWT validation and temporary PostgreSQL instances through Testcontainers, applying all module migrations. They cover validation, JSONB, access revocation, cross-tenant writes, foreign keys, escalation, field permissions, scalar filters and schema/Owner concurrency rules. Architecture tests check project references and actual Domain assembly dependencies.
+Domain unit tests require no database. API and direct-Wolverine integration tests use signed JWT validation and temporary PostgreSQL and RabbitMQ instances through Testcontainers, applying all module migrations. They cover validation, JSONB, access revocation, cross-tenant writes, foreign keys, escalation, field permissions, scalar filters and schema/Owner concurrency rules. Architecture tests check project references and actual Domain assembly dependencies.
 
 If Docker CLI works on Windows but Testcontainers cannot connect to `docker_engine`, check `docker context inspect --format '{{.Endpoints.docker.Host}}'`. For the Docker Desktop Linux endpoint `dockerDesktopLinuxEngine`, use this session-only override in the URI format accepted by the .NET client:
 
@@ -362,6 +395,7 @@ Remove-Item Env:DOCKER_HOST
 Inspect model consistency after persistence changes:
 
 ```powershell
+dotnet ef migrations has-pending-model-changes --project src/Platform/OpenNexus.Platform.Persistence --startup-project src/Host/OpenNexusApi --context OperationsDbContext
 dotnet ef migrations has-pending-model-changes --project src/Modules/Directory --startup-project src/Host/OpenNexusApi --context DirectoryDbContext
 dotnet ef migrations has-pending-model-changes --project src/Modules/Customers --startup-project src/Host/OpenNexusApi --context CustomersDbContext
 dotnet ef migrations has-pending-model-changes --project src/Modules/Metadata --startup-project src/Host/OpenNexusApi --context MetadataDbContext
@@ -386,6 +420,6 @@ For custom-field-capable entities, register `EntityMetadata`, consume the shared
 
 Keep module implementation dependencies isolated. Extract BCL-only `PublicContracts/OpenNexus.Modules.<Name>.Contracts.csproj` assemblies for cross-module contracts, exclude their source from implementation compilation, and reference only those public assemblies across modules. Dependency tests enforce this boundary. Domain still references only the shared kernel.
 
-The in-process event bus still has no durable delivery or atomic save/publish guarantees. Use a Transactional Outbox before implementing reliable external side effects. Redis/RabbitMQ application integrations, search, workflows and the frontend remain future work.
+Preserve the transactional audit/source Outbox when adding a module: derive from TenantDbContext, pass IAuditActor, call base.OnModelCreating and apply Operations migrations first. Add idempotent subscribers for new business effects using the delivery design below. Redis caching, search, workflows and the frontend remain future work.
 
 Design documents: [Directory & Access](specs/directory-access.md), [DDD refactor](specs/ddd-refactor.md), [Wolverine refactor](specs/wolverine-refactor.md), [local infrastructure](specs/local-infrastructure.md), [AI development](specs/ai-development.md).

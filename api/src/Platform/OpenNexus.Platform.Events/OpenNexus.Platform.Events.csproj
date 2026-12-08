@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../OpenNexus.Platform.Core/OpenNexus.Platform.Core.csproj" />
+    <ProjectReference Include="../OpenNexus.Platform.Persistence/OpenNexus.Platform.Persistence.csproj" />
+    <PackageReference Include="WolverineFx" />
   </ItemGroup>
 </Project>

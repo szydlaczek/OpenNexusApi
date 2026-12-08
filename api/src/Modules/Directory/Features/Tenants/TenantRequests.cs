@@ -48,13 +48,13 @@ public sealed class ListTenantsHandler(DirectoryDbContext db, ICurrentUser user)
 }
 
 public sealed class CreateTenantHandler(IOptions<ProvisioningOptions> options, DbContextOptions<DirectoryDbContext> dbOptions,
-    ICurrentUser user, PermissionCatalog catalog)
+    ICurrentUser user, PermissionCatalog catalog, OpenNexus.Platform.Core.Events.IAuditActor auditActor)
 {
     public async ValueTask<TenantResponse> Handle(CreateTenantCommand request, CancellationToken ct)
     {
         if (!options.Value.Allows(user.Principal)) throw new RequestAccessDeniedException();
         var tenant = Tenant.Create(request.Input.Name, request.Input.Id);
-        await using var db = new DirectoryDbContext(dbOptions, new ProvisioningTenantContext(tenant.Id));
+        await using var db = new DirectoryDbContext(dbOptions, new ProvisioningTenantContext(tenant.Id), auditActor);
         var identity = ExternalIdentity.From(user.Principal)!;
         var profile = await DirectoryOperations.FindUserAsync(db, identity, ct);
         if (profile is null)

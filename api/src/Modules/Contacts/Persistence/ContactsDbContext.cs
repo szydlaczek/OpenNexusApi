@@ -1,3 +1,4 @@
+using OpenNexus.Platform.Core.Events;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using OpenNexus.Modules.Contacts.Domain;
@@ -6,11 +7,12 @@ using OpenNexus.Platform.Persistence;
 
 namespace OpenNexus.Modules.Contacts.Persistence;
 
-public sealed class ContactsDbContext(DbContextOptions<ContactsDbContext> options, ITenantContext tenant) : TenantDbContext(options, tenant)
+public sealed class ContactsDbContext(DbContextOptions<ContactsDbContext> options, ITenantContext tenant, IAuditActor? actor = null) : TenantDbContext(options, tenant, actor)
 {
     public DbSet<Contact> Contacts => Set<Contact>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema("contacts");
         var contact = modelBuilder.Entity<Contact>();
         contact.ToTable("contacts", table => table.HasCheckConstraint("CK_contacts_tenant_nonempty", "\"TenantId\" <> '00000000-0000-0000-0000-000000000000'::uuid"));

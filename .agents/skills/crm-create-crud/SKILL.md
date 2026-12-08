@@ -13,6 +13,6 @@ Read the [conventions](../../../api/AGENTS.md), feature specification and [refer
 - Map explicit permissions for each operation. All reads and writes go through the tenant DbContext; a record missing from the current tenant returns 404 even when its ID exists in another tenant.
 - Lists have validated pagination, a page-size limit and stable ordering. Apply the same tenant restriction to filters and total counts; map requested sorting to allowed fields.
 - Creation returns 201 with `Location`, reads/updates return 200, and successful deletion returns 204. Document additional domain failures in the specification and OpenAPI according to actual behavior.
-- Pass `CancellationToken` to queries and writes. Do not claim atomic save-and-publish behavior for the current InProcessEventBus; reliable business side effects require an Outbox.
+- Pass `CancellationToken` to queries and writes. Preserve the [transactional audit/source Outbox](../../../api/specs/audit-reliable-events.md) in TenantDbContext.SaveChanges. Do not publish after commit; Queued only confirms native handoff, and external effects need idempotent subscribers.
 
 Update the `.http` request file and API tests. Verify validation, list limits, 401/403 responses, protection against tenant overrides, and read/update/delete attempts against another tenant's record.

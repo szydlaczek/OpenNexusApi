@@ -1,5 +1,8 @@
 # OpenNexusApi: inicjalizacja platformy
 
+> Current delivery foundation: [Audit and reliable events](audit-reliable-events.md) adds persistent audit and PostgreSQL-backed Wolverine Outbox/Inbox over RabbitMQ. Earlier exclusions below describe the original scope. Redis caching remains unimplemented.
+
+
 Źródło: „Opis CRM w .NET.pdf”, w szczególności architektura i moduły (strony 1-3), JSONB i zdarzenia (5-7), multi-tenancy (7-8) oraz stack i kolejność prac (10).
 
 ## Decyzje

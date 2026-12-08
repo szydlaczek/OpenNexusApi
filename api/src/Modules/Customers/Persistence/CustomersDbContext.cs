@@ -1,3 +1,4 @@
+using OpenNexus.Platform.Core.Events;
 using Microsoft.EntityFrameworkCore;
 using OpenNexus.Modules.Customers.Domain;
 using OpenNexus.Platform.Core.MultiTenancy;
@@ -6,13 +7,14 @@ using OpenNexus.Platform.Persistence;
 namespace OpenNexus.Modules.Customers.Persistence;
 
 public sealed class CustomersDbContext(
-    DbContextOptions<CustomersDbContext> options, ITenantContext tenantContext)
-    : TenantDbContext(options, tenantContext)
+    DbContextOptions<CustomersDbContext> options, ITenantContext tenantContext, IAuditActor? actor = null)
+    : TenantDbContext(options, tenantContext, actor)
 {
     public DbSet<Customer> Customers => Set<Customer>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema("customers");
         var customer = modelBuilder.Entity<Customer>();
         customer.ToTable("customers", table => table.HasCheckConstraint(
