@@ -26,6 +26,7 @@ public sealed class MetadataModule : IModule
         services.AddSingleton<EntityMetadataRegistry>();
         services.AddScoped<ICustomFieldService, CustomFieldService>();
         services.AddScoped<FieldDefinitionAccess>();
+        services.AddScoped<IValidator<GetEntityOperationsQuery>, GetEntityOperationsValidator>();
         services.AddScoped<IValidator<CreateFieldInput>, CreateFieldValidator>();
         services.AddScoped<IValidator<UpdateFieldInput>, UpdateFieldValidator>();
         services.AddInputValidation<CreateFieldCommand, CreateFieldInput>();

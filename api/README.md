@@ -273,6 +273,7 @@ Supported entity types are `customers.customer`, `contacts.contact`, `activities
 | --- | --- | --- |
 | GET | `/api/metadata/entities` | Active membership; lists only entities the caller can read |
 | GET | `/api/metadata/entities/{entityType}` | Registered entity's read permission |
+| GET | `/api/metadata/entities/{entityType}/operations` | Registered entity's read permission; operation definitions and current permission flags |
 | GET | `/api/custom-field-definitions?entityType=customers.customer` | `metadata.fields.read` |
 | GET | `/api/custom-field-definitions/{id}` | `metadata.fields.read` |
 | POST | `/api/custom-field-definitions` | `metadata.fields.create` |
@@ -313,6 +314,45 @@ The response contains the definition `id` and `version` (initially 1). Keys are 
 Choices support 1-100 distinct nonblank strings, each up to 100 characters. `required` rejects missing/null values, blank text and empty multiple-choice selections. Optional fields permit null. Values are not converted from strings to numbers or booleans. Value errors return HTTP 400 validation Problem Details with keys such as `CustomFields.nip`. Top-level duplicate custom field keys are rejected.
 
 Fetch `/api/metadata/entities/customers.customer` to obtain built-in fields (including type, required/read-only state, length/format and status choices), active custom fields, their validation settings and `isSchemaConfigured`. Custom fields also expose `canWrite`, which describes field-level grants; the caller still needs the relevant Customers operation permission. Hidden field definitions are omitted from this form metadata.
+
+### Operation capabilities (META-02)
+
+The full entity response also includes `capabilityScope: "entity"` and `operations`. GET `/api/metadata/entities/{entityType}/operations` returns only `{entityType,scope:"entity",operations}` without querying field definitions or business records. The six registered types are Customers, Contacts, Activities, Opportunities, Quotes and Orders. Directory and Sales pipelines are not registered entities.
+
+Each operation describes its stable `key`, `httpMethod`, `route`, unconditional `requiredPermissions`, current `isGranted`, `expectedVersionLocation`, `allowedRecordStatuses`, `initialStatuses`, `transitions`, `conditionalPermissions` and `constraints`. CRUD keys are `list/get/create/update/delete`; Sales adds `transition`, and Quotes also add `convert`. Mutations identify the actual version location: `body.expectedVersion` or `query.expectedVersion`.
+
+For example, the Quote update entry contains:
+
+```json
+{
+  "key": "update",
+  "httpMethod": "PUT",
+  "route": "/api/sales/quotes/{id}",
+  "requiredPermissions": ["sales.quotes.update", "customers.read"],
+  "isGranted": true,
+  "expectedVersionLocation": "body.expectedVersion",
+  "allowedRecordStatuses": ["Draft"],
+  "initialStatuses": [],
+  "transitions": [],
+  "conditionalPermissions": [
+    { "condition": "opportunity-selected", "requiredPermissions": ["sales.opportunities.read"], "isGranted": false }
+  ],
+  "constraints": ["custom-fields", "references"]
+}
+```
+
+`isGranted` reports current unconditional permission prerequisites. A false conditional flag matters when that condition applies. It is not a verdict on a particular record/payload: a Sent quote still rejects editing, and a converted Draft order still rejects deletion. Combine the operation grant with readable Custom Field `canWrite` flags, conditional prerequisites and record rules; execution always checks again and may return 400/403/404/409. No record ID or tenant override is used by discovery.
+
+| Condition | Applies when |
+| --- | --- |
+| `customer-selected`, `contact-selected`, `opportunity-selected` | The corresponding reference is supplied/retained on create/update |
+| `contact-filter` | Filtering Opportunities by contactId |
+| `reopening` | Reopening an Opportunity to Open, requiring pipeline read |
+| `new-conversion-customer`, `new-conversion-opportunity` | Creating a new order from the quote's customer/optional opportunity; successful conversion replay retains its existing access rules |
+
+Status graphs come from the Domain definitions also used by aggregate methods. Activity and Customer status changes use normal PUT; Sales lifecycle changes use the status endpoint. Quote Accepted→Converted belongs only to `convert`. Allowed transitions remain subject to validity dates, Lost reasons, selected stages, Custom Fields, references, conversion history/replay and current versions. Constraint codes name these extra checks without exposing record-specific decisions or hidden field names.
+
+Supported operations remain visible with false flags for readable entities. Unreadable entities return 403 and are absent from entity summaries; unknown types return 404. Responses use `Cache-Control: no-store`; grant changes take effect on the next request with the same JWT. Discovery writes no audit/events and needs no schema migration. Details and acceptance evidence: [entity capabilities](specs/entity-capabilities.md).
 
 ### Field permissions and updates
 

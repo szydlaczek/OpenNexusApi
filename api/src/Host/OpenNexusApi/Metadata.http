@@ -101,3 +101,15 @@ Content-Type: application/json
 ### Archive without deleting stored values; use latest version
 DELETE {{host}}/api/custom-field-definitions/{{fieldId}}?expectedVersion={{fieldVersion}}
 Authorization: Bearer {{token}}
+
+### Entity-level operation grants, version inputs and constraints; no record verdict is returned
+GET {{host}}/api/metadata/entities/customers.customer/operations
+Authorization: Bearer {{token}}
+
+### Activity initial states and transitions carried by the normal PUT operation
+GET {{host}}/api/metadata/entities/activities.activity/operations
+Authorization: Bearer {{token}}
+
+### Quote status graph and separate conversion operation, including conditional lookup grants
+GET {{host}}/api/metadata/entities/sales.quote/operations
+Authorization: Bearer {{token}}

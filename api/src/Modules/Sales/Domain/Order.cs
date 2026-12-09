@@ -5,6 +5,11 @@ namespace OpenNexus.Modules.Sales.Domain;
 
 public sealed class Order : TenantEntity, IAggregateRoot
 {
+    public static IReadOnlyList<string> EditableStatuses { get; } = Array.AsReadOnly(new[] { "Draft" });
+    public static IReadOnlyList<StatusTransition> StatusTransitions { get; } = Array.AsReadOnly(new StatusTransition[]
+    {
+        new("Draft", "Confirmed"), new("Draft", "Cancelled"), new("Confirmed", "Completed"), new("Confirmed", "Cancelled")
+    });
     private JsonDocument _customFields = JsonDocument.Parse("{}");
     private JsonDocument _lines = JsonDocument.Parse("[]");
     public string Number { get; private set; } = "";
@@ -38,20 +43,15 @@ public sealed class Order : TenantEntity, IAggregateRoot
         string currency, IEnumerable<SalesLine> lines, JsonElement? fields)
     {
         SalesRules.Version(Version, expectedVersion);
-        if (Status != "Draft") SalesRules.Conflict("document_locked", "Only Draft document content can be edited.");
+        if (!EditableStatuses.Contains(Status)) SalesRules.Conflict("document_locked", "Only Draft document content can be edited.");
         Configure(title, customerId, opportunityId, currency, lines, fields);
         Version++;
     }
     public void Transition(long expectedVersion, string status, string? reason = null)
     {
         SalesRules.Version(Version, expectedVersion);
-        var allowed = Status switch
-        {
-            "Draft" => status is "Confirmed" or "Cancelled",
-            "Confirmed" => status is "Completed" or "Cancelled",
-            _ => false
-        };
-        if (!allowed) SalesRules.Conflict("order_transition", "The requested order transition is not allowed.");
+        if (!StatusTransitions.Contains(new StatusTransition(Status, status)))
+            SalesRules.Conflict("order_transition", "The requested order transition is not allowed.");
         var details = SalesRules.OptionalText(reason, 1000, "status_reason");
         Status = status; StatusReason = details; StatusChangedAt = DateTimeOffset.UtcNow; Version++;
     }
@@ -59,7 +59,7 @@ public sealed class Order : TenantEntity, IAggregateRoot
     public void EnsureDeletable(long expectedVersion)
     {
         SalesRules.Version(Version, expectedVersion);
-        if (Status != "Draft") SalesRules.Conflict("document_locked", "Only Draft documents can be deleted.");
+        if (!EditableStatuses.Contains(Status)) SalesRules.Conflict("document_locked", "Only Draft documents can be deleted.");
         if (SourceQuoteId is not null) SalesRules.Conflict("conversion_history", "Orders converted from quotes must be retained; cancel the order instead.");
     }
     private void Configure(string title, Guid customerId, Guid? opportunityId, string currency,

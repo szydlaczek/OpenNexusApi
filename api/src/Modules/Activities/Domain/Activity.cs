@@ -8,6 +8,13 @@ public enum ActivityStatus { Planned, InProgress, Completed, Cancelled }
 
 public sealed class Activity : TenantEntity, IAggregateRoot
 {
+    public static IReadOnlyList<string> InitialStatuses { get; } = Array.AsReadOnly(new[] { "Planned", "InProgress" });
+    public static IReadOnlyList<StatusTransition> StatusTransitions { get; } = Array.AsReadOnly(new StatusTransition[]
+    {
+        new("Planned", "InProgress"), new("Planned", "Completed"), new("Planned", "Cancelled"),
+        new("InProgress", "Planned"), new("InProgress", "Completed"), new("InProgress", "Cancelled"),
+        new("Completed", "Planned"), new("Cancelled", "Planned")
+    });
     private JsonDocument _customFields = JsonDocument.Parse("{}");
     public string Subject { get; private set; } = string.Empty;
     public string? Description { get; private set; }
@@ -28,7 +35,7 @@ public sealed class Activity : TenantEntity, IAggregateRoot
         string? description = null, Guid? customerId = null, Guid? contactId = null, DateTimeOffset? dueAt = null,
         DateTimeOffset? startsAt = null, DateTimeOffset? endsAt = null, JsonElement? customFields = null)
     {
-        if (status is not ("Planned" or "InProgress")) throw Invalid("New activities must start Planned or InProgress.");
+        if (!InitialStatuses.Contains(status)) throw Invalid("New activities must start Planned or InProgress.");
         var activity = new Activity(tenantId);
         activity.Configure(subject, kind, status, description, customerId, contactId, dueAt, startsAt, endsAt, customFields);
         return activity;
@@ -52,7 +59,7 @@ public sealed class Activity : TenantEntity, IAggregateRoot
             throw Invalid("Kind must be Task, Note, Call or Meeting.");
         if (!Enum.TryParse<ActivityStatus>(status, out var parsedStatus) || !Enum.IsDefined(parsedStatus) || status != parsedStatus.ToString())
             throw Invalid("Status must be Planned, InProgress, Completed or Cancelled.");
-        if (Status is ActivityStatus.Completed or ActivityStatus.Cancelled && parsedStatus != Status && parsedStatus != ActivityStatus.Planned)
+        if (parsedStatus != Status && !StatusTransitions.Contains(new StatusTransition(Status.ToString(), parsedStatus.ToString())))
             throw new DomainException("invalid_activity_transition", "Reopen a terminal activity to Planned before moving to another state.");
         if (description is { Length: > 4000 } || customerId is not null && contactId is not null ||
             endsAt is not null && (startsAt is null || endsAt < startsAt))

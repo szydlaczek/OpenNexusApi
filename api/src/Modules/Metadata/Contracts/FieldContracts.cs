@@ -20,4 +20,13 @@ public sealed record FieldDefinitionResponse(Guid Id, string EntityType, string 
 }
 public sealed record EntitySummaryResponse(string EntityType, string Module, string Label);
 public sealed record EntityMetadataResponse(string EntityType, string Module, string Label, IReadOnlyList<BuiltInFieldMetadata> Fields,
-    bool IsSchemaConfigured, IReadOnlyList<CustomFieldMetadata> CustomFields);
+    bool IsSchemaConfigured, IReadOnlyList<CustomFieldMetadata> CustomFields,
+    IReadOnlyList<OperationCapabilityResponse> Operations, string CapabilityScope = "entity");
+
+public sealed record ConditionalPermissionCapability(string Condition, IReadOnlyList<string> RequiredPermissions, bool IsGranted);
+public sealed record OperationCapabilityResponse(string Key, string HttpMethod, string Route,
+    IReadOnlyList<string> RequiredPermissions, bool IsGranted, string? ExpectedVersionLocation,
+    IReadOnlyList<string> AllowedRecordStatuses, IReadOnlyList<string> InitialStatuses,
+    IReadOnlyList<OperationTransitionMetadata> Transitions,
+    IReadOnlyList<ConditionalPermissionCapability> ConditionalPermissions, IReadOnlyList<string> Constraints);
+public sealed record EntityOperationsResponse(string EntityType, string Scope, IReadOnlyList<OperationCapabilityResponse> Operations);

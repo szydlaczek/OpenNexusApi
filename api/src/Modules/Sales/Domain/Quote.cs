@@ -5,6 +5,12 @@ namespace OpenNexus.Modules.Sales.Domain;
 
 public sealed class Quote : TenantEntity, IAggregateRoot
 {
+    public static IReadOnlyList<string> EditableStatuses { get; } = Array.AsReadOnly(new[] { "Draft" });
+    public static IReadOnlyList<StatusTransition> StatusTransitions { get; } = Array.AsReadOnly(new StatusTransition[]
+    {
+        new("Draft", "Sent"), new("Sent", "Draft"), new("Sent", "Accepted"), new("Sent", "Rejected"), new("Sent", "Expired")
+    });
+    public static StatusTransition ConversionTransition { get; } = new("Accepted", "Converted");
     private JsonDocument _customFields = JsonDocument.Parse("{}");
     private JsonDocument _lines = JsonDocument.Parse("[]");
     public string Number { get; private set; } = "";
@@ -37,20 +43,15 @@ public sealed class Quote : TenantEntity, IAggregateRoot
         string currency, IEnumerable<SalesLine> lines, JsonElement? fields, DateOnly? validUntil = null)
     {
         SalesRules.Version(Version, expectedVersion);
-        if (Status != "Draft") SalesRules.Conflict("document_locked", "Only Draft document content can be edited.");
+        if (!EditableStatuses.Contains(Status)) SalesRules.Conflict("document_locked", "Only Draft document content can be edited.");
         Configure(title, customerId, opportunityId, currency, lines, fields, validUntil);
         Version++;
     }
     public void Transition(long expectedVersion, string status, string? reason = null)
     {
         SalesRules.Version(Version, expectedVersion);
-        var allowed = Status switch
-        {
-            "Draft" => status == "Sent",
-            "Sent" => status is "Draft" or "Accepted" or "Rejected" or "Expired",
-            _ => false
-        };
-        if (!allowed) SalesRules.Conflict("quote_transition", "The requested quote transition is not allowed.");
+        if (!StatusTransitions.Contains(new StatusTransition(Status, status)))
+            SalesRules.Conflict("quote_transition", "The requested quote transition is not allowed.");
         var expired = ValidUntil is { } until && until < DateOnly.FromDateTime(DateTime.UtcNow);
         if ((status is "Sent" or "Accepted") && expired)
             SalesRules.Conflict("quote_expired", "The quote validity date has passed.");
@@ -63,14 +64,14 @@ public sealed class Quote : TenantEntity, IAggregateRoot
     public void MarkConverted(long expectedVersion)
     {
         SalesRules.Version(Version, expectedVersion);
-        if (Status != "Accepted") SalesRules.Conflict("quote_not_accepted", "Only an accepted quote can become an order.");
-        Status = "Converted"; StatusChangedAt = DateTimeOffset.UtcNow; Version++;
+        if (Status != ConversionTransition.From) SalesRules.Conflict("quote_not_accepted", "Only an accepted quote can become an order.");
+        Status = ConversionTransition.To; StatusChangedAt = DateTimeOffset.UtcNow; Version++;
     }
 
     public void EnsureDeletable(long expectedVersion)
     {
         SalesRules.Version(Version, expectedVersion);
-        if (Status != "Draft") SalesRules.Conflict("document_locked", "Only Draft documents can be deleted.");
+        if (!EditableStatuses.Contains(Status)) SalesRules.Conflict("document_locked", "Only Draft documents can be deleted.");
     }
     private void Configure(string title, Guid customerId, Guid? opportunityId, string currency,
         IEnumerable<SalesLine> lines, JsonElement? fields, DateOnly? validUntil)

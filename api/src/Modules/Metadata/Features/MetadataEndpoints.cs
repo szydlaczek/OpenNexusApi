@@ -13,6 +13,11 @@ internal static class MetadataEndpoints
     public static void Map(IEndpointRouteBuilder endpoints)
     {
         var metadata = endpoints.MapGroup("/api/metadata/entities").WithTags("Metadata").RequireAuthorization();
+        metadata.AddEndpointFilter(async (context, next) =>
+        {
+            context.HttpContext.Response.Headers.CacheControl = "no-store";
+            return await next(context);
+        });
         metadata.MapGet("", async (IMessageBus bus, CancellationToken ct) => Results.Ok(await bus.InvokeAsync<IReadOnlyList<EntitySummaryResponse>>(new ListEntitiesQuery(), ct)))
             .WithName("ListEntityMetadata").Produces<IReadOnlyList<EntitySummaryResponse>>();
         metadata.MapGet("/{entityType}", async (string entityType, IMessageBus bus, CancellationToken ct) =>
@@ -20,6 +25,11 @@ internal static class MetadataEndpoints
             var result = await bus.InvokeAsync<EntityMetadataResponse?>(new GetEntityMetadataQuery(entityType), ct);
             return result is null ? Results.NotFound() : Results.Ok(result);
         }).WithName("GetEntityMetadata").Produces<EntityMetadataResponse>().Produces(404);
+        metadata.MapGet("/{entityType}/operations", async (string entityType, IMessageBus bus, CancellationToken ct) =>
+        {
+            var result = await bus.InvokeAsync<EntityOperationsResponse?>(new GetEntityOperationsQuery(entityType), ct);
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        }).WithName("GetEntityOperations").Produces<EntityOperationsResponse>().Produces(404).Produces(401).Produces(403).ProducesValidationProblem();
 
         var definitions = endpoints.MapGroup("/api/custom-field-definitions").WithTags("Custom field definitions");
         definitions.MapGet("", async (string entityType, IMessageBus bus, CancellationToken ct, int page = 1, int pageSize = 20, bool includeArchived = false) =>

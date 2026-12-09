@@ -78,6 +78,7 @@ Setup and examples: [backend guide](api/README.md) and [Directory.http](api/src/
 ### Metadata & Custom Fields
 
 - Code-registered entity metadata for future dynamic forms, starting with `customers.customer`.
+- Operation discovery for six registered entities, with current permission flags, conditional prerequisites, version inputs and Domain-backed status transitions; see [META-02](api/specs/entity-capabilities.md).
 - Tenant-specific field definitions with labels, descriptions, display order and validation settings.
 - Text, integer, decimal, boolean, ISO date, single choice and multiple choice types.
 - Required fields, text length, numeric bounds and configured choices validated on customer writes.
@@ -211,6 +212,7 @@ Before using business endpoints, [configure the first administrator and create a
 | GET | `/api/events`, `/api/events/{id}` | Delivery state |
 | POST | `/api/events/{id}/retry` | Replay an unreceived queued/failed event |
 | GET | `/api/metadata/entities`, `/api/metadata/entities/{entityType}` | Readable entity and form metadata |
+| GET | `/api/metadata/entities/{entityType}/operations` | Operation definitions, current permission prerequisites and lifecycle/version metadata |
 | GET / POST | `/api/custom-field-definitions` | List / create tenant field definitions |
 | GET / PUT / DELETE | `/api/custom-field-definitions/{id}` | Read / versioned update / archive a field |
 

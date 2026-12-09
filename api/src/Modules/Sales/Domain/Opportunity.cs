@@ -5,6 +5,11 @@ namespace OpenNexus.Modules.Sales.Domain;
 
 public sealed class Opportunity : TenantEntity, IAggregateRoot
 {
+    public static IReadOnlyList<string> EditableStatuses { get; } = Array.AsReadOnly(new[] { "Open" });
+    public static IReadOnlyList<StatusTransition> StatusTransitions { get; } = Array.AsReadOnly(new StatusTransition[]
+    {
+        new("Open", "Won"), new("Open", "Lost"), new("Won", "Open"), new("Lost", "Open")
+    });
     private JsonDocument _customFields = JsonDocument.Parse("{}");
     public string Title { get; private set; } = "";
     public string? Description { get; private set; }
@@ -35,7 +40,7 @@ public sealed class Opportunity : TenantEntity, IAggregateRoot
         int probability, Guid? customerId, decimal amount, string currency, DateOnly? expectedCloseOn, JsonElement? fields, Guid? contactId = null)
     {
         SalesRules.Version(Version, expectedVersion);
-        if (Status != "Open") SalesRules.Conflict("opportunity_closed", "Reopen the opportunity before editing.");
+        if (!EditableStatuses.Contains(Status)) SalesRules.Conflict("opportunity_closed", "Reopen the opportunity before editing.");
         Configure(title, description, pipelineId, stageId, probability, customerId, amount, currency, expectedCloseOn, fields, contactId);
         Version++;
     }
@@ -43,7 +48,7 @@ public sealed class Opportunity : TenantEntity, IAggregateRoot
     {
         SalesRules.Version(Version, expectedVersion);
         if (status is not ("Open" or "Won" or "Lost")) SalesRules.Invalid("status", "Use Open, Won or Lost.");
-        if (status == Status || Status != "Open" && status != "Open")
+        if (!StatusTransitions.Contains(new StatusTransition(Status, status)))
             SalesRules.Conflict("opportunity_transition", "Close an open opportunity or explicitly reopen a closed opportunity.");
         if (selectedStageProbability is < 0 or > 100) SalesRules.Invalid("probability", "Probability must be 0-100.");
         var lostReason = status == "Lost" ? DomainRules.Text(reason, 1000, "lost_reason") : null;
@@ -55,7 +60,7 @@ public sealed class Opportunity : TenantEntity, IAggregateRoot
     public void EnsureDeletable(long expectedVersion)
     {
         SalesRules.Version(Version, expectedVersion);
-        if (Status != "Open") SalesRules.Conflict("opportunity_closed", "Closed opportunities cannot be deleted.");
+        if (!EditableStatuses.Contains(Status)) SalesRules.Conflict("opportunity_closed", "Closed opportunities cannot be deleted.");
     }
     private void Configure(string title, string? description, Guid pipelineId, Guid stageId, int probability,
         Guid? customerId, decimal amount, string currency, DateOnly? expectedCloseOn, JsonElement? fields, Guid? contactId)

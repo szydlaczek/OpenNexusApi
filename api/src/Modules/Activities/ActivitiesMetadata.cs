@@ -1,4 +1,7 @@
 using OpenNexus.Modules.Activities.Permissions;
+using OpenNexus.Modules.Activities.Domain;
+using OpenNexus.Modules.Customers.PublicContracts;
+using OpenNexus.Modules.Contacts.PublicContracts;
 using OpenNexus.Platform.Core.Metadata;
 
 namespace OpenNexus.Modules.Activities;
@@ -14,5 +17,16 @@ public static class ActivitiesMetadata
          new("dueAt", "Due at", "DateTime", Format: "date-time"), new("startsAt", "Starts at", "DateTime", Format: "date-time"),
          new("endsAt", "Ends at", "DateTime", Format: "date-time"), new("completedAt", "Completed at", "DateTime", ReadOnly: true, Format: "date-time"),
          new("version", "Version", "Integer", true, true), new("createdAt", "Created at", "DateTime", true, true, Format: "date-time"),
-         new("updatedAt", "Updated at", "DateTime", true, true, Format: "date-time")]);
+         new("updatedAt", "Updated at", "DateTime", true, true, Format: "date-time")], Operations);
+    private static IReadOnlyList<EntityOperationMetadata> Operations => EntityOperationDefinitions.Crud("/api/activities",
+        ActivityPermissions.Read, ActivityPermissions.Create, ActivityPermissions.Update, ActivityPermissions.Delete)
+        .Select(operation => operation.Key switch
+        {
+            "create" => operation with { InitialStatuses = Activity.InitialStatuses, ConditionalPermissions = ReferencePermissions },
+            "update" => operation with { AllowedRecordStatuses = Enum.GetNames<ActivityStatus>(), ConditionalPermissions = ReferencePermissions,
+                Transitions = Activity.StatusTransitions.Select(t => new OperationTransitionMetadata(t.From, t.To)).ToArray() },
+            _ => operation
+        }).ToArray();
+    private static IReadOnlyList<ConditionalOperationPermission> ReferencePermissions =>
+        [new("customer-selected", [CustomerReferences.ReadPermission]), new("contact-selected", [ContactReferences.ReadPermission])];
 }

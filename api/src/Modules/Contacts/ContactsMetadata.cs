@@ -1,4 +1,5 @@
 using OpenNexus.Modules.Contacts.Permissions;
+using OpenNexus.Modules.Customers.PublicContracts;
 using OpenNexus.Platform.Core.Metadata;
 
 namespace OpenNexus.Modules.Contacts;
@@ -12,5 +13,13 @@ public static class ContactsMetadata
          new("phone", "Phone", "Text", MaxLength: 50), new("jobTitle", "Job title", "Text", MaxLength: 100),
          new("customerId", "Customer", "Guid", Format: "uuid"), new("isActive", "Active", "Boolean", true),
          new("version", "Version", "Integer", true, true), new("createdAt", "Created at", "DateTime", true, true, Format: "date-time"),
-         new("updatedAt", "Updated at", "DateTime", true, true, Format: "date-time")]);
+         new("updatedAt", "Updated at", "DateTime", true, true, Format: "date-time")], Operations);
+    private static IReadOnlyList<EntityOperationMetadata> Operations => EntityOperationDefinitions.Crud("/api/contacts",
+        ContactPermissions.Read, ContactPermissions.Create, ContactPermissions.Update, ContactPermissions.Delete)
+        .Select(operation => operation.Key switch
+        {
+            "create" or "update" => operation with { ConditionalPermissions = [new("customer-selected", [CustomerReferences.ReadPermission])] },
+            "delete" => operation with { Constraints = ["references"] },
+            _ => operation
+        }).ToArray();
 }
