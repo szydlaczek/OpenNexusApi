@@ -2,6 +2,7 @@ using FluentValidation;
 using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
 using OpenNexus.Modules.Customers.PublicContracts;
+using OpenNexus.Modules.Contacts.PublicContracts;
 using OpenNexus.Modules.Sales.Domain;
 using OpenNexus.Modules.Sales.Permissions;
 using OpenNexus.Modules.Sales.Persistence;
@@ -12,7 +13,7 @@ using OpenNexus.Platform.Core.Security;
 namespace OpenNexus.Modules.Sales.Services;
 
 public sealed class SalesOperations(SalesDbContext db, ITenantContext tenant, ICurrentUser user,
-    IUserAccessService access, ICustomerLookup customers)
+    IUserAccessService access, ICustomerLookup customers, IContactLookup contacts)
 {
     public async Task RequireAsync(CancellationToken ct, params string[] permissions)
     {
@@ -24,6 +25,14 @@ public sealed class SalesOperations(SalesDbContext db, ITenantContext tenant, IC
         if (id is null) return;
         await RequireAsync(ct, CustomerReferences.ReadPermission);
         if (!await customers.ExistsAsync(id.Value, ct)) Unavailable("CustomerId", "The selected customer is unavailable in this tenant.");
+    }
+    public async Task ContactAsync(Guid? id, Guid? customerId, CancellationToken ct)
+    {
+        if (id is null) return;
+        await RequireAsync(ct, ContactReferences.ReadPermission);
+        var contact = await contacts.FindAsync(id.Value, ct);
+        if (contact is null || !OpportunityContactPolicy.MatchesCustomer(customerId, contact.CustomerId))
+            Unavailable("ContactId", "The selected contact is unavailable for this customer in this tenant.");
     }
     public async Task DocumentReferencesAsync(Guid customerId, Guid? opportunityId, string currency, CancellationToken ct)
     {

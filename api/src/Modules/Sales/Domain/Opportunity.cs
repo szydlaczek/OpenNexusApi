@@ -11,6 +11,7 @@ public sealed class Opportunity : TenantEntity, IAggregateRoot
     public Guid PipelineId { get; private set; }
     public Guid StageId { get; private set; }
     public Guid? CustomerId { get; private set; }
+    public Guid? ContactId { get; private set; }
     public decimal Amount { get; private set; }
     public string Currency { get; private set; } = "";
     public int Probability { get; private set; }
@@ -24,18 +25,18 @@ public sealed class Opportunity : TenantEntity, IAggregateRoot
     private Opportunity(Guid tenantId) : base(tenantId) { }
 
     public static Opportunity Create(Guid tenantId, string title, string? description, Guid pipelineId, Guid stageId,
-        int probability, Guid? customerId, decimal amount, string currency, DateOnly? expectedCloseOn, JsonElement? fields)
+        int probability, Guid? customerId, decimal amount, string currency, DateOnly? expectedCloseOn, JsonElement? fields, Guid? contactId = null)
     {
         var opportunity = new Opportunity(tenantId);
-        opportunity.Configure(title, description, pipelineId, stageId, probability, customerId, amount, currency, expectedCloseOn, fields);
+        opportunity.Configure(title, description, pipelineId, stageId, probability, customerId, amount, currency, expectedCloseOn, fields, contactId);
         return opportunity;
     }
     public void Update(long expectedVersion, string title, string? description, Guid pipelineId, Guid stageId,
-        int probability, Guid? customerId, decimal amount, string currency, DateOnly? expectedCloseOn, JsonElement? fields)
+        int probability, Guid? customerId, decimal amount, string currency, DateOnly? expectedCloseOn, JsonElement? fields, Guid? contactId = null)
     {
         SalesRules.Version(Version, expectedVersion);
         if (Status != "Open") SalesRules.Conflict("opportunity_closed", "Reopen the opportunity before editing.");
-        Configure(title, description, pipelineId, stageId, probability, customerId, amount, currency, expectedCloseOn, fields);
+        Configure(title, description, pipelineId, stageId, probability, customerId, amount, currency, expectedCloseOn, fields, contactId);
         Version++;
     }
     public void Transition(long expectedVersion, string status, string? reason, int selectedStageProbability)
@@ -57,18 +58,27 @@ public sealed class Opportunity : TenantEntity, IAggregateRoot
         if (Status != "Open") SalesRules.Conflict("opportunity_closed", "Closed opportunities cannot be deleted.");
     }
     private void Configure(string title, string? description, Guid pipelineId, Guid stageId, int probability,
-        Guid? customerId, decimal amount, string currency, DateOnly? expectedCloseOn, JsonElement? fields)
+        Guid? customerId, decimal amount, string currency, DateOnly? expectedCloseOn, JsonElement? fields, Guid? contactId)
     {
         var text = DomainRules.Text(title, 200, "opportunity_title");
         var details = SalesRules.OptionalText(description, 4000, "description");
         DomainRules.Identifier(pipelineId, "pipeline_id"); DomainRules.Identifier(stageId, "stage_id");
         SalesRules.OptionalId(customerId, "customer_id");
+        SalesRules.OptionalId(contactId, "contact_id");
+        if (contactId is not null && customerId is null)
+            SalesRules.Invalid("contact_customer_required", "Select a customer before selecting a contact.");
         if (probability is < 0 or > 100) SalesRules.Invalid("probability", "Probability must be 0-100.");
         var value = SalesRules.Number(amount, 0, 1_000_000_000_000m, 2, "amount");
         var code = SalesRules.Currency(currency);
         var json = SalesRules.Fields(fields);
         Title = text; Description = details; PipelineId = pipelineId; StageId = stageId;
-        Probability = probability; CustomerId = customerId; Amount = value; Currency = code;
+        Probability = probability; CustomerId = customerId; ContactId = contactId; Amount = value; Currency = code;
         ExpectedCloseOn = expectedCloseOn; _customFields = json;
     }
+}
+
+public static class OpportunityContactPolicy
+{
+    public static bool MatchesCustomer(Guid? customerId, Guid? contactCustomerId) =>
+        customerId is not null && customerId == contactCustomerId;
 }

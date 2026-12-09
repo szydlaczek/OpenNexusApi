@@ -2,6 +2,8 @@
 
 Status: completed. Owner: Sales bounded context.
 
+Follow-up: [SAL-02](opportunity-contacts.md) adds an optional primary contact per opportunity, contact filtering, public-contract lookups and tenant/customer consistency protection. The original delivery scope and results below are historical where these additions differ.
+
 ## Goal, decisions and scope
 
 The user explicitly selected both CRM opportunities/pipelines and quotes/orders. Deliver an API-only first Sales module using the existing DDD, Wolverine, Directory grants, Metadata/Custom Fields and transactional audit/Outbox foundations. Commit only after the entire scope and verification are complete; if work/token budget is exhausted, leave uncommitted changes with an honest status.

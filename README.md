@@ -49,6 +49,7 @@ Usage and examples: [backend guide](api/README.md#contacts-and-activities) and [
 
 - Configurable pipelines and ordered stages with probability, archival and versioned edits.
 - Opportunities with estimated value/currency, expected close date and Open/Won/Lost lifecycle.
+- Optional primary contact per opportunity, matching its customer and tenant, with authorized filtering and database protection against contact reassignment/deletion.
 - Quotes and orders with manual service/product lines, discounts, supplied tax rates and server-calculated totals.
 - Transactional per-tenant/type/year numbers, optimistic concurrency and protected commercial states.
 - Atomic, idempotent conversion of an accepted quote to one order, including audit and source events.

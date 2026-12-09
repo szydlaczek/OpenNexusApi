@@ -12,6 +12,7 @@ public static class SalesMetadata
         [new("id", "ID", "Guid", true, true), new("title", "Title", "Text", true, MaxLength: 200),
          new("description", "Description", "Text", MaxLength: 4000), new("pipelineId", "Pipeline", "Guid", true),
          new("stageId", "Stage", "Guid", true), new("customerId", "Customer", "Guid"),
+         new("contactId", "Primary contact", "Guid"),
          new("amount", "Amount", "Decimal", true), new("currency", "Currency", "Select", true, Options: SalesRules.Currencies),
          new("probability", "Probability", "Integer", true, true),
          new("status", "Status", "Select", true, true, Options: ["Open", "Won", "Lost"]),

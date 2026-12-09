@@ -6,9 +6,9 @@ This is the shared, living plan for this repository. Read it before planning wor
 
 ## Current focus
 
-**CUST-01 is Done.** Customers edits/deletes now require optimistic versions, preserving Custom Fields, tenant isolation, references and audit. See [the specification and verification](api/specs/customer-concurrency.md). No implementation item is currently in progress.
+**SAL-02 is Done.** Opportunities now support one optional primary contact with matching tenant/customer, public-contract lookups, authorized filtering and database reference protection. See [the specification and verification](api/specs/opportunity-contacts.md). No implementation item is currently in progress.
 
-**Next recommended item: SAL-02 — opportunity/contact links.** Follow it with META-02 before integrations; these remain Planned until requested.
+**Next recommended item: META-02 — operation and capability metadata.** It remains Planned until requested; the original API foundations are ready for this remaining metadata gap before integrations.
 
 Directory's tenants, profiles, memberships, roles, current database permissions and access-revocation tests already exist. Do not recreate that MVP when the user asks to continue Directory work.
 
@@ -32,7 +32,7 @@ Keep this roadmap and future additions in English. Update it for each relevant i
 | 2. Metadata & Custom Fields | Partial | Entity/field registry, typed tenant definitions, validation, field grants, redaction, protected-value preservation and scalar filters | META-02: explicit operation/capability metadata |
 | 3. Contacts & Activities | Done — MVP | Contacts linked to customers; tasks, notes, calls and meetings linked to a customer or contact, lifecycle, dates and Custom Fields | Broader timeline/assignment/reminder features are extensions |
 | 4. Audit & reliable events | Done — MVP | Append-only audit metadata, transactional source Outbox, PostgreSQL-backed Wolverine inbox/outbox, RabbitMQ, retry, deduplication and replay; Directory and Customers optimistic versions complete | Before/after values and delivery monitoring/retention are AUD-02/AUD-03 extensions |
-| 5. Sales | Partial | Pipelines, stages, opportunities, values/customer links; additionally quotes, orders and idempotent conversion | SAL-02: opportunity/contact links |
+| 5. Sales | Done — MVP | Pipelines, stages, opportunities, values/customer/primary-contact links; additionally quotes, orders and idempotent conversion | Catalog pricing, payments, fulfillment, invoices and automation are SAL-03 extensions |
 | 6. Integrations & search | Planned | Reliable event delivery and an Outbox background worker provide a foundation; Redis is provisioned | API keys, webhooks, integration jobs, cross-module search and application caching |
 | 7. Module generators | Partial | English project skills and architecture tests are available | Actual project/module/feature templates and generators |
 
@@ -47,16 +47,16 @@ Keep this roadmap and future additions in English. Update it for each relevant i
 | CRM-01 | Contacts and Activities API with lifecycle, versions and customer/contact references | [Specification](api/specs/contacts-activities.md); commit `bfddb55` |
 | AUD-01 | Transactional audit/source events and durable Wolverine/RabbitMQ delivery | [Specification](api/specs/audit-reliable-events.md); commit `61c9870` |
 | SAL-01 | Pipeline/stage configuration, opportunities, quotes/orders, calculations, numbering and conversion | [Specification](api/specs/sales.md); commit `da1c811` |
+| SAL-02 | One optional primary contact per opportunity, current lookup/filter grants, matching customer/tenant, restrictive reference FK and migration preservation | [Specification](api/specs/opportunity-contacts.md), [API/PostgreSQL tests](api/tests/OpenNexusApi.Tests/Integration/OpportunityContactsTests.cs), [domain tests](api/tests/OpenNexusApi.Tests/Unit/OpportunityContactTests.cs) |
 | ARCH-01 | Module/Domain/public-contract dependency checks and reusable project instructions | [Architecture tests](api/tests/OpenNexusApi.Tests/Architecture/DependencyTests.cs), [skill catalog](api/AGENTS.md) |
 
-Last verified application baseline: CUST-01 (this change), 2026-12-09. Final Release suite: **279 passed, 0 failed, 0 skipped**, including 31 new Customer cases; solution build: zero warnings/errors; all seven EF model checks passed. Customer migration SQL and populated backfill were verified, then applied only to the verified local Compose database. Five incoming Customers foreign keys remain present. Local API liveness/readiness and OpenAPI returned 200; anonymous `/api/customers` returned 401. Smoke API was stopped after verification. Subsequent documentation-only edits do not imply another application test run.
+Last verified application baseline: SAL-02 (this change), 2026-12-09. Final Release suite: **319 passed, 0 failed, 0 skipped**, including 40 new opportunity/contact cases; solution build: zero warnings/errors; all seven EF model checks and all 16 project skill validations passed. Contacts/Sales migration SQL, populated migration and ordered rollback were verified, then applied only to the verified local Compose database. Existing Customer/Contact/Opportunity row counts remained zero; the restrictive composite contact FK is present and standalone Contacts remain nullable. Local API liveness/readiness and OpenAPI returned 200; anonymous opportunities returned 401. Smoke API was stopped after verification. Subsequent documentation-only edits do not imply another application test run.
 
 ## Next implementation queue
 
 | Order | ID | Status | Scope and completion criteria |
 | --- | --- | --- | --- |
-| 1 | SAL-02 | Planned | Link opportunities to contacts using public Contracts rather than importing another module. Specify contact cardinality and customer/contact consistency first. Add tenant-aware FK protection, required lookup grants, metadata/filter/DTO updates and cross-tenant/reference/deletion tests. |
-| 2 | META-02 | Planned | Expose supported operations and caller-specific capabilities for registered entities, including applicable status transitions. Distinguish entity-level capability from record-level rules. Reflect current database grants and lifecycle/version constraints; execution must still authorize independently. Do not expose hidden fields or foreign records. |
+| 1 | META-02 | Planned | Expose supported operations and caller-specific capabilities for registered entities, including applicable status transitions. Distinguish entity-level capability from record-level rules. Reflect current database grants and lifecycle/version constraints; execution must still authorize independently. Do not expose hidden fields or foreign records. |
 
 ## Integrations, search and generators
 
@@ -96,3 +96,4 @@ These are separate from closing the original MVP gaps and require their own agre
 | 2026-12-08 | Created this shared roadmap and linked it from agent instructions/README files | Markdown links/fences, task-ID uniqueness and Git whitespace validated. Application tests not rerun (documentation only). Next recommended implementation: DIR-02; not started |
 | 2026-12-08 | DIR-02 completed: Directory optimistic concurrency, first-profile contract, safe provisioner target read and migration/backfill | 248 Release tests, clean Release build, seven EF model checks, local migration and API/OpenAPI smoke passed. English docs/examples updated. Next recommended implementation: CUST-01; not started |
 | 2026-12-09 | CUST-01 completed: Customers optimistic concurrency, flat edit contract, versioned deletes and preserved Custom Fields/reference/audit behavior | 279 Release tests (31 new cases), clean build, seven EF checks, populated backfill, local migration and API/OpenAPI smoke passed. English docs/examples updated. Next recommended implementation: SAL-02; not started |
+| 2026-12-09 | SAL-02 completed: optional primary opportunity contact, authorized filter, customer/tenant matching and database deletion/reparenting protection | 319 Release tests (40 new cases), clean build, seven EF checks, 16 skills, populated migrations/rollback and local migration/API smoke passed. Next recommended implementation: META-02; not started |

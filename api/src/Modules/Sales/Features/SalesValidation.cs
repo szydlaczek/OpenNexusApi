@@ -42,6 +42,8 @@ public sealed class OpportunityInputValidator : AbstractValidator<OpportunityInp
         RuleFor(v => v.Description).MaximumLength(4000);
         RuleFor(v => v.PipelineId).NotEmpty(); RuleFor(v => v.StageId).NotEmpty();
         RuleFor(v => v.CustomerId).NotEqual(Guid.Empty).When(v => v.CustomerId is not null);
+        RuleFor(v => v.ContactId).NotEqual(Guid.Empty).When(v => v.ContactId is not null);
+        RuleFor(v => v.CustomerId).NotNull().When(v => v.ContactId is not null).WithMessage("Select a customer before selecting a contact.");
         RuleFor(v => v.Amount).InclusiveBetween(0, 1_000_000_000_000m).Must(v => decimal.Round(v, 2) == v);
         RuleFor(v => v.Currency).Must(SalesValidation.Currency);
         RuleFor(v => v.CustomFields).Must(SalesValidation.Json).WithMessage("CustomFields must be an object up to 16384 characters.");
@@ -132,6 +134,7 @@ public sealed class ListOpportunitiesValidator : PagedRequestValidator<ListOppor
 {
     public ListOpportunitiesValidator()
     {
+        RuleFor(v => v.ContactId).NotEqual(Guid.Empty).When(v => v.ContactId is not null);
         RuleFor(v => v.Search).MaximumLength(200);
         RuleFor(v => v.Status).Must(v => v is null or "Open" or "Won" or "Lost");
         RuleFor(v => v.Currency).Must(v => v is null || SalesValidation.Currency(v));

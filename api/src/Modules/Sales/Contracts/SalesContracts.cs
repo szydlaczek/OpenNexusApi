@@ -13,16 +13,16 @@ public sealed record PipelineResponse(Guid Id, string Name, bool IsActive, long 
         value.Stages.OrderBy(s => s.Position).Select(s => new StageResponse(s.Id, s.Name, s.Position, s.Probability, s.IsActive)).ToArray());
 }
 public sealed record OpportunityInput(string Title, Guid PipelineId, Guid StageId, decimal Amount, string Currency,
-    Guid? CustomerId = null, string? Description = null, DateOnly? ExpectedCloseOn = null, JsonElement? CustomFields = null);
+    Guid? CustomerId = null, string? Description = null, DateOnly? ExpectedCloseOn = null, JsonElement? CustomFields = null, Guid? ContactId = null);
 public sealed record UpdateOpportunityInput(long ExpectedVersion, OpportunityInput Values);
 public sealed record StatusInput(long ExpectedVersion, string Status, string? Reason = null);
 public sealed record OpportunityResponse(Guid Id, string Title, string? Description, Guid PipelineId, Guid StageId,
     Guid? CustomerId, decimal Amount, string Currency, int Probability, string Status, DateOnly? ExpectedCloseOn,
-    DateTimeOffset? ClosedAt, string? LostReason, long Version, JsonElement CustomFields, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)
+    DateTimeOffset? ClosedAt, string? LostReason, long Version, JsonElement CustomFields, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, Guid? ContactId)
 {
     public static OpportunityResponse From(Opportunity value, JsonElement fields) => new(value.Id, value.Title, value.Description,
         value.PipelineId, value.StageId, value.CustomerId, value.Amount, value.Currency, value.Probability, value.Status,
-        value.ExpectedCloseOn, value.ClosedAt, value.LostReason, value.Version, fields, value.CreatedAt, value.UpdatedAt);
+        value.ExpectedCloseOn, value.ClosedAt, value.LostReason, value.Version, fields, value.CreatedAt, value.UpdatedAt, value.ContactId);
 }
 public sealed record LineInput(string Description, decimal Quantity, decimal UnitNetPrice, decimal DiscountPercent = 0, decimal TaxRate = 0)
 {

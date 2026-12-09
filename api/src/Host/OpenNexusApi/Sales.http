@@ -1,6 +1,8 @@
 @host = http://localhost:5080
 @token = replace-with-signed-jwt
 @customerId = 00000000-0000-0000-0000-000000000000
+@contactId = 00000000-0000-0000-0000-000000000000
+@opportunityVersion = 1
 @pipelineId = 00000000-0000-0000-0000-000000000000
 @stageId = 00000000-0000-0000-0000-000000000000
 @opportunityId = 00000000-0000-0000-0000-000000000000
@@ -21,7 +23,8 @@ Content-Type: application/json
   ]
 }
 
-### Open opportunity (pipeline read; customer read when linking a customer)
+### Open opportunity (pipeline/customer/contact read; contact must belong to this customer).
+# Remove contactId or set it to null to create an opportunity without a contact.
 POST {{host}}/api/sales/opportunities
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -31,6 +34,7 @@ Content-Type: application/json
   "pipelineId": "{{pipelineId}}",
   "stageId": "{{stageId}}",
   "customerId": "{{customerId}}",
+  "contactId": "{{contactId}}",
   "amount": 15000,
   "currency": "PLN",
   "expectedCloseOn": "2027-01-31",
@@ -41,12 +45,40 @@ Content-Type: application/json
 GET {{host}}/api/sales/opportunities?pipelineId={{pipelineId}}&status=Open&page=1&pageSize=100
 Authorization: Bearer {{token}}
 
-### Record an opportunity outcome using its current version
+### Contact-specific opportunities (requires contacts.read)
+GET {{host}}/api/sales/opportunities?contactId={{contactId}}&page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+### Read current values/version before editing
+GET {{host}}/api/sales/opportunities/{{opportunityId}}
+Authorization: Bearer {{token}}
+
+### Replace/clear contact using complete values. Copy current version to opportunityVersion first.
+PUT {{host}}/api/sales/opportunities/{{opportunityId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "expectedVersion": {{opportunityVersion}},
+  "values": {
+    "title": "CRM implementation",
+    "pipelineId": "{{pipelineId}}",
+    "stageId": "{{stageId}}",
+    "customerId": "{{customerId}}",
+    "contactId": null,
+    "amount": 15000,
+    "currency": "PLN",
+    "expectedCloseOn": "2027-01-31",
+    "customFields": {}
+  }
+}
+
+### Record an opportunity outcome; refresh opportunityVersion after the edit above
 POST {{host}}/api/sales/opportunities/{{opportunityId}}/status
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
-{ "expectedVersion": 1, "status": "Won" }
+{ "expectedVersion": {{opportunityVersion}}, "status": "Won" }
 
 ### Create quote; amounts are calculated by the server, tax is supplied explicitly
 POST {{host}}/api/sales/quotes

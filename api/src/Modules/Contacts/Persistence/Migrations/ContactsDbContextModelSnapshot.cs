@@ -88,6 +88,9 @@ namespace OpenNexus.Modules.Contacts.Persistence.Migrations
 
                     b.HasIndex("TenantId", "CustomerId");
 
+                    b.HasIndex("TenantId", "Id", "CustomerId")
+                        .IsUnique();
+
                     b.HasIndex("TenantId", "LastName", "FirstName");
 
                     b.ToTable("contacts", "contacts", t =>

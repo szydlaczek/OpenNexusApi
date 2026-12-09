@@ -12,6 +12,10 @@ namespace OpenNexus.Modules.Contacts.Services;
 
 public sealed class ContactLookup(ContactsDbContext db) : IContactLookup
 {
+    public Task<ContactReference?> FindAsync(Guid contactId, CancellationToken cancellationToken) =>
+        db.Contacts.AsNoTracking().Where(contact => contact.Id == contactId)
+            .Select(contact => new ContactReference(contact.Id, contact.CustomerId)).SingleOrDefaultAsync(cancellationToken);
+
     public Task<bool> ExistsAsync(Guid contactId, CancellationToken cancellationToken) =>
         db.Contacts.AnyAsync(contact => contact.Id == contactId, cancellationToken);
 }

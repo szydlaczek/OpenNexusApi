@@ -30,6 +30,8 @@ public sealed class ContactsDbContext(DbContextOptions<ContactsDbContext> option
         contact.Property<JsonDocument>("_customFields").HasColumnName("CustomFields").HasColumnType("jsonb").IsRequired();
         contact.HasIndex(entity => new { entity.TenantId, entity.LastName, entity.FirstName });
         contact.HasIndex(entity => new { entity.TenantId, entity.CustomerId });
+        // Principal for Sales's explicit tenant/contact/customer FK. CustomerId must remain nullable.
+        contact.HasIndex(entity => new { entity.TenantId, entity.Id, entity.CustomerId }).IsUnique();
         contact.HasIndex("_customFields").HasDatabaseName("IX_contacts_CustomFields_gin").HasMethod("gin");
         // Cross-context composite FKs are explicitly owned by this module's initial migration.
     }

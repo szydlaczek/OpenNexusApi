@@ -45,6 +45,8 @@ public sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, ITe
         opportunity.Property<JsonDocument>("_customFields").HasColumnName("CustomFields").HasColumnType("jsonb").IsRequired();
         opportunity.HasIndex(e => new { e.TenantId, e.PipelineId, e.StageId, e.Status });
         opportunity.HasIndex(e => new { e.TenantId, e.CustomerId });
+        opportunity.HasIndex(e => new { e.TenantId, e.ContactId, e.CustomerId });
+        // Tenant/contact/customer FK is explicitly maintained in the OpportunityContacts migration.
         opportunity.HasIndex("_customFields").HasMethod("gin").HasDatabaseName("IX_opportunities_CustomFields_gin");
         opportunity.HasOne<PipelineStage>().WithMany().HasForeignKey(e => new { e.TenantId, e.PipelineId, e.StageId })
             .HasPrincipalKey(e => new { e.TenantId, e.PipelineId, e.Id }).OnDelete(DeleteBehavior.Restrict);
@@ -53,6 +55,7 @@ public sealed class SalesDbContext(DbContextOptions<SalesDbContext> options, ITe
             table.HasCheckConstraint("CK_opportunities_amount", "\"Amount\" BETWEEN 0 AND 1000000000000");
             table.HasCheckConstraint("CK_opportunities_probability", "\"Probability\" BETWEEN 0 AND 100");
             table.HasCheckConstraint("CK_opportunities_status", "\"Status\" IN ('Open','Won','Lost')");
+            table.HasCheckConstraint("CK_opportunities_contact", "\"ContactId\" IS NULL OR (\"ContactId\" <> '00000000-0000-0000-0000-000000000000'::uuid AND \"CustomerId\" IS NOT NULL)");
         });
 
         ConfigureDocument(model.Entity<Quote>(), "quotes");

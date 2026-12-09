@@ -37,6 +37,9 @@ namespace OpenNexus.Modules.Sales.Persistence.Migrations
                     b.Property<DateTimeOffset?>("ClosedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("ContactId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -103,11 +106,15 @@ namespace OpenNexus.Modules.Sales.Persistence.Migrations
 
                     b.HasIndex("TenantId", "CustomerId");
 
+                    b.HasIndex("TenantId", "ContactId", "CustomerId");
+
                     b.HasIndex("TenantId", "PipelineId", "StageId", "Status");
 
                     b.ToTable("opportunities", "sales", t =>
                         {
                             t.HasCheckConstraint("CK_opportunities_amount", "\"Amount\" BETWEEN 0 AND 1000000000000");
+
+                            t.HasCheckConstraint("CK_opportunities_contact", "\"ContactId\" IS NULL OR (\"ContactId\" <> '00000000-0000-0000-0000-000000000000'::uuid AND \"CustomerId\" IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_opportunities_probability", "\"Probability\" BETWEEN 0 AND 100");
 

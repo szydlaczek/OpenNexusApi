@@ -38,10 +38,10 @@ internal static class SalesEndpoints
 
         var opportunities = sales.MapGroup("/opportunities");
         opportunities.MapGet("", async (IMessageBus bus, CancellationToken ct, int page = 1, int pageSize = 20, string? search = null,
-            Guid? pipelineId = null, Guid? stageId = null, string? status = null, Guid? customerId = null, string? currency = null,
+            Guid? pipelineId = null, Guid? stageId = null, string? status = null, Guid? customerId = null, string? currency = null, Guid? contactId = null,
             string? customField = null, string? customValue = null) =>
             Results.Ok(await bus.InvokeAsync<PagedResult<OpportunityResponse>>(new ListOpportunitiesQuery(page, pageSize, search, pipelineId,
-                stageId, status, customerId, currency, customField, customValue), ct))).RequireAuthorization(SalesPermissions.OpportunitiesRead).Produces<PagedResult<OpportunityResponse>>().ProducesValidationProblem().Produces(401).Produces(403);
+                stageId, status, customerId, currency, customField, customValue, contactId), ct))).RequireAuthorization(SalesPermissions.OpportunitiesRead).Produces<PagedResult<OpportunityResponse>>().ProducesValidationProblem().Produces(401).Produces(403);
         opportunities.MapGet("/{id:guid}", async (Guid id, IMessageBus bus, CancellationToken ct) =>
             await bus.InvokeAsync<OpportunityResponse?>(new GetOpportunityQuery(id), ct) is { } result ? Results.Ok(result) : Results.NotFound())
             .RequireAuthorization(SalesPermissions.OpportunitiesRead).Produces<OpportunityResponse>().Produces(404).Produces(401).Produces(403);

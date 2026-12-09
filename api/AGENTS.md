@@ -10,6 +10,7 @@
 - Metadata udostępnia rejestr encji oraz tenantowe definicje Custom Fields, walidację, prawa pól i filtry skalarne Customers. Kontrakty `EntityMetadata`/`ICustomFieldService` są w Platform.Core; szczegóły w [specyfikacji](specs/metadata-custom-fields.md).
 - Contacts i Activities udostępniają CRUD, wersjonowanie, terminy/statusy i Custom Fields. Publiczne kontrakty lookup Customers/Contacts są w osobnych bibliotekach `PublicContracts`; szczegóły i kolejność migracji opisuje [specyfikacja](specs/contacts-activities.md).
 - Sales obejmuje pipeline/stages, Opportunities, Quotes/Orders i atomową konwersję. Reguły, waluty, numeracja i blokady są w [specyfikacji](specs/sales.md); stosuj [crm-sales](../.agents/skills/crm-sales/SKILL.md).
+- Sales opportunities support one optional primary contact through Contacts PublicContracts. Preserve the tenant/contact/customer composite FK, nullable standalone Contacts, lookup/filter grants and restricted contact deletion/reparenting; apply the Contacts principal-index migration before Sales. See [SAL-02](specs/opportunity-contacts.md).
 - Nie ma jeszcze frontendu, generatorów `dotnet new crm-*`, silnika rozszerzeń UI, `ISearchProvider`, wyszukiwarki ani silnika workflow. Zweryfikuj stan kodu przed ich wykorzystaniem.
 
 ## Architektura
