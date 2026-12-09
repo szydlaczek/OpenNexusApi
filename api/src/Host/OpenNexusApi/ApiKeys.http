@@ -1,0 +1,64 @@
+@baseUrl = http://localhost:5080
+@token = replace-with-human-jwt
+@apiKey = replace-with-one-time-credential
+@keyId = 00000000-0000-0000-0000-000000000000
+@keyVersion = 1
+# Replace with a future UTC timestamp, at most 365 days from now.
+@expiresAt = replace-with-future-utc-timestamp
+
+### Human administrator: API-key eligible permissions currently held
+GET {{baseUrl}}/api/api-keys/permissions
+Authorization: Bearer {{token}}
+
+### Issue once. Store response.credential in the integration's secret storage.
+POST {{baseUrl}}/api/api-keys
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "ERP customer sync",
+  "permissions": ["customers.read", "customers.create"],
+  "expiresAt": "{{expiresAt}}"
+}
+
+### Machine: no tenant override and no JWT required
+GET {{baseUrl}}/api/customers?page=1&pageSize=20
+Authorization: ApiKey {{apiKey}}
+
+### Human administrator: metadata only, never secrets or digests
+GET {{baseUrl}}/api/api-keys?page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+###
+GET {{baseUrl}}/api/api-keys/{{keyId}}
+Authorization: Bearer {{token}}
+
+### Copy current keyVersion from GET before every mutation
+PUT {{baseUrl}}/api/api-keys/{{keyId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "ERP reader",
+  "permissions": ["customers.read"],
+  "expectedVersion": {{keyVersion}}
+}
+
+### Replaces the old secret immediately; copy the new response.credential
+POST {{baseUrl}}/api/api-keys/{{keyId}}/rotate
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "expiresAt": "{{expiresAt}}",
+  "expectedVersion": {{keyVersion}}
+}
+
+### Terminal revocation; no delete, restore or sponsor transfer
+POST {{baseUrl}}/api/api-keys/{{keyId}}/revoke
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "expectedVersion": {{keyVersion}}
+}

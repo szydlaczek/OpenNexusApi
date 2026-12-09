@@ -16,7 +16,7 @@ Current status, remaining gaps and the next implementation queue: [development r
 - Shared Wolverine middleware for authorization and **FluentValidation**, including direct calls outside HTTP.
 - Automatic discovery of `OpenNexus.Modules.*.dll` modules implementing `IModule`.
 - EF Core and PostgreSQL, with a separate DbContext, schema and migration history per module.
-- JWT authentication and current database-backed membership/role permissions.
+- External JWT authentication and tenant-scoped API keys, with current database-backed permissions.
 - Tenant query filters, write checks and tenant-aware UPDATE/DELETE concurrency predicates.
 - Problem Details responses, input validation, UTC audit timestamps and OpenAPI in Development.
 - Liveness and readiness endpoints; readiness checks database connectivity and pending migrations.
@@ -74,6 +74,16 @@ Usage, lifecycle and limits: [Sales guide](api/README.md#sales), [Sales.http](ap
 The API validates external JWTs; it does not store passwords or issue tokens. JWT `permission` and `role` claims do not grant application access. Current permissions come from the Directory database.
 
 Setup and examples: [backend guide](api/README.md) and [Directory.http](api/src/Host/OpenNexusApi/Directory.http).
+
+### Integration API keys
+
+- Human administrators issue, scope, rotate and revoke tenant-specific machine credentials.
+- Secrets are shown once; only SHA-256 digests of random 256-bit credentials are stored.
+- Effective permissions intersect configured scopes, the issuing member's current grants and explicitly eligible operations. Keys never become Owner.
+- Mandatory expiry, optimistic versions, tenant isolation and secret-free audit/source events.
+- Rotation, revocation and sponsor/tenant access changes take effect on the next request.
+
+See the [API keys guide](api/README.md#api-keys), [specification](api/specs/api-keys.md) and [HTTP examples](api/src/Host/OpenNexusApi/ApiKeys.http). Webhooks, general integration jobs, search and Redis caching remain planned.
 
 ### Metadata & Custom Fields
 
@@ -181,7 +191,7 @@ dotnet run --project src/Host/OpenNexusApi --launch-profile http
 
 Migrations are applied explicitly, outside application startup. Apply Operations first, then all six module contexts in the order shown: Contacts references Customers, and Activities references Customers/Contacts through tenant-aware foreign keys. New module migrations create their own tables and indexes; existing customer values are retained.
 
-Before using business endpoints, [configure the first administrator and create a tenant](api/README.md#first-administrator-and-tenant). Access requires a valid JWT, an active tenant, active membership and the relevant role permissions.
+Before using business endpoints, [configure the first administrator and create a tenant](api/README.md#first-administrator-and-tenant). Human access requires a valid JWT, an active tenant, active membership and the relevant role permissions. Machine access uses an issued API key and its current bounded sponsor grants.
 
 ## API endpoints
 
@@ -198,6 +208,10 @@ Before using business endpoints, [configure the first administrator and create a
 | GET / PUT / DELETE | `/api/roles/{id}` | Read / update / delete an unused role |
 | GET / POST | `/api/memberships` | List / create tenant memberships |
 | GET / PUT | `/api/memberships/{id}` | Read / change membership access |
+| GET / POST | `/api/api-keys` | Human-only key listing / issuance |
+| GET / PUT | `/api/api-keys/{id}` | Safe metadata / versioned scope update |
+| GET | `/api/api-keys/permissions` | Eligible permissions held by the human administrator |
+| POST | `/api/api-keys/{id}/rotate`, `/api/api-keys/{id}/revoke` | Versioned rotation / terminal revocation |
 | GET / POST | `/api/customers` | List / create customers |
 | GET / PUT / DELETE | `/api/customers/{id}` | Read / update / delete a customer |
 | GET / POST | `/api/contacts` | List / create contacts |
@@ -231,7 +245,7 @@ dotnet build OpenNexusApi.slnx
 dotnet test OpenNexusApi.slnx
 ```
 
-Tests cover domain invariants without a database, direct Wolverine authorization/validation, API behavior, JWT signatures, revocation, tenant isolation, PostgreSQL foreign keys, concurrent Owner protection, custom value types, field permissions, JSONB filters and schema locks. Integration tests create their own PostgreSQL and RabbitMQ containers through Testcontainers. Architecture tests check project boundaries and domain assembly dependencies.
+Tests cover domain invariants without a database, direct Wolverine authorization/validation, API behavior, JWT signatures, API-key scope/expiry/rotation, secret exclusion, revocation, tenant isolation, PostgreSQL foreign keys, concurrent Owner protection, custom value types, field permissions, JSONB filters and schema locks. Integration tests create their own PostgreSQL and RabbitMQ containers through Testcontainers. Architecture tests check project boundaries and domain assembly dependencies.
 
 ## AI-assisted development
 
@@ -246,7 +260,7 @@ Skills cover specifications, DDD, Wolverine, Sales, modules, entities, CRUD, per
 - Angular frontend, shared forms/tables and dashboards.
 - Further Custom Fields features: defaults, calculated/unique values, range queries, multiple combined filters, sorting and cross-module search.
 - User invitations, organization hierarchies within a tenant and deployment-specific identity-provider setup.
-- Redis application caching and specific external integration subscribers; Redis is provisioned but unused.
+- Outbound webhooks, general integration jobs, Redis application caching and specific external integration subscribers; Redis is provisioned but unused.
 - Cross-module search, OpenSearch/pgvector, workflows and UI extension slots.
 - Module generators, OpenSpec tooling, OpenTelemetry/Grafana, NSwag clients and Playwright UI tests.
 

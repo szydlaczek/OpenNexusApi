@@ -31,7 +31,7 @@ public sealed class ActivitiesModule : IModule
         services.AddScoped<IValidator<ListActivitiesQuery>, ListActivitiesValidator>();
         services.AddScoped<IValidator<DeleteActivityCommand>, DeleteActivityValidator>();
         services.AddScoped<ActivityReferencesGuard>();
-        services.AddPermissions(ActivityPermissions.All);
+        services.AddPermissions(ActivityPermissions.All, allowApiKey: true);
         services.AddSingleton(ActivitiesMetadata.Definition);
         services.AddHealthChecks().AddCheck<ActivitiesDatabaseHealthCheck>("activities-postgres", tags: ["ready"]);
     }

@@ -51,7 +51,7 @@ public sealed class SalesModule : IModule
         services.AddScoped<IValidator<ListPipelinesQuery>, ListPipelinesValidator>();
         services.AddScoped<IValidator<ListOpportunitiesQuery>, ListOpportunitiesValidator>();
         services.AddScoped<IValidator<ListDocumentsQuery>, ListDocumentsValidator>();
-        services.AddPermissions(SalesPermissions.All);
+        services.AddPermissions(SalesPermissions.All, allowApiKey: true);
         services.AddSingleton(SalesMetadata.Opportunity);
         services.AddSingleton(SalesMetadata.Document(DocumentKind.Quote));
         services.AddSingleton(SalesMetadata.Document(DocumentKind.Order));

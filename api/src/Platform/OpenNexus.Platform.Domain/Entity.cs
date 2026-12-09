@@ -15,6 +15,7 @@ public abstract class TenantEntity : Entity
     public Guid TenantId { get; private set; }
     protected TenantEntity() { }
     protected TenantEntity(Guid tenantId) => TenantId = DomainRules.Identifier(tenantId, "tenant_id");
+    protected TenantEntity(Guid tenantId, Guid id) : base(id) => TenantId = DomainRules.Identifier(tenantId, "tenant_id");
 }
 
 public interface IAggregateRoot;

@@ -12,6 +12,7 @@ public static class ApplicationRequestMiddleware<TMessage> where TMessage : IApp
         IUserAccessService accessService, IEnumerable<IValidator<TMessage>> validators, CancellationToken cancellationToken)
     {
         if (ExternalIdentity.From(user.Principal) is null) throw new AuthenticationRequiredException();
+        if (message.Access.RequiresHumanIdentity && ApiKeyPrincipal.IsMachine(user.Principal)) throw new RequestAccessDeniedException();
         if (message.Access.RequiresActiveMembership)
         {
             if (tenant.TenantId is not { } tenantId) throw new RequestAccessDeniedException();

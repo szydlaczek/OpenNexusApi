@@ -23,6 +23,71 @@ namespace OpenNexus.Modules.Directory.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("OpenNexus.Modules.Directory.Domain.ApiKey", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("CredentialVersion")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SecretHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("SponsorMembershipId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.PrimitiveCollection<string[]>("_permissions")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("Permissions");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "CreatedAt");
+
+                    b.HasIndex("TenantId", "SponsorMembershipId");
+
+                    b.ToTable("api_keys", "directory", t =>
+                        {
+                            t.HasCheckConstraint("CK_api_keys_digest", "\"SecretHash\" ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("CK_api_keys_tenant_nonempty", "\"TenantId\" <> '00000000-0000-0000-0000-000000000000'::uuid");
+
+                            t.HasCheckConstraint("CK_api_keys_versions", "\"Version\" > 0 AND \"CredentialVersion\" > 0");
+                        });
+                });
+
             modelBuilder.Entity("OpenNexus.Modules.Directory.Domain.Membership", b =>
                 {
                     b.Property<Guid>("Id")
@@ -345,6 +410,22 @@ namespace OpenNexus.Modules.Directory.Persistence.Migrations
                         {
                             t.ExcludeFromMigrations();
                         });
+                });
+
+            modelBuilder.Entity("OpenNexus.Modules.Directory.Domain.ApiKey", b =>
+                {
+                    b.HasOne("OpenNexus.Modules.Directory.Domain.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("OpenNexus.Modules.Directory.Domain.Membership", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SponsorMembershipId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("OpenNexus.Modules.Directory.Domain.Membership", b =>

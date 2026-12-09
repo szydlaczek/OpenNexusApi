@@ -38,7 +38,7 @@ public sealed class CustomersModule : IModule
         services.AddInputValidation<UpdateCustomerCommand, UpdateCustomerInput>();
         services.AddScoped<IValidator<ListCustomersQuery>, ListCustomersValidator>();
         services.AddHealthChecks().AddCheck<CustomersDatabaseHealthCheck>("customers-postgres", tags: ["ready"]);
-        services.AddPermissions(CustomerPermissions.All);
+        services.AddPermissions(CustomerPermissions.All, allowApiKey: true);
         services.AddSingleton(CustomerMetadata.Definition);
         services.AddScoped<ICustomerLookup, CustomerLookup>();
     }

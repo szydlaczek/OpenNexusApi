@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using OpenNexus.Modules.Directory.Features.ApiKeys;
 using OpenNexus.Modules.Directory.Contracts;
 using OpenNexus.Modules.Directory.Features;
 using OpenNexus.Modules.Directory.Features.Memberships;
@@ -32,6 +34,18 @@ public sealed class DirectoryModule : IModule
         services.Configure<ProvisioningOptions>(configuration.GetSection("Directory"));
         services.AddScoped<IUserAccessService, DirectoryAccessService>();
         services.AddScoped<DirectoryOperations>();
+        services.TryAddSingleton<TimeProvider>(TimeProvider.System);
+        services.AddScoped<IApiKeyAuthenticator, DirectoryApiKeyAuthenticator>();
+        services.AddScoped<ApiKeyAdministration>();
+        services.AddScoped<IValidator<CreateApiKeyInput>, CreateApiKeyValidator>();
+        services.AddScoped<IValidator<UpdateApiKeyInput>, UpdateApiKeyValidator>();
+        services.AddScoped<IValidator<RotateApiKeyInput>, RotateApiKeyValidator>();
+        services.AddScoped<IValidator<RevokeApiKeyInput>, RevokeApiKeyValidator>();
+        services.AddInputValidation<CreateApiKeyCommand, CreateApiKeyInput>();
+        services.AddInputValidation<UpdateApiKeyCommand, UpdateApiKeyInput>();
+        services.AddInputValidation<RotateApiKeyCommand, RotateApiKeyInput>();
+        services.AddInputValidation<RevokeApiKeyCommand, RevokeApiKeyInput>();
+        services.AddScoped<IValidator<ListApiKeysQuery>, PagedRequestValidator<ListApiKeysQuery>>();
         services.AddPermissions(DirectoryPermissions.All);
         services.AddScoped<IValidator<CreateTenantInput>, CreateTenantValidator>();
         services.AddScoped<IValidator<UpdateTenantInput>, UpdateTenantValidator>();
@@ -60,5 +74,6 @@ public sealed class DirectoryModule : IModule
         TenantEndpoints.Map(endpoints);
         RoleEndpoints.Map(endpoints);
         MembershipEndpoints.Map(endpoints);
+        ApiKeyEndpoints.Map(endpoints);
     }
 }

@@ -11,7 +11,7 @@ Read and maintain the shared [development roadmap](../ROADMAP.md) for current st
 - **Customers** owns customer records and their business rules.
 - **Contacts** owns people and optional customer links; **Activities** owns tasks, notes, calls, meetings and optional customer/contact targets.
 - **Sales** owns pipelines/stages, opportunities, quotes and orders, their pricing arithmetic, lifecycle and conversion.
-- **Directory** owns tenants, user profiles, memberships, roles and access administration.
+- **Directory** owns tenants, user profiles, memberships, roles, integration API keys and access administration.
 - **Metadata** owns tenant custom field definitions and exposes registered entity metadata. Customers consumes `ICustomFieldService` from Platform.Core without referencing the Metadata implementation.
 - Each module has a separate Domain project referencing only `OpenNexus.Platform.Domain` and BCL.
 - Aggregate roots use factories, private setters and intention-revealing methods. MembershipRole is a child of Membership; external user identity is a value object.
@@ -140,13 +140,53 @@ The optional tenant ID supports existing local customer data under the same Tena
 
 A configured provisioning administrator may create and restore tenants. This configuration does not automatically grant access to data in tenants where that identity has no membership.
 
+## API keys
+
+Use API keys for machine integrations and JWTs for human administration. HTTPS is required in deployment. Send credentials only as `Authorization: ApiKey <credential>`; query strings, `X-API-Key`, payload tenant IDs and mixed Bearer/ApiKey credentials are unsupported. JWT validation and issuer/audience/signature configuration remain unchanged.
+
+An active human member needs `directory.api-keys.read` to list/read keys and eligible grants, or `directory.api-keys.manage` to create/update/rotate/revoke them. Owner receives both automatically; existing custom roles need explicit grants. The actor must also hold every existing/requested configured business permission when managing a key. Administration rechecks current grants under the tenant transaction lock.
+
+| Method | Path | Input / result |
+| --- | --- | --- |
+| GET | `/api/api-keys?page=1&pageSize=20` | Paged safe metadata; pageSize 1–100 |
+| GET | `/api/api-keys/{id}` | Safe metadata, including versions, sponsor, expiry and revocation |
+| GET | `/api/api-keys/permissions` | Eligible permissions intersected with the human caller's current grants |
+| POST | `/api/api-keys` | `{name,permissions,expiresAt}` → 201 `{key,credential}` |
+| PUT | `/api/api-keys/{id}` | `{name,permissions,expectedVersion}` → metadata; expiry unchanged |
+| POST | `/api/api-keys/{id}/rotate` | `{expiresAt,expectedVersion}` → `{key,credential}` |
+| POST | `/api/api-keys/{id}/revoke` | `{expectedVersion}` → metadata; terminal revocation |
+
+Create example (use a future UTC date, at most 365 days away):
+
+```http
+POST /api/api-keys
+Authorization: Bearer <human-jwt>
+Content-Type: application/json
+
+{"name":"ERP customer sync","permissions":["customers.read","customers.create"],"expiresAt":"<future UTC timestamp>"}
+```
+
+Replace the timestamp placeholder before sending. All key-management responses use `Cache-Control: no-store`. Save `credential` immediately in the integration's secret storage. It appears only after successful creation/rotation; GET/list/update/revoke never return it or its digest. The format is `onx_<key ID in 32 hex characters>.<43-character random secret>`. Secrets have 256 bits of randomness; PostgreSQL stores only the SHA-256 digest of the complete credential and authentication compares digests in constant time.
+
+Every key has an immutable issuing membership (its sponsor). Effective access is the intersection of the key's configured permissions, the sponsor's **current** database grants and the explicitly API-key-eligible catalog. Customers, Contacts, Activities, Sales and Custom Field administration are eligible; Directory/Operations administration and new permissions are ineligible by default. Metadata discovery and protected field rules use the same bounded access. Configured scopes in metadata are a ceiling, not a list of currently effective grants. A key sponsored by an Owner remains a non-Owner service identity.
+
+Keys cannot use `/api/me`, tenant enumeration/provisioning, personal audit or key administration. There is no separate human profile or sign-in for a key. Business audit uses issuer `urn:opennexus:api-key` and subject equal to its stable key ID in N format. Audit/source events contain metadata/property names, never credential or digest values. Authentication performs no usage/audit writes.
+
+Versions start at 1. Update/revoke increment `version`; rotation also increments `credentialVersion` and replaces the secret immediately while preserving the key ID, sponsor and scopes. Read the current version before each mutation. Stale versions return 409, absent/invalid versions return 400, foreign/unknown IDs return 404. Revoked keys cannot be edited or renewed; expired non-revoked keys may be rotated by an authorized human. There is no delete/restore or sponsor-transfer endpoint.
+
+Invalid, expired, revoked or inactive-sponsor/tenant credentials return generic 401; valid keys lacking a current operation grant return 403. Rotation, revocation and sponsor/role/tenant access changes apply on the next request with the same credential. In-flight business requests retain their scoped access snapshot, as with JWTs. A sponsor may temporarily lose a grant and later regain it, restoring that configured key scope unless the key is revoked.
+
+Apply Directory migration `20261209210615_TenantApiKeys` using the existing migration order. It adds `directory.api_keys` with tenant/version concurrency protection, positive versions and a restrictive tenant/sponsor composite FK; it does not rewrite existing memberships. No seed credentials, extra containers, credential cache or authentication provider settings are required.
+
+See [ApiKeys.http](src/Host/OpenNexusApi/ApiKeys.http), the [specification](specs/api-keys.md) and [roadmap](../ROADMAP.md). Webhooks, general jobs, cross-module search and application Redis caching remain separate items.
+
 ## Directory access model
 
 Profiles are global for the exact `(Issuer, Subject)` pair. Memberships, roles and role assignments belong to a tenant. Email addresses do not link identities automatically.
 
 A tenant is a customer environment using the CRM. A Customers record is one of that tenant's customers or counterparties.
 
-JWT supplies the authenticated identity and selected `tenant_id`. **Token role/permission claims do not grant application rights**. Access is resolved from current tenant state, active membership and role permissions in PostgreSQL.
+For humans, JWT supplies the authenticated identity and selected `tenant_id`. For machines, the verified API-key record supplies the tenant and service identity; see [API keys](#api-keys). **Token role/permission claims do not grant application rights**. Access is resolved from current tenant state, active membership and role permissions in PostgreSQL.
 
 Changes take effect on the next request with the same JWT. Already running operations are not retroactively cancelled. Access snapshots are cached only inside the current request scope, never between requests.
 
@@ -224,7 +264,7 @@ Missing/invalid authentication returns 401, denied access returns 403, and recor
 
 ## Contacts and Activities
 
-Both modules use the same JWT/Directory access model and Wolverine middleware as Customers. Owner receives their registered operation permissions automatically; other roles need explicit grants.
+Both modules use the same JWT/API-key/Directory access model and Wolverine middleware as Customers. Owner receives their registered operation permissions automatically; other roles need explicit grants.
 
 | Method | Path | Permission |
 | --- | --- | --- |
@@ -280,7 +320,7 @@ Supported entity types are `customers.customer`, `contacts.contact`, `activities
 | PUT | `/api/custom-field-definitions/{id}` | `metadata.fields.update` |
 | DELETE | `/api/custom-field-definitions/{id}?expectedVersion=1` | `metadata.fields.delete` |
 
-Owner receives these registered permissions automatically. Other roles must be granted them explicitly. Administrative definition lists support `page`, `pageSize` (1-100) and `includeArchived`. IDs and keys are isolated by tenant; JWT supplies the tenant, never the input body.
+Owner receives these registered permissions automatically. Other roles must be granted them explicitly. Administrative definition lists support `page`, `pageSize` (1-100) and `includeArchived`. IDs and keys are isolated by tenant; the verified JWT or API-key record supplies the tenant, never the input body.
 
 Create a definition using an active Owner token or a role with `metadata.fields.create`:
 
@@ -352,7 +392,7 @@ For example, the Quote update entry contains:
 
 Status graphs come from the Domain definitions also used by aggregate methods. Activity and Customer status changes use normal PUT; Sales lifecycle changes use the status endpoint. Quote Accepted→Converted belongs only to `convert`. Allowed transitions remain subject to validity dates, Lost reasons, selected stages, Custom Fields, references, conversion history/replay and current versions. Constraint codes name these extra checks without exposing record-specific decisions or hidden field names.
 
-Supported operations remain visible with false flags for readable entities. Unreadable entities return 403 and are absent from entity summaries; unknown types return 404. Responses use `Cache-Control: no-store`; grant changes take effect on the next request with the same JWT. Discovery writes no audit/events and needs no schema migration. Details and acceptance evidence: [entity capabilities](specs/entity-capabilities.md).
+Supported operations remain visible with false flags for readable entities. Unreadable entities return 403 and are absent from entity summaries; unknown types return 404. Responses use `Cache-Control: no-store`; grant changes take effect on the next request with the same JWT or API key. Discovery writes no audit/events and needs no schema migration. Details and acceptance evidence: [entity capabilities](specs/entity-capabilities.md).
 
 ### Field permissions and updates
 
@@ -505,7 +545,7 @@ dotnet build OpenNexusApi.slnx
 dotnet test OpenNexusApi.slnx
 ```
 
-Domain unit tests require no database. API and direct-Wolverine integration tests use signed JWT validation and temporary PostgreSQL and RabbitMQ instances through Testcontainers, applying all module migrations. They cover validation, JSONB, access revocation, cross-tenant writes, foreign keys, escalation, field permissions, scalar filters and schema/Owner concurrency rules. Architecture tests check project references and actual Domain assembly dependencies.
+Domain unit tests require no database. API and direct-Wolverine integration tests use signed JWT validation, real API keys and temporary PostgreSQL and RabbitMQ instances through Testcontainers, applying all module migrations. They cover key scope/rotation/expiry, secret exclusion, validation, JSONB, access revocation, cross-tenant writes, foreign keys, escalation, field permissions, scalar filters and schema/Owner concurrency rules. Architecture tests check project references and actual Domain assembly dependencies.
 
 If Docker CLI works on Windows but Testcontainers cannot connect to `docker_engine`, check `docker context inspect --format '{{.Endpoints.docker.Host}}'`. For the Docker Desktop Linux endpoint `dockerDesktopLinuxEngine`, use this session-only override in the URI format accepted by the .NET client:
 

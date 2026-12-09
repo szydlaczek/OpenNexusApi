@@ -10,7 +10,7 @@ public sealed class ProvisioningOptions
     public bool Allows(ClaimsPrincipal principal)
     {
         var identity = ExternalIdentity.From(principal);
-        return identity is not null && ProvisioningAdministrators.Any(admin =>
+        return !ApiKeyPrincipal.IsMachine(principal) && identity is not null && ProvisioningAdministrators.Any(admin =>
             admin.Issuer == identity.Issuer && admin.Subject == identity.Subject);
     }
 }

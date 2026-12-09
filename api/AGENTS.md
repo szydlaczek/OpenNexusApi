@@ -5,6 +5,7 @@
 - Polecenia w tym pliku wykonuj z katalogu `api`.
 - Działający wzorzec backendu to `src/Modules/Customers`; testy referencyjne znajdują się w `tests/OpenNexusApi.Tests`.
 - JWT uwierzytelnia zewnętrzną tożsamość `(iss, sub)` i wskazuje `tenant_id`. Directory zarządza profilami, firmami, członkostwami i rolami; dostęp rozstrzyga baza przy każdym żądaniu. Claimy `permission`/`role` nie nadają praw.
+- Directory also owns [tenant API keys](specs/api-keys.md). Preserve one-time random secrets, hashed storage, expiry/rotation/revocation, immutable sponsorship and current key/sponsor/eligible-grant intersection. Machines are never Owner; IdentityRequest and HumanPermissionRequest reject them. Key administration reloads human grants under the tenant lock; credentials/digests never enter DTO reads, audit/event values or logs.
 - Pierwsze firmy tworzą tylko pary Issuer/Subject z `Directory:ProvisioningAdministrators` (domyślnie pusto). Nie dodawaj automatycznego administratora deweloperskiego ani obejścia dostępu do danych innych firm.
 - Compose uruchamia PostgreSQL, Redis i RabbitMQ. Audyt i źródłowy Outbox zapisują się atomowo przez TenantDbContext; relay przekazuje zdarzenia do trwałego Wolverine Outbox/Inbox przez RabbitMQ. Redis nadal nie ma integracji cache. Patrz [specyfikacja](specs/audit-reliable-events.md).
 - Metadata udostępnia rejestr encji oraz tenantowe definicje Custom Fields, walidację, prawa pól i filtry skalarne Customers. Kontrakty `EntityMetadata`/`ICustomFieldService` są w Platform.Core; szczegóły w [specyfikacji](specs/metadata-custom-fields.md).
@@ -22,7 +23,7 @@
 - Domain modułu jest osobnym projektem i zależy wyłącznie od `OpenNexus.Platform.Domain` oraz BCL. Nie referencjonuje Core, Application, EF Core, FluentValidation, Wolverine ani ASP.NET Core.
 - Agregaty mają fabryki, prywatne settery i kontrolowane metody zmiany stanu. Niezmienniki i reguły przekrojowe agregatów należą do domeny; aplikacja dostarcza fakty i granicę transakcji, w tym blokadę ostatniego Owner.
 - Endpointy wykonują komendy/zapytania przez `Wolverine.IMessageBus.InvokeAsync<TResponse>` z jawnym typem odpowiedzi. Publiczne klasy kończące się na Handler w Features mają metodę Handle/HandleAsync przyjmującą żądanie jako pierwszy parametr. Koordynują DbContext, transakcje i zdarzenia, wywołując zachowanie domeny. Nie zwracają IResult ani nie odwołują się do HttpContext; nie wymagają interfejsów Mediator/MediatR.
-- Każde żądanie dziedziczy po właściwym `IdentityRequest`, `MembershipRequest` lub `PermissionRequest`. `ApplicationRequestPolicy` stosuje middleware Wolverine: najpierw autoryzacja, potem sekwencyjny FluentValidation, także poza HTTP. Rejestruj walidatory komend/zapytań, nie filtry endpointów. Zachowuj scoped DI oraz jawne konfiguracje `AlwaysUseServiceLocationFor` dla kontekstów/opcji EF, usług dostępu, walidatorów i IAuditActor.
+- Każde żądanie dziedziczy po właściwym `IdentityRequest`, `MembershipRequest`, `PermissionRequest` or human-only `HumanPermissionRequest`. `ApplicationRequestPolicy` stosuje middleware Wolverine: najpierw autoryzacja, potem sekwencyjny FluentValidation, także poza HTTP. Rejestruj walidatory komend/zapytań, nie filtry endpointów. Zachowuj scoped DI oraz jawne konfiguracje `AlwaysUseServiceLocationFor` dla kontekstów/opcji EF, usług dostępu, walidatorów i IAuditActor.
 - Platforma nie zależy od hosta ani modułów biznesowych.
 - Moduły nie odwołują się do encji, DbContext ani wewnętrznych implementacji innych modułów. Współpracują przez publiczne kontrakty i zdarzenia. W razie potrzeby wydziel biblioteki kontraktów.
 - Moduł ma własny `IModule`, projekt w `Domain`, katalogi `Features`, `Contracts`, `Permissions`, `Persistence` i własne migracje/schemat PostgreSQL. Projekt implementacji wyklucza `Domain/**/*.cs` z Compile i referencjonuje swój projekt domenowy.
@@ -33,7 +34,7 @@
 ## Dane i bezpieczeństwo
 
 - Każda encja firmowa dziedziczy po `TenantEntity`. Jej kontekst dziedziczy po `TenantDbContext`, stosuje query filter na bieżący tenant i konfiguruje `TenantId` jako concurrency token.
-- Tenant pochodzi wyłącznie z podpisanego claimu `tenant_id`; nie ufaj identyfikatorom firm przesłanym w payloadzie, query string ani nagłówkach.
+- For human JWT requests, tenant comes from the signed `tenant_id` claim. For machine requests, the ApiKey handler assigns it only after verifying the stored credential and current sponsor access. Never trust tenant identifiers from payloads, query strings or custom headers. Preserve the trusted authentication-type boundary; JWT claims cannot impersonate an API-key principal.
 - Relacje encji firmowych muszą zawierać `TenantId` w kluczu obcym i kluczu docelowym.
 - Kontakty i aktywności mają jawne międzykontekstowe klucze obce w migracjach, bez mapowania obcych encji EF. Stosuj migracje w kolejności Operations, Directory, Customers, Metadata, Contacts, Activities, Sales; cofaj w odwrotnej kolejności zależności. Nie kasuj historii kaskadowo.
 - Nie omijaj izolacji przez `IgnoreQueryFilters`, surowy SQL ani zbiorcze operacje EF bez jawnej potrzeby i testów bezpieczeństwa.

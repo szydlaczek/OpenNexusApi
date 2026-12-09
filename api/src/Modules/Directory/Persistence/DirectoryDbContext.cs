@@ -16,6 +16,7 @@ public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> opti
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<MembershipRole> MembershipRoles => Set<MembershipRole>();
+    public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -66,6 +67,21 @@ public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> opti
         assignment.HasOne(entity => entity.Role).WithMany()
             .HasForeignKey(entity => new { entity.TenantId, entity.RoleId })
             .HasPrincipalKey(entity => new { entity.TenantId, entity.Id }).OnDelete(DeleteBehavior.Restrict);
+
+        var key = ConfigureTenantEntity(modelBuilder.Entity<ApiKey>(), "api_keys");
+        key.Property(e => e.Version).IsConcurrencyToken();
+        key.Property(e => e.Name).HasMaxLength(200).IsRequired();
+        key.Property(e => e.SecretHash).HasMaxLength(64).IsRequired();
+        key.Ignore(e => e.Permissions);
+        key.Property<string[]>("_permissions").HasColumnName("Permissions").HasColumnType("text[]").IsRequired();
+        key.HasOne<Membership>().WithMany().HasForeignKey(e => new { e.TenantId, e.SponsorMembershipId })
+            .HasPrincipalKey(e => new { e.TenantId, e.Id }).OnDelete(DeleteBehavior.Restrict);
+        key.HasIndex(e => new { e.TenantId, e.CreatedAt });
+        key.ToTable("api_keys", table =>
+        {
+            table.HasCheckConstraint("CK_api_keys_versions", "\"Version\" > 0 AND \"CredentialVersion\" > 0");
+            table.HasCheckConstraint("CK_api_keys_digest", "\"SecretHash\" ~ '^[0-9a-f]{64}$'");
+        });
     }
 
     protected override Guid? AuditTenantId(Entity entity) => entity switch

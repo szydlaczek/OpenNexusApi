@@ -33,7 +33,7 @@ public sealed class ContactsModule : IModule
         services.AddScoped<IValidator<DeleteContactCommand>, DeleteContactValidator>();
         services.AddScoped<ContactReferencesGuard>();
         services.AddScoped<IContactLookup, ContactLookup>();
-        services.AddPermissions(ContactPermissions.All);
+        services.AddPermissions(ContactPermissions.All, allowApiKey: true);
         services.AddSingleton(ContactsMetadata.Definition);
         services.AddHealthChecks().AddCheck<ContactsDatabaseHealthCheck>("contacts-postgres", tags: ["ready"]);
     }

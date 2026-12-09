@@ -44,6 +44,7 @@ public class ApiFixture : IAsyncLifetime
         .WithWaitStrategy(Wait.ForUnixContainer().UntilInternalTcpPortIsAvailable(5672)).Build();
     public string ConnectionString => database.GetConnectionString();
     public bool EnableOutboxWorker { get; init; } = true;
+    public TimeProvider CredentialTime { get; init; } = TimeProvider.System;
     public string RabbitConnectionString => $"amqp://opennexus:test-only-password@{rabbit.Hostname}:{rabbit.GetMappedPublicPort(5672)}/";
     private readonly byte[] signingKey = RandomNumberGenerator.GetBytes(64);
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
@@ -63,6 +64,8 @@ public class ApiFixture : IAsyncLifetime
             }));
             builder.ConfigureTestServices(services =>
             {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton(CredentialTime);
                 if (!EnableOutboxWorker)
                     foreach (var registration in services.Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(OutboxWorker)).ToArray())
                         services.Remove(registration);

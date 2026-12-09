@@ -33,7 +33,7 @@ public sealed class MetadataModule : IModule
         services.AddInputValidation<UpdateFieldCommand, UpdateFieldInput>();
         services.AddScoped<IValidator<ListFieldsQuery>, ListFieldsValidator>();
         services.AddScoped<IValidator<ArchiveFieldCommand>, ArchiveFieldValidator>();
-        services.AddPermissions(MetadataPermissions.All);
+        services.AddPermissions(MetadataPermissions.All, allowApiKey: true);
         services.AddHealthChecks().AddCheck<MetadataDatabaseHealthCheck>("metadata-postgres", tags: ["ready"]);
     }
     public void MapEndpoints(IEndpointRouteBuilder endpoints) => MetadataEndpoints.Map(endpoints);
