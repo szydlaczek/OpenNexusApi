@@ -29,6 +29,7 @@ Current status, remaining gaps and the next implementation queue: [development r
 - Name, email, phone and the `Lead`, `Active` and `Inactive` statuses.
 - Additional JSONB data through `customFields`.
 - Separate read/create/update/delete permissions and tenant isolation.
+- Optimistic versions for edits and deletes, with stale requests returning 409 and no extra audit/events. See [CUST-01 contracts](api/specs/customer-concurrency.md).
 - Aggregate methods validate changes without exposing public setters.
 
 Example requests: [OpenNexusApi.http](api/src/Host/OpenNexusApi/OpenNexusApi.http).

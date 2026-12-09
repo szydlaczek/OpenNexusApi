@@ -9,8 +9,8 @@ using OpenNexus.Platform.Persistence;
 
 namespace OpenNexus.Modules.Customers.Features.UpdateCustomer;
 
-public sealed record UpdateCustomerCommand(Guid Id, CustomerInput Input)
-    : PermissionRequest<CustomerResponse?>(CustomerPermissions.Update), IHasInput<CustomerInput>;
+public sealed record UpdateCustomerCommand(Guid Id, UpdateCustomerInput Input)
+    : PermissionRequest<CustomerResponse?>(CustomerPermissions.Update), IHasInput<UpdateCustomerInput>;
 
 public sealed class UpdateCustomerHandler(CustomersDbContext db, ITenantContext tenant, ICustomFieldService fields)
 {
@@ -23,8 +23,9 @@ public sealed class UpdateCustomerHandler(CustomersDbContext db, ITenantContext 
             .SingleOrDefaultAsync(cancellationToken);
         if (customer is null) return null;
         var input = request.Input;
+        customer.EnsureVersion(input.ExpectedVersion!.Value);
         var schema = await fields.LoadAsync(CustomerMetadata.EntityType, cancellationToken);
-        customer.Update(input.Name, input.Email, input.Phone, input.Status, schema.PrepareWrite(input.CustomFields, customer.CustomFields));
+        customer.Update(input.ExpectedVersion.Value, input.Name, input.Email, input.Phone, input.Status, schema.PrepareWrite(input.CustomFields, customer.CustomFields));
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return CustomerResponse.From(customer) with { CustomFields = schema.Read(customer.CustomFields) };

@@ -2,6 +2,8 @@
 
 Status: completed (2026-12-08). Owner: Directory bounded context.
 
+Follow-up: [CUST-01](customer-concurrency.md) now implements Customers optimistic versions. The Directory delivery results below record the scope as of 2026-12-08.
+
 ## Scope and API compatibility
 
 Add Version to Tenant, UserProfile, Role and Membership roots, initially 1. Mutations check the client's expected version in Domain and use an EF concurrency token for atomic SQL enforcement. Tenant locks, last-Owner rules, issuer/subject ownership, current Directory grants and transactional audit/Outbox remain active. Customers concurrency is CUST-01 and is outside this task.

@@ -133,12 +133,12 @@ public sealed class DomainRulesTests
         using (var fields = JsonDocument.Parse("{\"nip\":\"123\"}"))
             customer = Customer.Create(tenant, "Acme", customFields: fields.RootElement);
         Assert.Equal("123", customer.CustomFields.GetProperty("nip").GetString());
-        Assert.Throws<DomainException>(() => customer.Update("Changed", null, null, "Unknown", null));
+        Assert.Throws<DomainException>(() => customer.Update(1, "Changed", null, null, "Unknown", null));
         Assert.Equal("Acme", customer.Name);
         Assert.Equal(CustomerStatus.Lead, customer.Status);
         Assert.Equal("123", customer.CustomFields.GetProperty("nip").GetString());
         using var invalidFields = JsonDocument.Parse("[]");
-        Assert.Throws<DomainException>(() => customer.Update("Changed", null, null, "Active", invalidFields.RootElement));
+        Assert.Throws<DomainException>(() => customer.Update(1, "Changed", null, null, "Active", invalidFields.RootElement));
         Assert.Equal("Acme", customer.Name);
     }
 }

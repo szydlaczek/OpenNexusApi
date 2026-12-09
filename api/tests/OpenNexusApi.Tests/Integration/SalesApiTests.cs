@@ -135,7 +135,7 @@ public sealed class SalesApiTests(ApiFixture fixture) : IClassFixture<ApiFixture
         Assert.Single((await client.GetFromJsonAsync<PagedResult<DocumentResponse>>($"/api/sales/{resource}?status={status}&customerId={customer}&search=Revised"))!.Items);
         var draft = await CreateDocument(client, resource, input);
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/sales/{resource}/{draft.Id}?expectedVersion=1")).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await client.DeleteAsync($"/api/customers/{customer}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.DeleteAsync($"/api/customers/{customer}?expectedVersion=1")).StatusCode);
     }
     [Fact]
     public async Task Concurrent_quote_conversion_is_idempotent_and_atomically_audited()

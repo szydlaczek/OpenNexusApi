@@ -46,8 +46,8 @@ public sealed class AuditEventsTests(AuditEventsFixture fixture) : IClassFixture
         var response = await client.PostAsJsonAsync("/api/customers", input);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var customer = (await response.Content.ReadFromJsonAsync<CustomerResponse>())!;
-        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync($"/api/customers/{customer.Id}", input with { Name = "Changed secret name" })).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/customers/{customer.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync($"/api/customers/{customer.Id}", new UpdateCustomerInput("Changed secret name", input.Email, input.Phone, input.Status, input.CustomFields, customer.Version))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/customers/{customer.Id}?expectedVersion=2")).StatusCode);
         var page = (await client.GetFromJsonAsync<PagedResult<AuditResponse>>($"/api/audit?entityId={customer.Id}"))!;
         Assert.Equal(3, page.TotalCount);
         Assert.Equal(new[] { "Created", "Deleted", "Updated" }, page.Items.Select(e => e.Operation).Order().ToArray());

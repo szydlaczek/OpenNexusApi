@@ -172,12 +172,12 @@ public sealed class ContactsActivitiesApiTests(ApiFixture fixture) : IClassFixtu
         Assert.Equal(HttpStatusCode.BadRequest, (await otherTenant.PostAsJsonAsync("/api/contacts", new ContactInput("Foreign", "Link", CustomerId: customer))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await otherTenant.PostAsJsonAsync("/api/activities", new ActivityInput("Foreign", CustomerId: customer))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await otherTenant.PostAsJsonAsync("/api/activities", new ActivityInput("Foreign", ContactId: contactId))).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await client.DeleteAsync($"/api/customers/{customer}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.DeleteAsync($"/api/customers/{customer}?expectedVersion=1")).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await client.DeleteAsync($"/api/contacts/{contactId}?expectedVersion=1")).StatusCode);
         foreach (var activity in new[] { call, meeting })
             Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/activities/{activity.GetProperty("id").GetGuid()}?expectedVersion=1")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/contacts/{contactId}?expectedVersion=1")).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/customers/{customer}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/customers/{customer}?expectedVersion=1")).StatusCode);
     }
 
     [Fact]

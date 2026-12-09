@@ -199,11 +199,24 @@ Configured provisioning administrators can GET `/api/tenants/{id}` to learn the 
 | GET | `/api/customers`, `/api/customers/{id}` | `customers.read` |
 | POST | `/api/customers` | `customers.create` |
 | PUT | `/api/customers/{id}` | `customers.update` |
-| DELETE | `/api/customers/{id}` | `customers.delete` |
+| DELETE | `/api/customers/{id}?expectedVersion=1` | `customers.delete` |
 
 Customers list accepts `page`, `pageSize`, optional `search` and `status`. Search matches case-sensitive substrings in name/email. Status is `Lead`, `Active` or `Inactive`.
 
 Custom fields accept a JSON object up to 16384 characters, with tenant definitions, value validation and field permissions described below. Customer PUT replaces writable active custom field values; protected, archived and historical unknown values are preserved.
+
+Responses expose `version`, initially 1. POST is unchanged. PUT retains flat JSON and requires the positive version observed by the caller:
+
+```json
+{
+  "name": "Acme Ltd",
+  "status": "Active",
+  "customFields": { "nip": "1234567890" },
+  "expectedVersion": 1
+}
+```
+
+Each successful edit increments once, including identical submitted values or Custom Fields-only edits. DELETE requires `?expectedVersion=...`. Missing/null/non-positive or malformed versions return 400; stale edits/deletes return 409 without extra audit/source events. An already deleted or foreign record returns 404 with valid input. Reload before resolving a conflict; no automatic retry replaces the client's version. Schema/row locks, field redaction and reference constraints remain in place. This request-contract change requires existing clients to send expectedVersion; see [Customers concurrency](specs/customer-concurrency.md).
 
 Examples: [OpenNexusApi.http](src/Host/OpenNexusApi/OpenNexusApi.http).
 

@@ -12,6 +12,7 @@ public sealed class Customer : TenantEntity, IAggregateRoot
     public string? Email { get; private set; }
     public string? Phone { get; private set; }
     public CustomerStatus Status { get; private set; }
+    public long Version { get; private set; } = 1;
     public JsonElement CustomFields => _customFields.RootElement.Clone();
     private Customer() { }
     private Customer(Guid tenantId) : base(tenantId) { }
@@ -20,11 +21,24 @@ public sealed class Customer : TenantEntity, IAggregateRoot
         string status = "Lead", JsonElement? customFields = null)
     {
         var customer = new Customer(tenantId);
-        customer.Update(name, email, phone, status, customFields);
+        customer.Configure(name, email, phone, status, customFields);
         return customer;
     }
 
-    public void Update(string name, string? email, string? phone, string status, JsonElement? customFields)
+    public void Update(long expectedVersion, string name, string? email, string? phone, string status, JsonElement? customFields)
+    {
+        EnsureVersion(expectedVersion);
+        Configure(name, email, phone, status, customFields);
+        Version++;
+    }
+
+    public void EnsureVersion(long expectedVersion)
+    {
+        if (expectedVersion <= 0 || expectedVersion != Version || Version == long.MaxValue)
+            throw new DomainException("customer_version_conflict", "The customer has changed. Reload it before editing.");
+    }
+
+    private void Configure(string name, string? email, string? phone, string status, JsonElement? customFields)
     {
         var normalizedName = DomainRules.Text(name, 200, "customer_name");
         if (email is { Length: > 320 } || !string.IsNullOrEmpty(email) && !email.Contains('@') || phone is { Length: > 50 })

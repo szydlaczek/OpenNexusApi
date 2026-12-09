@@ -32,8 +32,10 @@ public sealed class CustomersModule : IModule
         services.AddDbContext<CustomersDbContext>(options => options.UseNpgsql(connectionString,
             postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "customers")));
         services.AddScoped<IValidator<CustomerInput>, CustomerInputValidator>();
+        services.AddScoped<IValidator<UpdateCustomerInput>, UpdateCustomerInputValidator>();
+        services.AddScoped<IValidator<DeleteCustomerCommand>, DeleteCustomerValidator>();
         services.AddInputValidation<CreateCustomerCommand, CustomerInput>();
-        services.AddInputValidation<UpdateCustomerCommand, CustomerInput>();
+        services.AddInputValidation<UpdateCustomerCommand, UpdateCustomerInput>();
         services.AddScoped<IValidator<ListCustomersQuery>, ListCustomersValidator>();
         services.AddHealthChecks().AddCheck<CustomersDatabaseHealthCheck>("customers-postgres", tags: ["ready"]);
         services.AddPermissions(CustomerPermissions.All);

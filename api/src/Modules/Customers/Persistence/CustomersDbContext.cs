@@ -23,6 +23,8 @@ public sealed class CustomersDbContext(
         customer.HasAlternateKey(entity => new { entity.TenantId, entity.Id });
         // Ensures even detached UPDATE/DELETE statements include the original tenant in WHERE.
         customer.Property(entity => entity.TenantId).IsConcurrencyToken();
+        customer.Property(entity => entity.Version).IsRequired().HasDefaultValue(1L).IsConcurrencyToken();
+        customer.ToTable("customers", table => table.HasCheckConstraint("CK_customers_version", "\"Version\" > 0"));
         customer.HasQueryFilter(entity => entity.TenantId == CurrentTenantId);
         customer.Property(entity => entity.Name).HasMaxLength(200).IsRequired();
         customer.Property(entity => entity.Email).HasMaxLength(320);

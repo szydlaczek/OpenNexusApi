@@ -58,6 +58,12 @@ namespace OpenNexus.Modules.Customers.Persistence.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L);
+
                     b.Property<JsonDocument>("_customFields")
                         .IsRequired()
                         .HasColumnType("jsonb")
@@ -77,6 +83,8 @@ namespace OpenNexus.Modules.Customers.Persistence.Migrations
                     b.ToTable("customers", "customers", t =>
                         {
                             t.HasCheckConstraint("CK_customers_tenant_nonempty", "\"TenantId\" <> '00000000-0000-0000-0000-000000000000'::uuid");
+
+                            t.HasCheckConstraint("CK_customers_version", "\"Version\" > 0");
                         });
                 });
 

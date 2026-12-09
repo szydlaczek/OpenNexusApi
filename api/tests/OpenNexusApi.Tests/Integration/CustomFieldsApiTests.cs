@@ -96,7 +96,7 @@ public sealed class CustomFieldsApiTests(ApiFixture fixture) : IClassFixture<Api
             var create = await client.PostAsJsonAsync("/api/customers", input);
             Assert.Equal(HttpStatusCode.BadRequest, create.StatusCode);
             Assert.Contains("CustomFields", await create.Content.ReadAsStringAsync());
-            Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"/api/customers/{saved.Id}", input)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"/api/customers/{saved.Id}", new UpdateCustomerInput(input.Name, CustomFields: input.CustomFields, ExpectedVersion: saved.Version))).StatusCode);
         }
         await using var db = fixture.DbContext(tenant);
         var entity = await db.Customers.SingleAsync();
@@ -110,13 +110,13 @@ public sealed class CustomFieldsApiTests(ApiFixture fixture) : IClassFixture<Api
         using var client = fixture.Client(Guid.NewGuid(), All);
         var customer = await CreateCustomer(client, "Legacy", "{\"old_key\":\"historical\"}");
         var field = await Define(client, "nip");
-        var update = await client.PutAsJsonAsync($"/api/customers/{customer.Id}", new CustomerInput("Adopted", CustomFields: Json("{\"nip\":\"123\"}")));
+        var update = await client.PutAsJsonAsync($"/api/customers/{customer.Id}", new UpdateCustomerInput("Adopted", ExpectedVersion: customer.Version, CustomFields: Json("{\"nip\":\"123\"}")));
         Assert.Equal(HttpStatusCode.OK, update.StatusCode);
         Assert.Equal("historical", (await update.Content.ReadFromJsonAsync<CustomerResponse>())!.CustomFields.GetProperty("old_key").GetString());
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"/api/customers/{customer.Id}",
-            new CustomerInput("Change legacy", CustomFields: Json("{\"old_key\":\"changed\"}")))).StatusCode);
+            new UpdateCustomerInput("Change legacy", ExpectedVersion: 2, CustomFields: Json("{\"old_key\":\"changed\"}")))).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{Definitions}/{field.Id}?expectedVersion=1")).StatusCode);
-        update = await client.PutAsJsonAsync($"/api/customers/{customer.Id}", new CustomerInput("Still here"));
+        update = await client.PutAsJsonAsync($"/api/customers/{customer.Id}", new UpdateCustomerInput("Still here", ExpectedVersion: 2));
         Assert.Equal(HttpStatusCode.OK, update.StatusCode);
         var values = (await update.Content.ReadFromJsonAsync<CustomerResponse>())!.CustomFields;
         Assert.Equal("123", values.GetProperty("nip").GetString());
@@ -141,7 +141,7 @@ public sealed class CustomFieldsApiTests(ApiFixture fixture) : IClassFixture<Api
         Assert.False(result.CustomFields.TryGetProperty("secret", out _));
         var list = (await staff.GetFromJsonAsync<PagedResult<CustomerResponse>>("/api/customers"))!;
         Assert.False(Assert.Single(list.Items).CustomFields.TryGetProperty("secret", out _));
-        var updated = await staff.PutAsJsonAsync($"/api/customers/{customer.Id}", new CustomerInput("Renamed"));
+        var updated = await staff.PutAsJsonAsync($"/api/customers/{customer.Id}", new UpdateCustomerInput("Renamed", ExpectedVersion: customer.Version));
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         Assert.False((await updated.Content.ReadFromJsonAsync<CustomerResponse>())!.CustomFields.TryGetProperty("secret", out _));
         result = (await admin.GetFromJsonAsync<CustomerResponse>($"/api/customers/{customer.Id}"))!;
@@ -149,7 +149,7 @@ public sealed class CustomFieldsApiTests(ApiFixture fixture) : IClassFixture<Api
         Assert.Equal("protected", result.CustomFields.GetProperty("read_only").GetString());
         foreach (var key in new[] { "secret", "read_only" })
             Assert.Equal(HttpStatusCode.Forbidden, (await staff.PutAsJsonAsync($"/api/customers/{customer.Id}",
-                new CustomerInput("Denied", CustomFields: Json($"{{\"{key}\":\"changed\"}}")))).StatusCode);
+                new UpdateCustomerInput("Denied", ExpectedVersion: result.Version, CustomFields: Json($"{{\"{key}\":\"changed\"}}")))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync(Filter("secret", "\"hidden\""))).StatusCode);
         var created = await staff.PostAsJsonAsync("/api/customers", new CustomerInput("No protected values"));
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);

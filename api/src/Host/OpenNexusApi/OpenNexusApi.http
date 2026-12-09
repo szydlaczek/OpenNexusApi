@@ -1,6 +1,8 @@
 @baseUrl = http://localhost:5080
 @token = replace-with-dotnet-user-jwts-token
 @customerId = 00000000-0000-0000-0000-000000000000
+# Copy the latest version from GET before every edit/delete; refresh after a successful edit.
+@customerVersion = 1
 
 GET {{baseUrl}}/health/live
 
@@ -24,7 +26,11 @@ Content-Type: application/json
   "customFields": { "nip": "1234567890" }
 }
 
-###
+### Read current record/version
+GET {{baseUrl}}/api/customers/{{customerId}}
+Authorization: Bearer {{token}}
+
+### Edit with the observed version; stale writes return 409
 PUT {{baseUrl}}/api/customers/{{customerId}}
 Authorization: Bearer {{token}}
 Content-Type: application/json
@@ -32,9 +38,10 @@ Content-Type: application/json
 {
   "name": "Acme Ltd",
   "status": "Active",
-  "customFields": { "nip": "1234567890" }
+  "customFields": { "nip": "1234567890" },
+  "expectedVersion": {{customerVersion}}
 }
 
 ###
-DELETE {{baseUrl}}/api/customers/{{customerId}}
+DELETE {{baseUrl}}/api/customers/{{customerId}}?expectedVersion={{customerVersion}}
 Authorization: Bearer {{token}}

@@ -103,10 +103,10 @@ public sealed class CustomersApiTests(ApiFixture fixture) : IClassFixture<ApiFix
         Assert.Empty((await client.GetFromJsonAsync<PagedResult<CustomerResponse>>("/api/customers?page=2&pageSize=1"))!.Items);
         Assert.Empty((await client.GetFromJsonAsync<PagedResult<CustomerResponse>>("/api/customers?status=Active"))!.Items);
 
-        var update = await client.PutAsJsonAsync($"/api/customers/{customer.Id}", input with { Status = "Active" });
+        var update = await client.PutAsJsonAsync($"/api/customers/{customer.Id}", new UpdateCustomerInput(input.Name, input.Email, input.Phone, "Active", input.CustomFields, customer.Version));
         Assert.Equal(HttpStatusCode.OK, update.StatusCode);
         Assert.Equal("Active", (await client.GetFromJsonAsync<CustomerResponse>($"/api/customers/{customer.Id}"))!.Status);
-        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/customers/{customer.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/customers/{customer.Id}?expectedVersion=2")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/customers/{customer.Id}")).StatusCode);
     }
 
@@ -120,8 +120,8 @@ public sealed class CustomersApiTests(ApiFixture fixture) : IClassFixture<ApiFix
         var path = $"/api/customers/{customer.Id}";
         Assert.Empty((await other.GetFromJsonAsync<PagedResult<CustomerResponse>>("/api/customers"))!.Items);
         Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(path)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await other.PutAsJsonAsync(path, new CustomerInput("Hijacked"))).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await other.DeleteAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PutAsJsonAsync(path, new UpdateCustomerInput("Hijacked", ExpectedVersion: customer.Version))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.DeleteAsync(path + $"?expectedVersion={customer.Version}")).StatusCode);
         Assert.Equal("Private customer", (await owner.GetFromJsonAsync<CustomerResponse>(path))!.Name);
     }
 
