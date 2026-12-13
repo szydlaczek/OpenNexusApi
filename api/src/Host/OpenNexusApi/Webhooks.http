@@ -1,0 +1,70 @@
+@baseUrl = http://localhost:5080
+@token = replace-with-human-jwt
+@subscriptionId = 00000000-0000-0000-0000-000000000000
+@subscriptionVersion = 1
+@deliveryId = 00000000-0000-0000-0000-000000000000
+@deliveryVersion = 1
+# Replace with your receiver's public HTTPS endpoint. Private IPs and redirects are blocked.
+@receiverUrl = https://receiver.example/hooks/crm
+
+### Current entity/operation choices held by the human administrator
+GET {{baseUrl}}/api/webhooks/event-types
+Authorization: Bearer {{token}}
+
+### Issue once; save response.secret in the receiver's secret storage
+POST {{baseUrl}}/api/webhooks
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "ERP customer notifications",
+  "url": "{{receiverUrl}}",
+  "entityTypes": ["customers.customer"]
+}
+
+### Safe metadata only
+GET {{baseUrl}}/api/webhooks?page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+###
+GET {{baseUrl}}/api/webhooks/{{subscriptionId}}
+Authorization: Bearer {{token}}
+
+### Copy current subscriptionVersion from GET before every mutation
+PUT {{baseUrl}}/api/webhooks/{{subscriptionId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "ERP customer notifications",
+  "url": "{{receiverUrl}}",
+  "entityTypes": ["customers.customer"],
+  "isActive": false,
+  "expectedVersion": {{subscriptionVersion}}
+}
+
+### Next attempt uses the new secret; update receiver storage
+POST {{baseUrl}}/api/webhooks/{{subscriptionId}}/rotate
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "expectedVersion": {{subscriptionVersion}}
+}
+
+### Omit state to inspect all states; subscriptionId is optional
+GET {{baseUrl}}/api/webhooks/deliveries?subscriptionId={{subscriptionId}}&state=Failed&page=1&pageSize=20
+Authorization: Bearer {{token}}
+
+### Metadata and safe attempt history; response bodies/secrets are never stored
+GET {{baseUrl}}/api/webhooks/deliveries/{{deliveryId}}
+Authorization: Bearer {{token}}
+
+### Only Failed/Suspended with restored sponsor access and enabled matching subscription
+POST {{baseUrl}}/api/webhooks/deliveries/{{deliveryId}}/retry
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "expectedVersion": {{deliveryVersion}}
+}

@@ -1,14 +1,14 @@
 # OpenNexus development roadmap
 
-Last updated: 2026-12-09.
+Last updated: 2026-12-13.
 
 This is the shared, living plan for this repository. Read it before planning work and update it in the same change as the work it tracks. Feature specifications describe contracts and implementation details; this file records current status, remaining work and priorities. README files provide the product/setup overview.
 
 ## Current focus
 
-**INT-01 is complete**: tenant API keys with sponsored machine identities, scoped current grants, hash-only secret storage, mandatory expiry, rotation/revocation, optimistic versions and atomic audit/source events. See [the specification](api/specs/api-keys.md).
+**INT-02 is complete**: human-managed tenant webhook subscriptions, recoverable encrypted signing keys, metadata-only HMAC notifications, atomic idempotent fanout and durable delivery/attempt/replay records. See [the specification](api/specs/webhooks.md).
 
-**Next recommended item: INT-02 — outbound webhooks.** Not started. General jobs, cross-module search and application Redis caching also remain Planned.
+**Next recommended item: INT-03 — durable integration/background jobs.** Not started. Cross-module search and application Redis caching also remain Planned.
 
 Directory's tenants, profiles, memberships, roles, current database permissions and access-revocation tests already exist. Do not recreate that MVP when the user asks to continue Directory work.
 
@@ -33,7 +33,7 @@ Keep this roadmap and future additions in English. Update it for each relevant i
 | 3. Contacts & Activities | Done — MVP | Contacts linked to customers; tasks, notes, calls and meetings linked to a customer or contact, lifecycle, dates and Custom Fields | Broader timeline/assignment/reminder features are extensions |
 | 4. Audit & reliable events | Done — MVP | Append-only audit metadata, transactional source Outbox, PostgreSQL-backed Wolverine inbox/outbox, RabbitMQ, retry, deduplication and replay; Directory and Customers optimistic versions complete | Before/after values and delivery monitoring/retention are AUD-02/AUD-03 extensions |
 | 5. Sales | Done — MVP | Pipelines, stages, opportunities, values/customer/primary-contact links; additionally quotes, orders and idempotent conversion | Catalog pricing, payments, fulfillment, invoices and automation are SAL-03 extensions |
-| 6. Integrations & search | Partial | Tenant API keys; reliable event delivery and an Outbox background worker; Redis provisioned | Webhooks, general integration jobs, cross-module search and application Redis caching |
+| 6. Integrations & search | Partial | Tenant API keys; signed outbound webhooks with durable retries/replay; reliable events/background workers; Redis provisioned | General integration jobs, cross-module search and application Redis caching |
 | 7. Module generators | Partial | English project skills and architecture tests are available | Actual project/module/feature templates and generators |
 
 ## Completed implementation baseline
@@ -50,21 +50,21 @@ Keep this roadmap and future additions in English. Update it for each relevant i
 | SAL-01 | Pipeline/stage configuration, opportunities, quotes/orders, calculations, numbering and conversion | [Specification](api/specs/sales.md); commit `da1c811` |
 | SAL-02 | One optional primary contact per opportunity, current lookup/filter grants, matching customer/tenant, restrictive reference FK and migration preservation | [Specification](api/specs/opportunity-contacts.md), [API/PostgreSQL tests](api/tests/OpenNexusApi.Tests/Integration/OpportunityContactsTests.cs), [domain tests](api/tests/OpenNexusApi.Tests/Unit/OpportunityContactTests.cs) |
 | INT-01 | Tenant-scoped sponsored API keys, current bounded grants, one-time secrets/hash-only storage, expiry, versioned updates/rotation/revocation and secret-free audit | [Specification](api/specs/api-keys.md), [API/security tests](api/tests/OpenNexusApi.Tests/Integration/ApiKeySecurityTests.cs), [visibility/log tests](api/tests/OpenNexusApi.Tests/Integration/ApiKeyVisibilityTests.cs), [domain tests](api/tests/OpenNexusApi.Tests/Unit/ApiKeyDomainTests.cs) |
+| INT-02 | Human-only webhook configuration/rotation, encrypted signing material, canonical metadata notifications, idempotent local fanout, bounded HTTP retries/history/replay and current sponsor/destination protection | [Specification](api/specs/webhooks.md), [API/security tests](api/tests/OpenNexusApi.Tests/Integration/WebhookSecurityTests.cs), [reliability tests](api/tests/OpenNexusApi.Tests/Integration/WebhookReliabilityTests.cs), [migration/log checks](api/tests/OpenNexusApi.Tests/Integration/WebhookVerificationTests.cs) |
 | ARCH-01 | Module/Domain/public-contract dependency checks and reusable project instructions | [Architecture tests](api/tests/OpenNexusApi.Tests/Architecture/DependencyTests.cs), [skill catalog](api/AGENTS.md) |
 
-Last verified application baseline: INT-01 (this change), 2026-12-09. Final Release suite: **417 passed, 0 failed, 0 skipped**, including 40 new API-key/domain/security cases; Release build: zero warnings/errors; all seven EF model checks and all 16 project skill validations passed. Directory migration `20261209210615_TenantApiKeys` was generated, SQL reviewed and applied only to the verified local Compose PostgreSQL. Populated migration/rollback tests preserve existing Directory data. Signed JWT and real API-key tests cover current sponsor grants, revocation/expiry/rotation, human-only boundaries, protected fields, tenant/version/FK enforcement, concurrent rotation, in-flight demotion and no secret/digest values in audit or captured logs. Local liveness/readiness and OpenAPI returned 200; anonymous key/business access returned 401. The temporary smoke API was stopped; Compose dependencies remain healthy. English guides, HTTP examples and four existing skills updated. Subsequent documentation-only edits do not imply another application test run.
+Last verified application baseline: INT-02 (this change), 2026-12-13. Full Release suite: **499 passed, 0 failed, 0 skipped**, including 82 new webhook cases; Release build: zero warnings/errors; all eight EF model checks and all 16 project skill validations passed. Integrations migration `20261212224016_InitialWebhooks` and explicit tenant/source FKs/supporting index were generated/reviewed and applied only to the verified local Compose PostgreSQL. Populated migration/rollback preserves full existing Directory/Customers/audit row fingerprints. Generated SQL and populated migration/rollback were verified. Tests cover signed JWT/API-key/human boundaries, versions, tenant/foreign-source/detached-write protection, signatures, key purpose binding/log exclusion, current sponsor revocation, DNS/IP controls, rollback, duplicate fanout, concurrency, retries/replay, ambiguous remote acceptance, worker restart and actual RabbitMQ-to-webhook delivery. The build-required transitive Microsoft.Bcl.Cryptography dependency was patched to 10.0.16 with NuGet auditing retained; a patched runtime is installed. Local liveness/readiness/OpenAPI returned 200, anonymous business/key/webhook endpoints 401, and OpenAPI has seven safe webhook paths; these checks passed again on 2026-12-13 after Docker Desktop restart. The temporary smoke API was stopped; all three Compose dependencies remain healthy. English guides/examples/conventions and four existing skills updated. Subsequent documentation-only edits do not imply another application test run.
 
 ## Next implementation queue
 
-The foundation queue and INT-01 are complete. Start with INT-02 in the integration queue below when explicitly requested. Entity-level capability discovery does not imply a per-record action engine, frontend, integrations, search or generators are already implemented.
+The foundation queue, INT-01 and INT-02 are complete. Start with INT-03 in the integration queue below when explicitly requested. Entity-level capability discovery does not imply a per-record action engine, frontend, integrations, search or generators are already implemented.
 
 ## Integrations, search and generators
 
-The completed API-key foundation is listed above. Remaining items below are planned implementation work, not capabilities supplied by a container or a skill.
+The completed API-key and webhook foundations are listed above. Remaining items below are planned implementation work, not capabilities supplied by a container or a skill.
 
 | ID | Status | Scope and completion criteria |
 | --- | --- | --- |
-| INT-02 | Planned | Authenticated administration of outbound webhook subscriptions, signed deliveries, stable event IDs, idempotency, bounded retries, delivery inspection and replay. Reuse durable delivery and explicitly define safe tenant/payload boundaries. |
 | INT-03 | Planned | Durable integration/background jobs with explicit trusted tenant scope, cancellation/timeouts, idempotent effects and failure recovery. The existing Outbox relay is already a background worker; a general business-job facility does not yet exist. |
 | SEARCH-01 | Planned | Authorized cross-module search over Customers, Contacts, Activities and Sales through public contracts/projections. Specify indexing, deletion/rebuild, pagination and field visibility. Test tenant isolation and permission revocation in both results and counts. |
 | CACHE-01 | Planned | Application Redis caching with tenant-aware keys, bounded lifetime and mutation invalidation. Define what can safely be cached; avoid making current access revocation or field permissions depend on stale cache entries. |
@@ -98,3 +98,4 @@ These are separate from closing the original MVP gaps and require their own agre
 | 2026-12-09 | SAL-02 completed: optional primary opportunity contact, authorized filter, customer/tenant matching and database deletion/reparenting protection | 319 Release tests (40 new cases), clean build, seven EF checks, 16 skills, populated migrations/rollback and local migration/API smoke passed. Next recommended implementation: META-02; not started |
 | 2026-12-09 | META-02 completed: 34 operations for six entities, scoped permission flags, conditional prerequisites and Domain-backed lifecycle/version declarations | 377 Release tests (58 new cases), clean build, seven EF checks, 16 skills and local API/OpenAPI smoke passed. No migration needed. Next recommended implementation: INT-01; not started |
 | 2026-12-09 | INT-01 completed: sponsored machine API keys with scoped current access, hash-only credentials, expiry and versioned rotation/revocation | 417 Release tests (40 new cases), clean build, seven EF checks, 16 skills, populated migration/rollback, verified local migration and API/OpenAPI smoke passed. Next recommended implementation: INT-02; not started |
+| 2026-12-13 | INT-02 completed: sponsored outbound webhook subscriptions, encrypted signing secrets, HMAC metadata notifications and durable delivery/retries/inspection/replay | 499 Release tests (82 new cases), clean build, eight EF checks, 16 skills, populated migration/rollback, verified local migration and API/OpenAPI smoke passed. Required cryptography dependency patched. Next recommended implementation: INT-03; not started |

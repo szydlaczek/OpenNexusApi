@@ -11,6 +11,7 @@ Read and maintain the shared [development roadmap](../ROADMAP.md) for current st
 - **Customers** owns customer records and their business rules.
 - **Contacts** owns people and optional customer links; **Activities** owns tasks, notes, calls, meetings and optional customer/contact targets.
 - **Sales** owns pipelines/stages, opportunities, quotes and orders, their pricing arithmetic, lifecycle and conversion.
+- **Integrations** owns outbound webhook subscriptions, encrypted signing keys and durable delivery/attempt history. It consumes canonical platform events without importing other module implementations.
 - **Directory** owns tenants, user profiles, memberships, roles, integration API keys and access administration.
 - **Metadata** owns tenant custom field definitions and exposes registered entity metadata. Customers consumes `ICustomFieldService` from Platform.Core without referencing the Metadata implementation.
 - Each module has a separate Domain project referencing only `OpenNexus.Platform.Domain` and BCL.
@@ -83,15 +84,17 @@ dotnet ef database update --project src/Modules/Metadata --startup-project src/H
 dotnet ef database update --project src/Modules/Contacts --startup-project src/Host/OpenNexusApi --context ContactsDbContext
 dotnet ef database update --project src/Modules/Activities --startup-project src/Host/OpenNexusApi --context ActivitiesDbContext
 dotnet ef database update --project src/Modules/Sales --startup-project src/Host/OpenNexusApi --context SalesDbContext
+
+dotnet ef database update --project src/Modules/Integrations --startup-project src/Host/OpenNexusApi --context IntegrationsDbContext
 dotnet run --project src/Host/OpenNexusApi --launch-profile http
 ```
 
-Migrations are explicit; the host does not apply them automatically. Apply Operations first, then all six module contexts in the order above. Contacts depends on Customers; Activities depends on Customers and Contacts; Sales depends on Customers. Apply Sales last and roll it back before Customers. Reverse that dependency order when rolling these module migrations back. The new migrations add `contacts.contacts`, `activities.activities`, indexes and tenant-aware foreign keys without rewriting existing customer data. Cross-context foreign keys are deliberately maintained in module migrations rather than importing foreign EF entity mappings.
+Migrations are explicit; the host does not apply them automatically. Apply Operations first, then all seven module contexts in the order above. Contacts depends on Customers; Activities depends on Customers and Contacts; Sales depends on Customers. Apply Integrations last, after Operations/Directory and existing modules; it adds restricted tenant/source references. Roll it back before its principals. Sales must be rolled back before Customers/Contacts. Reverse that dependency order when rolling these module migrations back. The new migrations add `contacts.contacts`, `activities.activities`, indexes and tenant-aware foreign keys without rewriting existing customer data. Cross-context foreign keys are deliberately maintained in module migrations rather than importing foreign EF entity mappings.
 
 - API: `http://localhost:5080`
 - OpenAPI JSON in Development: `http://localhost:5080/openapi/v1.json`
 - Liveness: `/health/live`
-- Readiness: `/health/ready`, checking connectivity and pending migrations for Operations and all six module contexts.
+- Readiness: `/health/ready`, checking connectivity and pending migrations for Operations and all seven module contexts.
 
 Stopping debugging leaves containers available for the next run. Use `docker compose stop` to stop dependencies, or `docker compose down` to remove containers/network while keeping named volumes.
 
@@ -179,6 +182,65 @@ Invalid, expired, revoked or inactive-sponsor/tenant credentials return generic 
 Apply Directory migration `20261209210615_TenantApiKeys` using the existing migration order. It adds `directory.api_keys` with tenant/version concurrency protection, positive versions and a restrictive tenant/sponsor composite FK; it does not rewrite existing memberships. No seed credentials, extra containers, credential cache or authentication provider settings are required.
 
 See [ApiKeys.http](src/Host/OpenNexusApi/ApiKeys.http), the [specification](specs/api-keys.md) and [roadmap](../ROADMAP.md). Webhooks, general jobs, cross-module search and application Redis caching remain separate items.
+
+## Outbound webhooks
+
+Human administrators configure outbound notifications using `integrations.webhooks.read` and `integrations.webhooks.manage`. These permissions are API-key ineligible; Owner receives them automatically, custom roles need explicit grants. Managing a subscription also requires each old/requested entity's current read permission. The issuing human becomes its immutable sponsor. At delivery time, Directory independently checks active tenant/membership and the sponsor's current entity read grant; retaining a webhook-management permission is not required for an existing subscription to deliver.
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| GET / POST | `/api/webhooks` | Paged configuration / create `{name,url,entityTypes}` |
+| GET / PUT | `/api/webhooks/{id}` | Metadata / update `{name,url,entityTypes,isActive,expectedVersion}` |
+| POST | `/api/webhooks/{id}/rotate` | `{expectedVersion}` → new signing secret |
+| GET | `/api/webhooks/event-types` | Registered entity/operation choices intersected with caller read grants |
+| GET | `/api/webhooks/deliveries` | Paged history, optional `subscriptionId` and `state` filters |
+| GET | `/api/webhooks/deliveries/{id}` | Delivery metadata and attempt numbers, times, HTTP statuses and safe error codes |
+| POST | `/api/webhooks/deliveries/{id}/retry` | `{expectedVersion}` → new bounded cycle for Failed/Suspended only |
+
+Subscription input example:
+
+```json
+{"name":"ERP notifications","url":"https://receiver.example/hooks/crm","entityTypes":["customers.customer","sales.order"]}
+```
+
+Create returns 201 `{subscription,secret}`; rotation returns the same shape with a new secret. Store `secret` once in the receiver's secret storage. Other responses never contain it or its ciphertext and use `Cache-Control: no-store`. Signing keys are 256-bit random `whsec_...` credentials encrypted through ASP.NET Data Protection, with tenant/subscription-specific purposes. Rotation increments `secretVersion` and replaces the secret for the next attempt; subscription versions start at 1 and every update/rotation requires the current `expectedVersion`. Stale requests return 409, absent/invalid versions 400 and foreign/unknown IDs 404. There are at most 100 subscriptions per tenant. Disable instead of deleting; sponsor transfer is unsupported.
+
+Eligible types are `customers.customer`, `contacts.contact`, `activities.activity`, `sales.opportunity`, `sales.quote` and `sales.order`; operations are Created/Updated/Deleted. Existing events predating subscription creation are not backfilled. Filters and active state are evaluated at fanout and checked again at dispatch. Notifications deliberately exclude business field values/names, actor identity, correlation data and Directory/Metadata/Integrations administrative changes. Consumers use their own scoped API credentials to retrieve readable business data. A payload is:
+
+```json
+{"schemaVersion":1,"eventId":"<source-event-id>","tenantId":"<tenant-id>","entityType":"customers.customer","entityId":"<customer-id>","operation":"Updated","occurredAt":"<UTC timestamp>"}
+```
+
+POST requests use `Content-Type: application/json; charset=utf-8` and these headers:
+
+- `X-OpenNexus-Event-Id`: canonical source event ID, shared across subscriptions.
+- `X-OpenNexus-Delivery-Id` and `Idempotency-Key`: stable delivery ID, unique per subscription/source event pair.
+- `X-OpenNexus-Timestamp`: current Unix seconds for this attempt.
+- `X-OpenNexus-Signature`: `v1=` followed by lowercase HMAC-SHA256 hex over UTF8(timestamp + `.` + exact body). The HMAC key is UTF8 of the **complete** `whsec_...` secret; do not base64-decode it.
+
+Receiver verification example (Python, where `body` is the exact received bytes):
+
+```python
+import hashlib, hmac, time
+
+def verify(secret, timestamp, signature, body):
+    if abs(int(time.time()) - int(timestamp)) > 300:
+        return False
+    expected = "v1=" + hmac.new(secret.encode("utf-8"), timestamp.encode("ascii") + b"." + body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature)
+```
+
+Reject malformed headers before calling this example. After verification, atomically deduplicate the delivery ID with the receiver's effect before acknowledging. Retries and replay preserve event/delivery IDs and exact payload; timestamps/signatures refresh. A crash after remote acceptance and before local commit can repeat HTTP. The guarantee is at least once, without cross-event ordering.
+
+The hosted worker recovers due work from PostgreSQL after restart. Concurrent workers use row locks/SKIP LOCKED. HTTP 2xx succeeds; timeouts/transport errors, 408/425/429 and 5xx retry, at most five attempts per cycle with exponential delay. Redirects and other statuses fail terminally. No response body or exception text is persisted. Disabled, filtered or inaccessible subscriptions suspend pending work without HTTP; re-enable/regrant and explicitly replay. Failed signing-key decryption is terminal `SigningKeyUnavailable`; repair key access or rotate, then replay. Successful or already pending deliveries cannot be replayed. Each committed result/attempt and human replay has atomic audit/source evidence; webhook-generated events are ineligible, preventing feedback loops.
+
+Destinations must use HTTPS on port 443, a DNS hostname and no credentials, query or fragment. IP literals/localhost are rejected; resolved private, loopback, link-local, multicast, documentation and transition addresses are blocked at connection time. Every attempt resolves again and connects only to a validated numeric address, retaining normal TLS hostname/certificate verification. Redirects, proxies, cookies and ambient credentials are disabled. The ten-second timeout covers DNS/connect/response headers; response bodies are ignored. Local tests replace controlled DNS/connector/transport seams, with no production bypass for private URLs.
+
+Apply `20261212224016_InitialWebhooks` last. It creates the `integrations` schema and a supporting unique `(TenantId,Id)` index in `audit.entries` for restricted canonical-source FKs; this migration owns that physical index and removes it last on rollback. No existing business data is rewritten, no new container is required and application Redis caching remains absent.
+
+Development persists its Data Protection key ring in the host's ignored `.local/webhook-keys`; Windows protects keys with DPAPI for the current account. Outside Development set `Webhooks__KeyRingPath` to persistent storage. Optionally set `Webhooks__KeyEncryptionCertificateThumbprint` to wrap keys with a certificate from the certificate store; this is mandatory on non-Windows production hosts. Keep the matching private certificate/key ring accessible to every replica (DPAPI account/machine boundaries still apply). Losing the ring or encryption certificate makes existing signing secrets unrecoverable. Do not commit the ring or real secrets; use deployment backup/access/encryption controls. Invalid production key settings fail startup.
+
+Examples: [Webhooks.http](src/Host/OpenNexusApi/Webhooks.http). Full contracts, security and acceptance evidence: [INT-02 specification](specs/webhooks.md). General jobs, inbound provider webhooks, cross-module search and Redis caching remain separate roadmap work.
 
 ## Directory access model
 
@@ -505,7 +567,7 @@ Lists accept `page` (1-1000000) and `pageSize` (1-100). Audit also accepts `enti
 
 The relay uses `FOR UPDATE SKIP LOCKED` for concurrent workers. It hands a `RecordedChange(EventId)` to Wolverine's durable PostgreSQL outbox before marking the source queued. Wolverine publishes to durable RabbitMQ queue `opennexus.changes.v1` and receives through a PostgreSQL durable inbox. A unique receipt keyed by source event ID makes repeated notifications idempotent, including a crash between native handoff and source commit. The consumer resolves canonical data in the trusted store; it takes no tenant or business payload from headers and needs no HttpContext.
 
-`Pending` means waiting for handoff. `Queued` means Wolverine accepted durable responsibility, **not** that a consumer completed: broker outages, delayed retries or a native dead letter may still be outstanding. `Received` means the initial receipt subscriber committed. `Failed` means the source relay exhausted its handoff attempts. This receipt is an operational example, not an email/webhook or other integration effect.
+`Pending` means waiting for handoff. `Queued` means Wolverine accepted durable responsibility, **not** that a consumer completed: broker outages, delayed retries or a native dead letter may still be outstanding. `Received` means all registered canonical subscribers accepted their local effects and the operational receipt committed. `Failed` means the source relay exhausted its handoff attempts. Webhook delivery has its own idempotency receipts and Pending/Succeeded/Failed/Suspended states. Source Received confirms local fanout acceptance, not remote HTTP success; examine `/api/webhooks/deliveries` for that result.
 
 Relay defaults: 10 handoff attempts, exponential delays of 2 seconds up to 5 minutes, and polling every second. Configure `Outbox__MaxAttempts` (1-100) and `Outbox__PollIntervalMilliseconds` (100-60000). Cancellation retains the pending event. Broker outages are retried by Wolverine's native durable transport. Receiver exceptions retry after 1, 5 and 30 seconds, then enter Wolverine's PostgreSQL dead-letter storage. These policies apply only to the internal notification; inline business commands retain their existing failure behavior. Error codes in the tenant API exclude raw exception details. Native error storage is privileged infrastructure data and must not be exposed as an unfiltered tenant endpoint.
 
@@ -530,9 +592,11 @@ Authentication__Schemes__Bearer__Authority=https://your-identity-provider
 Authentication__Schemes__Bearer__Audience=opennexus-api
 Directory__ProvisioningAdministrators__0__Issuer=https://your-identity-provider
 Directory__ProvisioningAdministrators__0__Subject=your-administrator-subject
+Webhooks__KeyRingPath=<persistent-key-ring-directory>
+Webhooks__KeyEncryptionCertificateThumbprint=<certificate-thumbprint-for-shared-key-encryption>
 ```
 
-An HTTPS authority and audience are required outside Development. The identity provider handles sign-in and signed issuer/subject/active-tenant claims. The API manages application profiles, tenants, memberships and roles.
+An HTTPS authority/audience and persistent webhook key-ring settings are required outside Development. Use patched .NET 10.0.16 or later; the central Microsoft.Bcl.Cryptography dependency is pinned to 10.0.16 to resolve [GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg). The identity provider handles sign-in and signed issuer/subject/active-tenant claims. The API manages application profiles, tenants, memberships and roles.
 
 Use additional array indices for additional provisioning administrators. Do not commit real administrator identities to application settings.
 
@@ -545,7 +609,7 @@ dotnet build OpenNexusApi.slnx
 dotnet test OpenNexusApi.slnx
 ```
 
-Domain unit tests require no database. API and direct-Wolverine integration tests use signed JWT validation, real API keys and temporary PostgreSQL and RabbitMQ instances through Testcontainers, applying all module migrations. They cover key scope/rotation/expiry, secret exclusion, validation, JSONB, access revocation, cross-tenant writes, foreign keys, escalation, field permissions, scalar filters and schema/Owner concurrency rules. Architecture tests check project references and actual Domain assembly dependencies.
+Domain unit tests require no database. API and direct-Wolverine integration tests use signed JWT validation, real API keys and temporary PostgreSQL and RabbitMQ instances through Testcontainers, applying all module migrations. They cover API-key scope/rotation/expiry, webhook signatures/destination controls/retries/replay/worker recovery, secret exclusion, validation, JSONB, access revocation, cross-tenant writes, foreign keys, escalation, field permissions, scalar filters and schema/Owner concurrency rules. Architecture tests check project references and actual Domain assembly dependencies.
 
 If Docker CLI works on Windows but Testcontainers cannot connect to `docker_engine`, check `docker context inspect --format '{{.Endpoints.docker.Host}}'`. For the Docker Desktop Linux endpoint `dockerDesktopLinuxEngine`, use this session-only override in the URI format accepted by the .NET client:
 
@@ -565,6 +629,8 @@ dotnet ef migrations has-pending-model-changes --project src/Modules/Metadata --
 dotnet ef migrations has-pending-model-changes --project src/Modules/Contacts --startup-project src/Host/OpenNexusApi --context ContactsDbContext
 dotnet ef migrations has-pending-model-changes --project src/Modules/Activities --startup-project src/Host/OpenNexusApi --context ActivitiesDbContext
 dotnet ef migrations has-pending-model-changes --project src/Modules/Sales --startup-project src/Host/OpenNexusApi --context SalesDbContext
+
+dotnet ef migrations has-pending-model-changes --project src/Modules/Integrations --startup-project src/Host/OpenNexusApi --context IntegrationsDbContext
 ```
 
 ## Adding a module

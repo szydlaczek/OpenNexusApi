@@ -1,0 +1,79 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using OpenNexus.Modules.Integrations.Domain;
+using OpenNexus.Platform.Core.Events;
+using OpenNexus.Platform.Core.MultiTenancy;
+using OpenNexus.Platform.Domain;
+using OpenNexus.Platform.Persistence;
+
+namespace OpenNexus.Modules.Integrations.Persistence;
+
+public sealed class IntegrationsDbContext(DbContextOptions<IntegrationsDbContext> options, ITenantContext tenant, IAuditActor? actor = null)
+    : TenantDbContext(options, tenant, actor)
+{
+    public DbSet<WebhookSubscription> Subscriptions => Set<WebhookSubscription>();
+    public DbSet<WebhookDelivery> Deliveries => Set<WebhookDelivery>();
+    public DbSet<WebhookAttempt> Attempts => Set<WebhookAttempt>();
+    public DbSet<WebhookReceipt> Receipts => Set<WebhookReceipt>();
+    protected override void OnModelCreating(ModelBuilder model)
+    {
+        base.OnModelCreating(model);
+        model.HasDefaultSchema("integrations");
+        var sub = Tenant(model.Entity<WebhookSubscription>(), "subscriptions");
+        sub.Property(e => e.Version).IsConcurrencyToken();
+        sub.Property(e => e.Name).HasMaxLength(200);
+        sub.Property(e => e.Url).HasMaxLength(2048);
+        sub.Property(e => e.ProtectedSecret).HasMaxLength(8192);
+        sub.Property(e => e.SponsorIssuer).HasMaxLength(512);
+        sub.Property(e => e.SponsorSubject).HasMaxLength(256);
+        sub.Ignore(e => e.EntityTypes);
+        sub.Property<string[]>("_entityTypes").HasColumnName("EntityTypes").HasColumnType("text[]").IsRequired();
+        sub.HasIndex(e => new { e.TenantId, e.CreatedAt, e.Id });
+        sub.ToTable("subscriptions", t => t.HasCheckConstraint("CK_subscriptions_versions", "\"Version\" > 0 AND \"SecretVersion\" > 0"));
+
+        var delivery = Tenant(model.Entity<WebhookDelivery>(), "deliveries");
+        delivery.Property(e => e.Version).IsConcurrencyToken();
+        delivery.Property(e => e.EntityType).HasMaxLength(150);
+        delivery.Property(e => e.Payload).HasMaxLength(4096);
+        delivery.Property(e => e.State).HasMaxLength(20);
+        delivery.Property(e => e.LastError).HasMaxLength(50);
+        delivery.HasIndex(e => new { e.TenantId, e.SubscriptionId, e.EventId }).IsUnique();
+        delivery.HasIndex(e => new { e.State, e.AvailableAt, e.Id });
+        delivery.HasOne<WebhookSubscription>().WithMany().HasForeignKey(e => new { e.TenantId, e.SubscriptionId })
+            .HasPrincipalKey(e => new { e.TenantId, e.Id }).OnDelete(DeleteBehavior.Restrict);
+        delivery.ToTable("deliveries", t =>
+        {
+            t.HasCheckConstraint("CK_deliveries_state", "\"State\" IN ('Pending','Succeeded','Failed','Suspended')");
+            t.HasCheckConstraint("CK_deliveries_counts", "\"Version\" > 0 AND \"Attempts\" >= 0 AND \"CycleAttempts\" BETWEEN 0 AND 5 AND \"Attempts\" >= \"CycleAttempts\"");
+        });
+        var attempt = Tenant(model.Entity<WebhookAttempt>(), "attempts");
+        attempt.Property(e => e.Error).HasMaxLength(50);
+        attempt.HasIndex(e => new { e.TenantId, e.DeliveryId, e.Number }).IsUnique();
+        attempt.HasOne<WebhookDelivery>().WithMany().HasForeignKey(e => new { e.TenantId, e.DeliveryId })
+            .HasPrincipalKey(e => new { e.TenantId, e.Id }).OnDelete(DeleteBehavior.Restrict);
+        attempt.ToTable("attempts", t => t.HasCheckConstraint("CK_attempts_number", "\"Number\" > 0"));
+        var receipt = model.Entity<WebhookReceipt>();
+        receipt.ToTable("receipts");
+        receipt.HasKey(e => e.EventId); // This table is the webhooks-v1 subscriber's unique receipt namespace.
+        receipt.HasQueryFilter(e => e.TenantId == CurrentTenantId);
+    }
+    private EntityTypeBuilder<T> Tenant<T>(EntityTypeBuilder<T> entity, string table) where T : TenantEntity
+    {
+        entity.ToTable(table, t => t.HasCheckConstraint("CK_" + table + "_tenant", "\"TenantId\" <> '00000000-0000-0000-0000-000000000000'::uuid"));
+        entity.HasKey(e => e.Id);
+        entity.HasAlternateKey(e => new { e.TenantId, e.Id });
+        entity.Property(e => e.TenantId).IsConcurrencyToken();
+        entity.HasQueryFilter(e => e.TenantId == CurrentTenantId);
+        return entity;
+    }
+}
+// Operational idempotency row; no business audit/source event is generated for receipt insertion.
+public sealed class WebhookReceipt
+{
+    public Guid EventId { get; private set; }
+    public Guid TenantId { get; private set; }
+    public DateTimeOffset ReceivedAt { get; private set; }
+    private WebhookReceipt() { }
+    public WebhookReceipt(Guid eventId, Guid tenantId, DateTimeOffset now) => (EventId, TenantId, ReceivedAt) = (eventId, tenantId, now);
+}
+public sealed record WebhookTenantScope(Guid? TenantId) : ITenantContext;

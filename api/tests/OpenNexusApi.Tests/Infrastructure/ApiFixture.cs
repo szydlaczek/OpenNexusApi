@@ -1,3 +1,5 @@
+using OpenNexus.Modules.Integrations.Persistence;
+using OpenNexus.Modules.Integrations.Services;
 using OpenNexus.Modules.Sales.Persistence;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
@@ -44,6 +46,8 @@ public class ApiFixture : IAsyncLifetime
         .WithWaitStrategy(Wait.ForUnixContainer().UntilInternalTcpPortIsAvailable(5672)).Build();
     public string ConnectionString => database.GetConnectionString();
     public bool EnableOutboxWorker { get; init; } = true;
+    public bool EnableWebhookWorker { get; init; }
+    public Action<IServiceCollection>? ConfigureServices { get; init; }
     public TimeProvider CredentialTime { get; init; } = TimeProvider.System;
     public string RabbitConnectionString => $"amqp://opennexus:test-only-password@{rabbit.Hostname}:{rabbit.GetMappedPublicPort(5672)}/";
     private readonly byte[] signingKey = RandomNumberGenerator.GetBytes(64);
@@ -64,6 +68,13 @@ public class ApiFixture : IAsyncLifetime
             }));
             builder.ConfigureTestServices(services =>
             {
+                if (!EnableWebhookWorker)
+                    foreach (var registration in services.Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(WebhookWorker)).ToArray())
+                        services.Remove(registration);
+                services.RemoveAll<DbContextOptions<IntegrationsDbContext>>();
+                services.RemoveAll<IDbContextOptionsConfiguration<IntegrationsDbContext>>();
+                services.AddDbContext<IntegrationsDbContext>(options => options.UseNpgsql(ConnectionString,
+                    pg => pg.MigrationsHistoryTable("__EFMigrationsHistory", "integrations")));
                 services.RemoveAll<TimeProvider>();
                 services.AddSingleton(CredentialTime);
                 if (!EnableOutboxWorker)
@@ -110,6 +121,7 @@ public class ApiFixture : IAsyncLifetime
                         ValidateIssuerSigningKey = true, IssuerSigningKey = new SymmetricSecurityKey(signingKey)
                     };
                 });
+                ConfigureServices?.Invoke(services);
             });
         });
 
@@ -123,6 +135,7 @@ public class ApiFixture : IAsyncLifetime
         await scope.ServiceProvider.GetRequiredService<ContactsDbContext>().Database.MigrateAsync();
         await scope.ServiceProvider.GetRequiredService<ActivitiesDbContext>().Database.MigrateAsync();
         await scope.ServiceProvider.GetRequiredService<SalesDbContext>().Database.MigrateAsync();
+        await scope.ServiceProvider.GetRequiredService<IntegrationsDbContext>().Database.MigrateAsync();
     }
 
     public HttpClient Client(Guid? tenantId, IEnumerable<string>? permissions = null)
@@ -172,6 +185,11 @@ public class ApiFixture : IAsyncLifetime
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", new JwtSecurityTokenHandler().WriteToken(token));
         return client;
     }
+
+    public IntegrationsDbContext IntegrationsContext(Guid tenantId) => new(
+        new DbContextOptionsBuilder<IntegrationsDbContext>().UseNpgsql(ConnectionString,
+            postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "integrations")).Options,
+        new FixedTenantContext(tenantId));
 
     public CustomersDbContext DbContext(Guid tenantId) => new(
         new DbContextOptionsBuilder<CustomersDbContext>().UseNpgsql(database.GetConnectionString()).Options,

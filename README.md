@@ -20,7 +20,7 @@ Current status, remaining gaps and the next implementation queue: [development r
 - Tenant query filters, write checks and tenant-aware UPDATE/DELETE concurrency predicates.
 - Problem Details responses, input validation, UTC audit timestamps and OpenAPI in Development.
 - Liveness and readiness endpoints; readiness checks database connectivity and pending migrations.
-- Append-only audit and a transactional source Outbox across all six modules, with PostgreSQL-backed Wolverine delivery through RabbitMQ and idempotent receipts.
+- Append-only audit and a transactional source Outbox across all seven modules, with PostgreSQL-backed Wolverine delivery through RabbitMQ and idempotent receipts.
 
 ### Customers
 
@@ -83,7 +83,16 @@ Setup and examples: [backend guide](api/README.md) and [Directory.http](api/src/
 - Mandatory expiry, optimistic versions, tenant isolation and secret-free audit/source events.
 - Rotation, revocation and sponsor/tenant access changes take effect on the next request.
 
-See the [API keys guide](api/README.md#api-keys), [specification](api/specs/api-keys.md) and [HTTP examples](api/src/Host/OpenNexusApi/ApiKeys.http). Webhooks, general integration jobs, search and Redis caching remain planned.
+See the [API keys guide](api/README.md#api-keys), [specification](api/specs/api-keys.md) and [HTTP examples](api/src/Host/OpenNexusApi/ApiKeys.http). General integration jobs, search and Redis caching remain planned.
+
+### Outbound webhooks
+
+- Human-managed tenant subscriptions for six business entities, with versioned updates, disable/enable and signing-secret rotation.
+- Minimal change notifications without business field values, sent with HMAC-SHA256 signatures and stable event/delivery IDs.
+- Transactional fanout receipts, durable delivery/attempt history, bounded retries and authorized replay.
+- Current sponsor access checks, encrypted signing material and HTTPS destination controls against internal-network requests.
+
+See the [webhooks guide](api/README.md#outbound-webhooks), [specification](api/specs/webhooks.md) and [HTTP examples](api/src/Host/OpenNexusApi/Webhooks.http).
 
 ### Metadata & Custom Fields
 
@@ -144,6 +153,8 @@ OpenNexusApi/
         Metadata/                 # Definitions, metadata API and field validation
         Contacts/                 # People and customer links; public lookup contract
         Activities/               # Tasks, notes, calls and meetings
+        Sales/                    # Opportunities, quotes and orders
+        Integrations/             # Webhook subscriptions and durable HTTP delivery
     tests/OpenNexusApi.Tests/
     specs/
 ```
@@ -186,10 +197,12 @@ dotnet ef database update --project src/Modules/Metadata --startup-project src/H
 dotnet ef database update --project src/Modules/Contacts --startup-project src/Host/OpenNexusApi --context ContactsDbContext
 dotnet ef database update --project src/Modules/Activities --startup-project src/Host/OpenNexusApi --context ActivitiesDbContext
 dotnet ef database update --project src/Modules/Sales --startup-project src/Host/OpenNexusApi --context SalesDbContext
+
+dotnet ef database update --project src/Modules/Integrations --startup-project src/Host/OpenNexusApi --context IntegrationsDbContext
 dotnet run --project src/Host/OpenNexusApi --launch-profile http
 ```
 
-Migrations are applied explicitly, outside application startup. Apply Operations first, then all six module contexts in the order shown: Contacts references Customers, and Activities references Customers/Contacts through tenant-aware foreign keys. New module migrations create their own tables and indexes; existing customer values are retained.
+Migrations are applied explicitly, outside application startup. Apply Operations first, then all seven module contexts in the order shown: Contacts references Customers, and Activities references Customers/Contacts through tenant-aware foreign keys. New module migrations create their own tables and indexes; existing customer values are retained.
 
 Before using business endpoints, [configure the first administrator and create a tenant](api/README.md#first-administrator-and-tenant). Human access requires a valid JWT, an active tenant, active membership and the relevant role permissions. Machine access uses an issued API key and its current bounded sponsor grants.
 
@@ -208,6 +221,11 @@ Before using business endpoints, [configure the first administrator and create a
 | GET / PUT / DELETE | `/api/roles/{id}` | Read / update / delete an unused role |
 | GET / POST | `/api/memberships` | List / create tenant memberships |
 | GET / PUT | `/api/memberships/{id}` | Read / change membership access |
+| GET / POST | `/api/webhooks` | Human-only subscription listing / issuance |
+| GET / PUT | `/api/webhooks/{id}` | Safe configuration / versioned update |
+| POST | `/api/webhooks/{id}/rotate` | One-time signing-secret rotation |
+| GET | `/api/webhooks/event-types`, `/api/webhooks/deliveries`, `/api/webhooks/deliveries/{id}` | Scoped event catalog and delivery inspection |
+| POST | `/api/webhooks/deliveries/{id}/retry` | Versioned replay of failed/suspended delivery |
 | GET / POST | `/api/api-keys` | Human-only key listing / issuance |
 | GET / PUT | `/api/api-keys/{id}` | Safe metadata / versioned scope update |
 | GET | `/api/api-keys/permissions` | Eligible permissions held by the human administrator |
@@ -234,7 +252,7 @@ Before using business endpoints, [configure the first administrator and create a
 
 All module writes persist audit metadata and a source event atomically with the business record. Audit identifies the actor, entity, UTC time, operation, changed property names and correlation ID; it stores no business field values. PostgreSQL rejects updates/deletes of audit entries. Tenant history requires `audit.read`; `/api/audit/me` shows only global entries attributed to the authenticated issuer/subject.
 
-A background relay hands source events to Wolverine's PostgreSQL durable outbox. RabbitMQ delivers them through a durable inbox; the receiver deduplicates by stable source event ID. `events.read` exposes delivery status and `events.retry` permits replay after fixing delivery failures. Broker downtime does not fail an already committed business write. See [setup, statuses and operational commands](api/README.md#audit-and-reliable-events) and the [specification](api/specs/audit-reliable-events.md).
+A background relay hands source events to Wolverine's PostgreSQL durable outbox. RabbitMQ delivers them through a durable inbox; the receiver deduplicates by stable source event ID. `events.read` exposes delivery status and `events.retry` permits replay after fixing delivery failures. Broker downtime does not fail an already committed business write. Registered webhook subscribers commit durable local deliveries before the source becomes Received; actual HTTP success is tracked separately in webhook delivery history. See [setup, statuses and operational commands](api/README.md#audit-and-reliable-events) and the [specification](api/specs/audit-reliable-events.md).
 
 ## Verification
 
@@ -260,7 +278,7 @@ Skills cover specifications, DDD, Wolverine, Sales, modules, entities, CRUD, per
 - Angular frontend, shared forms/tables and dashboards.
 - Further Custom Fields features: defaults, calculated/unique values, range queries, multiple combined filters, sorting and cross-module search.
 - User invitations, organization hierarchies within a tenant and deployment-specific identity-provider setup.
-- Outbound webhooks, general integration jobs, Redis application caching and specific external integration subscribers; Redis is provisioned but unused.
+- General integration jobs, Redis application caching and specific external integration subscribers; Redis is provisioned but unused.
 - Cross-module search, OpenSearch/pgvector, workflows and UI extension slots.
 - Module generators, OpenSpec tooling, OpenTelemetry/Grafana, NSwag clients and Playwright UI tests.
 

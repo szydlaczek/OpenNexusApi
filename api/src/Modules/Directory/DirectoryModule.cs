@@ -33,6 +33,7 @@ public sealed class DirectoryModule : IModule
             postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", "directory")));
         services.Configure<ProvisioningOptions>(configuration.GetSection("Directory"));
         services.AddScoped<IUserAccessService, DirectoryAccessService>();
+        services.AddScoped<IMembershipAccessReader, MembershipAccessReader>();
         services.AddScoped<DirectoryOperations>();
         services.TryAddSingleton<TimeProvider>(TimeProvider.System);
         services.AddScoped<IApiKeyAuthenticator, DirectoryApiKeyAuthenticator>();

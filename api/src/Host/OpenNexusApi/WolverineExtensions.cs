@@ -37,7 +37,9 @@ internal static class WolverineExtensions
             // implementations and validators). Keep Wolverine's general no-service-location policy.
             options.CodeGeneration.AlwaysUseServiceLocationFor<ICurrentUser>();
             options.CodeGeneration.AlwaysUseServiceLocationFor<IUserAccessService>();
+            options.CodeGeneration.AlwaysUseServiceLocationFor<IMembershipAccessReader>();
             options.CodeGeneration.AlwaysUseServiceLocationFor<IAuditActor>();
+            options.CodeGeneration.AlwaysUseServiceLocationFor<IEnumerable<IRecordedChangeSubscriber>>();
             foreach (var serviceType in builder.Services.Select(service => service.ServiceType).Distinct()
                 .Where(type => typeof(DbContext).IsAssignableFrom(type) || typeof(DbContextOptions).IsAssignableFrom(type) ||
                     type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IValidator<>)))

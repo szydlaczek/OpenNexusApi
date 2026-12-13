@@ -49,3 +49,7 @@ Wolverine storage uses its own `wolverine` schema. Development can provision tha
 - [RabbitMQ transport](https://wolverinefx.net/guide/messaging/transports/rabbitmq/)
 - [Failure policies](https://wolverinefx.net/guide/handlers/error-handling)
 - [Message storage management](https://wolverinefx.net/guide/durability/managing)
+
+## INT-02 subscriber extension
+
+The sealed RecordedChange receiver now resolves canonical source metadata and awaits scoped IRecordedChangeSubscriber effects before its operational receipt. Integrations owns a separate atomic fanout receipt/delivery transaction, so repeats after a partial subscriber failure remain idempotent. Source Received confirms local acceptance; webhook HTTP success/retries have separate delivery state. No additional application message bypass or after-commit publishing was introduced. See [webhooks](webhooks.md).

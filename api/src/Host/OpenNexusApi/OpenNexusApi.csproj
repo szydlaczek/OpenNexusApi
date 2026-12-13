@@ -17,6 +17,7 @@
     <ProjectReference Include="../../Modules/Contacts/OpenNexus.Modules.Contacts.csproj" />
     <ProjectReference Include="../../Modules/Activities/OpenNexus.Modules.Activities.csproj" />
     <ProjectReference Include="../../Modules/Sales/OpenNexus.Modules.Sales.csproj" />
+    <ProjectReference Include="../../Modules/Integrations/OpenNexus.Modules.Integrations.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
       <PrivateAssets>all</PrivateAssets>
