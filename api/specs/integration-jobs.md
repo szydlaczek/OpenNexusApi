@@ -1,6 +1,6 @@
 # INT-03: Durable integration jobs
 
-Status: partial — enqueue and claim only
+Status: partial — enqueue, claim and transactional probe completion
 
 Owner: Integrations module
 
@@ -14,7 +14,15 @@ Trusted Integrations code calls scoped `IntegrationJobQueue.EnqueueAsync(ProbeJo
 
 Enqueue uses the current Integrations transaction or starts its own. Under PostgreSQL READ COMMITTED a transaction advisory lock serializes producers for a tenant, kind and normalized key before lookup. A unique index independently protects that tuple. Enqueue calls SaveChanges on the owning context, including any staged changes. Use an explicit transaction for a larger unit of work. Job changes, audit metadata and source Outbox records commit or roll back together.
 
-`IntegrationJobClaimer.ClaimAsync` snapshots the trusted scope into a fresh context. It locks at most one due row for that tenant with SKIP LOCKED. Pending jobs and expired Running jobs are eligible. A successful claim commits Running, increments attempts and issues a new one-minute lease. The token is an EF concurrency predicate. Availability and expiry round up to UTC microsecond precision. No background scan, handler, effect receipt or completion runs. Lease reclamation alone does not implement execution retries.
+`IntegrationJobClaimer.ClaimAsync` snapshots the trusted scope into a fresh context. It locks at most one due row for that tenant with SKIP LOCKED. Pending jobs and expired Running jobs are eligible. A successful claim commits Running, increments attempts and issues a new one-minute lease. The token is an EF concurrency predicate. Availability and expiry round up to UTC microsecond precision. Lease reclamation alone does not implement execution retries.
+
+### Local probe completion
+
+Trusted code calls `ProbeJobCompletion.TryCompleteAsync(jobId, token)` with a scoped tenant. It locks the tenant/job row with FOR UPDATE, verifies the persisted kind and version, and reads the clock after acquiring the lock. A missing or foreign job, wrong token, expired lease (including equality) or non-Running state returns false. Only the stored reference reaches the local effect. The sole `ILocalProbeEffect` implementation lives in tests and writes a row in a disposable PostgreSQL database. No production effect or worker is registered.
+
+The effect, unique tenant/job receipt, terminal Succeeded state, audit and source Outbox share one transaction. Success clears both lease fields. The receipt stores only IDs and timestamps. The final clock check immediately before commit rolls back all writes if the lease elapsed during the effect or save. The row lock prevents a competing claim until transaction end. Exceptions roll back and propagate. A subsequent attempt after a successful commit returns false without invoking the effect. This guarantee applies only to writes inside that transaction.
+
+There is no persisted cancellation marker yet. Cancellation checks and their ordering against completion are deferred to AC-05. This probe does not act for a user.
 
 ## Target contracts and lifecycle
 
@@ -46,4 +54,6 @@ Enqueue uses the current Integrations transaction or starts its own. Under Postg
 
 The additive Integrations migration creates `integrations.jobs` after InitialWebhooks, with a restrictive Directory tenant FK. Rolling it back drops jobs and their lease state. Stop producers and preserve needed jobs before rollback. Existing webhook tables are untouched.
 
-[PostgreSQL tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobTests.cs) cover AC-01 through claim eligibility across fresh scopes, rollback including audit/Outbox, and AC-02. They also exercise concurrent claims, lease replacement, stale writes and tenant isolation. [Domain tests](../tests/OpenNexusApi.Tests/Unit/IntegrationJobDomainTests.cs) cover input and lease rules. AC-01 processing and AC-03 through AC-07 remain open. Resume with a test-only PostgreSQL effect, atomic receipt, token verification and completion before adding execution workers, access revalidation, retries, timeouts and cancellation. No public API is exposed.
+Migration `20261213200055_JobCompletion` adds `integrations.job_receipts`, its unique tenant/job index and restrictive composite FK, and extends the jobs state check. Applying the constraint requires a lock and validation of existing jobs. Down restores the old constraint before dropping receipts. It fails transactionally if any job has succeeded, protecting completed work from replay. Stop writers and use a forward fix in that case. [Migration tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobMigrationTests.cs) compare populated job and subscription data across upgrade, downgrade and reapplication.
+
+[Queue tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobTests.cs) cover AC-01 availability across fresh scopes, enqueue rollback and AC-02. [Probe tests](../tests/OpenNexusApi.Tests/Integration/ProbeJobCompletionTests.cs) cover AC-03 including lease replacement, concurrent completion, failure after the local write, expiry before commit and receipt isolation. [Domain tests](../tests/OpenNexusApi.Tests/Unit/IntegrationJobDomainTests.cs) cover expiry precision and terminal state. AC-04 and AC-05 remain open, as do current access checks in AC-06 and targeted log verification in AC-07. Resume with bounded execution failure and timeout handling. No public API, background dispatcher or external effects are included.

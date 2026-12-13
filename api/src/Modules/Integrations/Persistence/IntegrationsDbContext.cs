@@ -13,6 +13,7 @@ public sealed class IntegrationsDbContext(DbContextOptions<IntegrationsDbContext
 {
     internal Guid JobTenantId => CurrentTenantId;
     public DbSet<IntegrationJob> Jobs => Set<IntegrationJob>();
+    public DbSet<JobReceipt> JobReceipts => Set<JobReceipt>();
     public DbSet<WebhookSubscription> Subscriptions => Set<WebhookSubscription>();
     public DbSet<WebhookDelivery> Deliveries => Set<WebhookDelivery>();
     public DbSet<WebhookAttempt> Attempts => Set<WebhookAttempt>();
@@ -32,7 +33,12 @@ public sealed class IntegrationsDbContext(DbContextOptions<IntegrationsDbContext
         job.ToTable("jobs", t => t.HasCheckConstraint("CK_jobs_lease", """
             ("State" = 'Pending' AND "Attempts" = 0 AND "LeaseToken" IS NULL AND "LeaseUntil" IS NULL)
             OR ("State" = 'Running' AND "Attempts" > 0 AND "LeaseToken" IS NOT NULL AND "LeaseUntil" IS NOT NULL)
+            OR ("State" = 'Succeeded' AND "Attempts" > 0 AND "LeaseToken" IS NULL AND "LeaseUntil" IS NULL)
             """));
+
+        var jobReceipt = Tenant(model.Entity<JobReceipt>(), "job_receipts");
+        jobReceipt.HasOne<IntegrationJob>().WithOne().HasForeignKey<JobReceipt>(r => new { r.TenantId, r.JobId })
+            .HasPrincipalKey<IntegrationJob>(j => new { j.TenantId, j.Id }).OnDelete(DeleteBehavior.Restrict);
 
         var sub = Tenant(model.Entity<WebhookSubscription>(), "subscriptions");
         sub.Property(e => e.Version).IsConcurrencyToken();

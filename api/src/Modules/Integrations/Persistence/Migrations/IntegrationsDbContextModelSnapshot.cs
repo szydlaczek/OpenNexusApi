@@ -75,8 +75,6 @@ namespace OpenNexus.Modules.Integrations.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasAlternateKey("TenantId", "Id");
-
                     b.HasIndex("TenantId", "Kind", "IdempotencyKey")
                         .IsUnique();
 
@@ -86,9 +84,41 @@ namespace OpenNexus.Modules.Integrations.Persistence.Migrations
 
                     b.ToTable("jobs", "integrations", t =>
                         {
-                            t.HasCheckConstraint("CK_jobs_lease", "(\"State\" = 'Pending' AND \"Attempts\" = 0 AND \"LeaseToken\" IS NULL AND \"LeaseUntil\" IS NULL)\nOR (\"State\" = 'Running' AND \"Attempts\" > 0 AND \"LeaseToken\" IS NOT NULL AND \"LeaseUntil\" IS NOT NULL)");
+                            t.HasCheckConstraint("CK_jobs_lease", "(\"State\" = 'Pending' AND \"Attempts\" = 0 AND \"LeaseToken\" IS NULL AND \"LeaseUntil\" IS NULL)\nOR (\"State\" = 'Running' AND \"Attempts\" > 0 AND \"LeaseToken\" IS NOT NULL AND \"LeaseUntil\" IS NOT NULL)\nOR (\"State\" = 'Succeeded' AND \"Attempts\" > 0 AND \"LeaseToken\" IS NULL AND \"LeaseUntil\" IS NULL)");
 
                             t.HasCheckConstraint("CK_jobs_tenant", "\"TenantId\" <> '00000000-0000-0000-0000-000000000000'::uuid");
+                        });
+                });
+
+            modelBuilder.Entity("OpenNexus.Modules.Integrations.Domain.JobReceipt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("TenantId", "Id");
+
+                    b.HasIndex("TenantId", "JobId")
+                        .IsUnique();
+
+                    b.ToTable("job_receipts", "integrations", t =>
+                        {
+                            t.HasCheckConstraint("CK_job_receipts_tenant", "\"TenantId\" <> '00000000-0000-0000-0000-000000000000'::uuid");
                         });
                 });
 
@@ -403,6 +433,16 @@ namespace OpenNexus.Modules.Integrations.Persistence.Migrations
                         {
                             t.ExcludeFromMigrations();
                         });
+                });
+
+            modelBuilder.Entity("OpenNexus.Modules.Integrations.Domain.JobReceipt", b =>
+                {
+                    b.HasOne("OpenNexus.Modules.Integrations.Domain.IntegrationJob", null)
+                        .WithOne()
+                        .HasForeignKey("OpenNexus.Modules.Integrations.Domain.JobReceipt", "TenantId", "JobId")
+                        .HasPrincipalKey("OpenNexus.Modules.Integrations.Domain.IntegrationJob", "TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("OpenNexus.Modules.Integrations.Domain.WebhookAttempt", b =>
