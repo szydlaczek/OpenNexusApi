@@ -1,6 +1,6 @@
 # INT-03: Durable integration jobs
 
-Status: partial — enqueue, claim, bounded transactional probe attempts, cancellation and user access checks
+Status: partial — enqueue, claim, bounded transactional probe attempts, cancellation, user access checks and AC-07 regression coverage
 
 Owner: Integrations module
 
@@ -88,4 +88,16 @@ Migration `20261213210138_JobCancellation` adds nullable `CancellationRequestedA
 
 Migration `20261213211139_UserProbeActor` adds nullable `ActorIssuer` and `ActorSubject` plus a kind-specific check constraint. Existing jobs remain technical and receive no actor. Constraint validation locks the jobs table. Stop writers before downgrade. Down fails transactionally if any user probe exists, preserving attribution. Use a forward fix in that case.
 
-[Queue tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobTests.cs) cover AC-01 availability across fresh scopes, enqueue rollback and AC-02. [Probe tests](../tests/OpenNexusApi.Tests/Integration/ProbeJobCompletionTests.cs) cover AC-03 including lease replacement, concurrent completion, failure after the local write, expiry before commit and receipt isolation. [Domain tests](../tests/OpenNexusApi.Tests/Unit/IntegrationJobDomainTests.cs) cover expiry precision and terminal state. [Attempt tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobAttemptTests.cs) cover AC-04 for the local probe, including late returns, shutdown, contention and exhausted claims. [Cancellation tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobCancellationTests.cs) cover AC-05 for the local probe, including both commit orderings, missed signals and shutdown. [User probe tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobAccessTests.cs) cover AC-06 through signed Wolverine calls and direct background execution, including revocation before and during the effect. Targeted log verification in AC-07 remains open. No public API, background dispatcher or external effects are included.
+[Queue tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobTests.cs) cover AC-01 availability across fresh scopes, enqueue rollback and AC-02. [Probe tests](../tests/OpenNexusApi.Tests/Integration/ProbeJobCompletionTests.cs) cover AC-03 including lease replacement, concurrent completion, failure after the local write, expiry before commit and receipt isolation. [Domain tests](../tests/OpenNexusApi.Tests/Unit/IntegrationJobDomainTests.cs) cover expiry precision and terminal state. [Attempt tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobAttemptTests.cs) cover AC-04 for the local probe, including late returns, shutdown, contention and exhausted claims. [Cancellation tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobCancellationTests.cs) cover AC-05 for the local probe, including both commit orderings, missed signals and shutdown. [User probe tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobAccessTests.cs) cover AC-06 through signed Wolverine calls and direct background execution, including revocation before and during the effect.
+
+### AC-07 evidence and limits
+
+[Log tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobLogTests.cs) authenticate a synthetic bearer token, enqueue through Wolverine and invoke the local attempt directly against disposable PostgreSQL. They require actual EF command logs for enqueue, the execution lock and the failure update. With sensitive data logging off, the test provider inspects ordinary Debug and higher log messages, structured fields, scopes and attached exceptions for job and payload identifiers, keys, lease tokens, actor details, bearer credentials and exception markers. The cases cover revoked access, timeout and both transient and permanent failures. The tests also exercise a separate technical idempotency key. This coverage does not extend to arbitrary external sinks, database server logs or diagnostic dumps.
+
+The job retains the data needed for execution and the restricted creation audit retains actor attribution and changed property names. Failure metadata uses only the codes listed above. [Event tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobEventTests.cs) follow a successful technical probe through three job changes and one receipt creation. Each audit record has a source Outbox row. Passing their IDs to the existing subscriber produces four Operations receipts and no webhook receipt or delivery. An eligible customer event reaches the same active subscription. No new message contract or migration is required.
+
+### Remaining INT-03 work
+
+- Define bounded tenant routing from trusted persisted metadata and dispatch in fresh tenant scopes. Recovery currently requires an explicit claim after restart.
+- Address lease renewal and backoff for abandoned leases. Cooperative cancellation signals currently stay in process. Other processes rely on the durable cancellation check.
+- The effect and user permission are test-only. Any production handler needs its own authorization and any remote effect needs a separate idempotency contract. Generic job HTTP ingress remains out of scope.

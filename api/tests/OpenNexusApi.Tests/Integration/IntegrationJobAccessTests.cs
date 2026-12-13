@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using OpenNexus.Modules.Directory.Domain;
 using OpenNexus.Modules.Integrations.Domain;
 using OpenNexus.Modules.Integrations.Features;
@@ -20,10 +21,16 @@ namespace OpenNexusApi.Tests.Integration;
 
 public sealed class UserProbeFixture : ApiFixture
 {
-    public UserProbeFixture() => ConfigureServices = services => services.AddPermissions([UserProbeAccess.Permission]);
+    internal ProbeLogs Logs { get; } = new();
+
+    public UserProbeFixture() => ConfigureServices = services =>
+    {
+        services.AddPermissions([UserProbeAccess.Permission]);
+        services.AddLogging(b => b.AddProvider(Logs).AddFilter<ProbeLogs>(null, LogLevel.Debug));
+    };
 }
 
-public sealed class IntegrationJobAccessTests(UserProbeFixture fixture) : IClassFixture<UserProbeFixture>
+public sealed partial class IntegrationJobAccessTests(UserProbeFixture fixture) : IClassFixture<UserProbeFixture>
 {
     private sealed record Scope(Guid? TenantId) : ITenantContext;
     private readonly Guid tenant = Guid.NewGuid();
@@ -52,7 +59,7 @@ public sealed class IntegrationJobAccessTests(UserProbeFixture fixture) : IClass
         finally { accessor.HttpContext = previous; }
     }
 
-    private sealed class Effect(Func<Task>? during = null) : ILocalProbeEffect
+    internal sealed class Effect(Func<Task>? during = null) : ILocalProbeEffect
     {
         public bool Called { get; private set; }
         public async Task ApplyAsync(IntegrationsDbContext db, Guid tenantId, ProbeJob payload, CancellationToken ct)
