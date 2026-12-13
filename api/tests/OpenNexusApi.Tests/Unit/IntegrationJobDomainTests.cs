@@ -30,4 +30,23 @@ public sealed class IntegrationJobDomainTests
         Assert.Equal(1, job.Attempts);
         Assert.Equal(token, job.LeaseToken);
     }
+
+    [Fact]
+    public void Completion_requires_a_live_lease_and_success_is_terminal()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddTicks(1);
+        var job = IntegrationJob.Schedule(Guid.NewGuid(), new(Guid.NewGuid()), "key", now.AddSeconds(-1));
+        Assert.Throws<DomainException>(() => job.Complete(Guid.Empty, now));
+        job.Claim(now);
+        var token = job.LeaseToken!.Value;
+        var expiry = job.LeaseUntil!.Value;
+        Assert.Equal(now.AddMinutes(1).AddTicks(9), expiry);
+        Assert.Throws<DomainException>(() => job.Complete(Guid.NewGuid(), now));
+        Assert.Throws<DomainException>(() => job.Complete(token, expiry));
+        var receipt = job.Complete(token, expiry.AddTicks(-1));
+        Assert.Equal(job.TenantId, receipt.TenantId);
+        Assert.Equal(job.Id, receipt.JobId);
+        Assert.Throws<DomainException>(() => job.Claim(expiry));
+        Assert.Throws<DomainException>(() => job.Complete(token, now));
+    }
 }

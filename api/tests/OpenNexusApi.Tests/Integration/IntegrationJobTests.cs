@@ -9,7 +9,7 @@ using OpenNexusApi.Tests.Infrastructure;
 
 namespace OpenNexusApi.Tests.Integration;
 
-public sealed class IntegrationJobTests(ApiFixture fixture) : IClassFixture<ApiFixture>
+public sealed partial class IntegrationJobTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
     private sealed record Scope(Guid? TenantId) : ITenantContext;
     private sealed class Clock(DateTimeOffset instant) : TimeProvider

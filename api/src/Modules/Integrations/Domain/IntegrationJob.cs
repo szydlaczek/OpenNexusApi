@@ -3,7 +3,7 @@ using OpenNexus.Platform.Domain;
 namespace OpenNexus.Modules.Integrations.Domain;
 
 public readonly record struct ProbeJob(Guid Reference);
-public enum JobState { Pending, Running }
+public enum JobState { Pending, Running, Succeeded }
 
 public sealed class IntegrationJob : TenantEntity, IAggregateRoot
 {
@@ -38,7 +38,7 @@ public sealed class IntegrationJob : TenantEntity, IAggregateRoot
 
     public void Claim(DateTimeOffset now)
     {
-        if (AvailableAt > now || (State == JobState.Running && LeaseUntil > now))
+        if (State == JobState.Succeeded || AvailableAt > now || (State == JobState.Running && LeaseUntil > now))
             throw new DomainException("job_unavailable", "Job is not available for claim.");
 
         LeaseUntil = RoundUp(now.AddMinutes(1));
@@ -46,4 +46,26 @@ public sealed class IntegrationJob : TenantEntity, IAggregateRoot
         Attempts++;
         State = JobState.Running;
     }
+
+    public bool HoldsLease(Guid token, DateTimeOffset now) =>
+        State == JobState.Running && token == LeaseToken && now < LeaseUntil;
+
+    public JobReceipt Complete(Guid token, DateTimeOffset now)
+    {
+        if (!HoldsLease(token, now))
+            throw new DomainException("job_lease_lost", "The job lease is no longer valid.");
+
+        State = JobState.Succeeded;
+        LeaseToken = null;
+        LeaseUntil = null;
+        return new JobReceipt(TenantId, Id);
+    }
+}
+
+public sealed class JobReceipt : TenantEntity
+{
+    public Guid JobId { get; private set; }
+
+    private JobReceipt() { }
+    internal JobReceipt(Guid tenantId, Guid jobId) : base(tenantId) => JobId = jobId;
 }

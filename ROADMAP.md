@@ -8,7 +8,7 @@ This is the shared, living plan for this repository. Read it before planning wor
 
 **INT-02 is complete**: human-managed tenant webhook subscriptions, recoverable encrypted signing keys, metadata-only HMAC notifications, atomic idempotent fanout and durable delivery/attempt/replay records. See [the specification](api/specs/webhooks.md).
 
-**INT-03 is partial.** Tenant-scoped enqueue and claim are available. Resume with the [transactional test effect and receipt](api/specs/integration-jobs.md). Cross-module search and application Redis caching also remain Planned.
+**INT-03 is partial.** Tenant-scoped enqueue, claim and [transactional probe completion](api/specs/integration-jobs.md) are available. Resume with bounded failure and timeout handling. Cross-module search and application Redis caching also remain Planned.
 
 Directory's tenants, profiles, memberships, roles, current database permissions and access-revocation tests already exist. Do not recreate that MVP when the user asks to continue Directory work.
 
@@ -65,7 +65,7 @@ The completed API-key and webhook foundations are listed above. The queue tracks
 
 | ID | Status | Scope and completion criteria |
 | --- | --- | --- |
-| INT-03 | Partial | Typed probe enqueue, tenant-scoped idempotency and leased claim. Remaining work includes atomic effects and receipts, worker execution, current access checks, retries, timeouts and cancellation. No public API. |
+| INT-03 | Partial | Typed probe enqueue, tenant-scoped idempotency, leased claim and atomic test effect with a durable receipt. Remaining work includes worker execution, current access checks, retries, timeouts and cancellation. No public API. |
 | SEARCH-01 | Planned | Authorized cross-module search over Customers, Contacts, Activities and Sales through public contracts/projections. Specify indexing, deletion/rebuild, pagination and field visibility. Test tenant isolation and permission revocation in both results and counts. |
 | CACHE-01 | Planned | Application Redis caching with tenant-aware keys, bounded lifetime and mutation invalidation. Define what can safely be cached; avoid making current access revocation or field permissions depend on stale cache entries. |
 | GEN-01 | Planned | Versioned dotnet templates/generation for module + pure Domain, feature requests/handlers, permissions, metadata, persistence and tests. Generate a sample that builds and respects current DDD/Wolverine/audit conventions. |
@@ -102,3 +102,4 @@ These are separate from closing the original MVP gaps and require their own agre
 | 2026-12-13 | Proposed INT-03 contract and acceptance criteria | Documentation only. Resume with the tenant-scoped job model, enqueue/claim and AC-01/AC-02; no application tests rerun for this change. |
 | 2026-12-13 | INT-03 partial — [tenant jobs](api/specs/integration-jobs.md), typed enqueue, idempotency, due and expired lease claims, additive migration `20261213131551_IntegrationJobs` | Clean Release build, Integrations EF model check and SQL review, 12 targeted Release tests passed including [AC-01 through claim and AC-02](api/tests/OpenNexusApi.Tests/Integration/IntegrationJobTests.cs), domain, architecture and populated migration rollback. Resume with the atomic test effect, receipt and completion. Execution, retries, cancellation and public API remain outside this slice. |
 | 2026-12-13 | CUST-01 extension for WEB-09 implemented — [PUT /api/customers/{id}/basic-details](api/specs/customer-concurrency.md) preserves all stored custom fields under the versioned row lock. No migration. | Clean Release build and 97 focused tests passed including PostgreSQL, signed HTTP, metadata and OpenAPI. A separate test against 2f93dcc returned 404 without writes. Use only the new route for WEB-09, with no fallback to full PUT. |
+| 2026-12-13 | INT-03 partial — [transactional probe completion](api/specs/integration-jobs.md) with tenant/job receipt, lease verification and terminal Succeeded state | Clean Release build, 16 focused tests passed, Integrations EF model check and SQL review. PostgreSQL tests covered concurrent completion, stale leases, rollback, tenant isolation and populated migration up/down/up. Downgrade refuses completed jobs. Resume with bounded execution failures and timeouts. Cancellation, dispatcher and current access checks remain open. |
