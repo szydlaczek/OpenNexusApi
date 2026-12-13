@@ -47,6 +47,8 @@ public sealed class IntegrationsModule : IModule
         services.AddSingleton<IWebhookDns, WebhookDns>();
         services.AddSingleton<IWebhookConnector, WebhookConnector>();
         services.AddSingleton<IWebhookTransport, WebhookHttpTransport>();
+        services.AddScoped<IntegrationJobQueue>();
+        services.AddScoped<IntegrationJobClaimer>();
         services.AddScoped<WebhookAuthorization>();
         services.AddScoped<IRecordedChangeSubscriber, WebhookEventSubscriber>();
         services.AddScoped<WebhookDeliveryProcessor>();

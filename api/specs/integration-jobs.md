@@ -1,6 +1,6 @@
 # INT-03: Durable integration jobs
 
-Status: proposed; implementation not started
+Status: partial — enqueue and claim only
 
 Owner: Integrations module
 
@@ -8,7 +8,15 @@ Owner: Integrations module
 
 Give trusted OpenNexus code a way to enqueue bounded, recoverable integration work that survives a process restart. The first implementation should support one code-registered job kind and a test-only handler that demonstrates an idempotent PostgreSQL effect. Do not expose a generic HTTP enqueue endpoint, configurable scripts, arbitrary destinations, a scheduler UI, or an external integration in the first slice. Keep existing Outbox and webhook behavior unchanged.
 
-## Contracts and lifecycle
+## Implemented boundary
+
+Trusted Integrations code calls scoped `IntegrationJobQueue.EnqueueAsync(ProbeJob, key, availableAt)`. The only supported kind is `probe` version 1. Its payload is one nonempty opaque GUID, without a destination, actor or tenant. The context supplies the tenant. Keys are trimmed, case-sensitive and limited to 128 characters. A duplicate preserves the first schedule and returns the same ID. Changing the reference or version raises `job_key_conflict`.
+
+Enqueue uses the current Integrations transaction or starts its own. Under PostgreSQL READ COMMITTED a transaction advisory lock serializes producers for a tenant, kind and normalized key before lookup. A unique index independently protects that tuple. Enqueue calls SaveChanges on the owning context, including any staged changes. Use an explicit transaction for a larger unit of work. Job changes, audit metadata and source Outbox records commit or roll back together.
+
+`IntegrationJobClaimer.ClaimAsync` snapshots the trusted scope into a fresh context. It locks at most one due row for that tenant with SKIP LOCKED. Pending jobs and expired Running jobs are eligible. A successful claim commits Running, increments attempts and issues a new one-minute lease. The token is an EF concurrency predicate. Availability and expiry round up to UTC microsecond precision. No background scan, handler, effect receipt or completion runs. Lease reclamation alone does not implement execution retries.
+
+## Target contracts and lifecycle
 
 - Producers call a typed, in-process enqueue contract for a registered, versioned job kind. Persistence records a generated job ID, the trusted tenant, kind/version, a bounded typed payload or reference, idempotency key and availability time. Never infer tenant or actor from a job payload or broker headers. Resolve tenant through the already-authorized caller or a canonical persisted source record.
 - Within a tenant and kind, an identical enqueue with the same idempotency key returns the existing ID. A different payload under the same key is a conflict. Enqueue can be atomic with writes in the owning transaction; a cross-module producer must instead use a canonical Outbox event and an idempotent subscriber. Do not imply atomicity across unrelated DbContexts.
@@ -36,4 +44,6 @@ Give trusted OpenNexus code a way to enqueue bounded, recoverable integration wo
 
 ## Migration and verification status
 
-An eventual additive migration must be generated and tested against local PostgreSQL only. No configuration change, migration, worker or runtime behavior is included in this specification. Resume by implementing the tenant-scoped job model and enqueue/claim contract with tests for AC-01 and AC-02; effect execution and cancellation follow in separate changes.
+The additive Integrations migration creates `integrations.jobs` after InitialWebhooks, with a restrictive Directory tenant FK. Rolling it back drops jobs and their lease state. Stop producers and preserve needed jobs before rollback. Existing webhook tables are untouched.
+
+[PostgreSQL tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobTests.cs) cover AC-01 through claim eligibility across fresh scopes, rollback including audit/Outbox, and AC-02. They also exercise concurrent claims, lease replacement, stale writes and tenant isolation. [Domain tests](../tests/OpenNexusApi.Tests/Unit/IntegrationJobDomainTests.cs) cover input and lease rules. AC-01 processing and AC-03 through AC-07 remain open. Resume with a test-only PostgreSQL effect, atomic receipt, token verification and completion before adding execution workers, access revalidation, retries, timeouts and cancellation. No public API is exposed.

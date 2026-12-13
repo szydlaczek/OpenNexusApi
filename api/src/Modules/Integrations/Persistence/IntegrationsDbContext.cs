@@ -11,6 +11,8 @@ namespace OpenNexus.Modules.Integrations.Persistence;
 public sealed class IntegrationsDbContext(DbContextOptions<IntegrationsDbContext> options, ITenantContext tenant, IAuditActor? actor = null)
     : TenantDbContext(options, tenant, actor)
 {
+    internal Guid JobTenantId => CurrentTenantId;
+    public DbSet<IntegrationJob> Jobs => Set<IntegrationJob>();
     public DbSet<WebhookSubscription> Subscriptions => Set<WebhookSubscription>();
     public DbSet<WebhookDelivery> Deliveries => Set<WebhookDelivery>();
     public DbSet<WebhookAttempt> Attempts => Set<WebhookAttempt>();
@@ -19,6 +21,19 @@ public sealed class IntegrationsDbContext(DbContextOptions<IntegrationsDbContext
     {
         base.OnModelCreating(model);
         model.HasDefaultSchema("integrations");
+        var job = Tenant(model.Entity<IntegrationJob>(), "jobs");
+        job.Property(e => e.Kind).HasMaxLength(64);
+        job.Property(e => e.IdempotencyKey).HasMaxLength(IntegrationJob.KeyLimit);
+        job.Property(e => e.State).HasConversion<string>().HasMaxLength(16);
+        job.Property(e => e.LeaseToken).IsConcurrencyToken();
+        job.HasIndex(e => new { e.TenantId, e.Kind, e.IdempotencyKey }).IsUnique();
+        job.HasIndex(e => new { e.TenantId, e.State, e.AvailableAt, e.Id });
+        job.HasIndex(e => new { e.TenantId, e.State, e.LeaseUntil, e.Id });
+        job.ToTable("jobs", t => t.HasCheckConstraint("CK_jobs_lease", """
+            ("State" = 'Pending' AND "Attempts" = 0 AND "LeaseToken" IS NULL AND "LeaseUntil" IS NULL)
+            OR ("State" = 'Running' AND "Attempts" > 0 AND "LeaseToken" IS NOT NULL AND "LeaseUntil" IS NOT NULL)
+            """));
+
         var sub = Tenant(model.Entity<WebhookSubscription>(), "subscriptions");
         sub.Property(e => e.Version).IsConcurrencyToken();
         sub.Property(e => e.Name).HasMaxLength(200);
