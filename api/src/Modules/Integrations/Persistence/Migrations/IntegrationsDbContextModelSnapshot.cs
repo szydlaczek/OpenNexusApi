@@ -35,6 +35,9 @@ namespace OpenNexus.Modules.Integrations.Persistence.Migrations
                     b.Property<DateTimeOffset>("AvailableAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("CancellationRequestedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -66,6 +69,7 @@ namespace OpenNexus.Modules.Integrations.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<string>("State")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)");
@@ -88,7 +92,7 @@ namespace OpenNexus.Modules.Integrations.Persistence.Migrations
 
                     b.ToTable("jobs", "integrations", t =>
                         {
-                            t.HasCheckConstraint("CK_jobs_lease", "(\"State\" = 'Pending' AND \"LeaseToken\" IS NULL AND \"LeaseUntil\" IS NULL AND\n    ((\"Attempts\" = 0 AND \"Failure\" IS NULL) OR\n     (\"Attempts\" BETWEEN 1 AND 2 AND \"Failure\" IS NOT NULL AND \"Failure\" IN ('Transient','Timeout'))))\nOR (\"State\" = 'Running' AND \"Attempts\" > 0 AND \"Failure\" IS NULL AND \"LeaseToken\" IS NOT NULL AND \"LeaseUntil\" IS NOT NULL)\nOR (\"State\" = 'Succeeded' AND \"Attempts\" > 0 AND \"Failure\" IS NULL AND \"LeaseToken\" IS NULL AND \"LeaseUntil\" IS NULL)\nOR (\"State\" = 'Failed' AND \"Attempts\" > 0 AND \"LeaseToken\" IS NULL AND \"LeaseUntil\" IS NULL\n    AND \"Failure\" IS NOT NULL AND \"Failure\" IN ('Transient','Timeout','Permanent','LeaseExpired'))");
+                            t.HasCheckConstraint("CK_jobs_lease", "(\"State\" = 'Cancelled' AND \"Attempts\" >= 0 AND \"CancellationRequestedAt\" IS NOT NULL\n    AND \"Failure\" IS NULL AND \"LeaseToken\" IS NULL AND \"LeaseUntil\" IS NULL)\nOR (\"CancellationRequestedAt\" IS NULL AND (\n(\"State\" = 'Pending' AND \"LeaseToken\" IS NULL AND \"LeaseUntil\" IS NULL AND\n    ((\"Attempts\" = 0 AND \"Failure\" IS NULL) OR\n     (\"Attempts\" BETWEEN 1 AND 2 AND \"Failure\" IS NOT NULL AND \"Failure\" IN ('Transient','Timeout'))))\nOR (\"State\" = 'Running' AND \"Attempts\" > 0 AND \"Failure\" IS NULL AND \"LeaseToken\" IS NOT NULL AND \"LeaseUntil\" IS NOT NULL)\nOR (\"State\" = 'Succeeded' AND \"Attempts\" > 0 AND \"Failure\" IS NULL AND \"LeaseToken\" IS NULL AND \"LeaseUntil\" IS NULL)\nOR (\"State\" = 'Failed' AND \"Attempts\" > 0 AND \"LeaseToken\" IS NULL AND \"LeaseUntil\" IS NULL\n    AND \"Failure\" IS NOT NULL AND \"Failure\" IN ('Transient','Timeout','Permanent','LeaseExpired'))\n))");
 
                             t.HasCheckConstraint("CK_jobs_tenant", "\"TenantId\" <> '00000000-0000-0000-0000-000000000000'::uuid");
                         });

@@ -17,6 +17,7 @@ public sealed class IntegrationJobMigrationTests(ApiFixture fixture) : IClassFix
         using var seed = fixture.Client(tenant);
         await using var db = fixture.IntegrationsContext(tenant);
         var migrator = db.GetService<IMigrator>();
+        const string bounded = "20261213205255_BoundedJobAttempts";
         const string previous = "20261213131551_IntegrationJobs";
         const string completion = "20261213200055_JobCompletion";
         var now = DateTimeOffset.UnixEpoch;
@@ -31,7 +32,7 @@ public sealed class IntegrationJobMigrationTests(ApiFixture fixture) : IClassFix
         await migrator.MigrateAsync(previous);
 
         async Task<string> Snapshot() => await db.Database.SqlQueryRaw<string>("""
-            SELECT md5((SELECT jsonb_agg(to_jsonb(j) - 'Failure' ORDER BY "Id")::text FROM integrations.jobs j)
+            SELECT md5((SELECT jsonb_agg(to_jsonb(j) - 'Failure' - 'CancellationRequestedAt' ORDER BY "Id")::text FROM integrations.jobs j)
                     || (SELECT jsonb_agg(to_jsonb(s) ORDER BY "Id")::text FROM integrations.subscriptions s)) AS "Value"
             """).SingleAsync();
 
@@ -70,9 +71,26 @@ public sealed class IntegrationJobMigrationTests(ApiFixture fixture) : IClassFix
             await read.SaveChangesAsync();
             var error = await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync(completion));
             Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+            await db.Database.MigrateAsync();
+            Assert.Equal(reason, (await read.Jobs.AsNoTracking().SingleAsync(j => j.Id == failed.Id)).Failure);
+            var prior = await Snapshot();
+            await migrator.MigrateAsync(bounded);
+            Assert.Equal(prior, await Snapshot());
+            await db.Database.MigrateAsync();
             Assert.Equal(reason, (await read.Jobs.AsNoTracking().SingleAsync(j => j.Id == failed.Id)).Failure);
             read.Jobs.Remove(failed);
             await read.SaveChangesAsync();
         }
+
+        var cancelled = IntegrationJob.Schedule(tenant, new(Guid.NewGuid()), "cancelled", now);
+        cancelled.Cancel(now);
+        read.Jobs.Add(cancelled);
+        await read.SaveChangesAsync();
+        var blocked = await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync(bounded));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, blocked.SqlState);
+        var preserved = await read.Jobs.AsNoTracking().SingleAsync(j => j.Id == cancelled.Id);
+        Assert.Equal(JobState.Cancelled, preserved.State);
+        Assert.Equal(now, preserved.CancellationRequestedAt);
+        Assert.Equal(job.Id, (await read.JobReceipts.AsNoTracking().SingleAsync()).JobId);
     }
 }

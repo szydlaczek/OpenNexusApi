@@ -67,4 +67,20 @@ public sealed class IntegrationJobDomainTests
         job.Fail(job.LeaseToken!.Value, job.AvailableAt, JobFailure.Permanent);
         Assert.Throws<DomainException>(() => job.Claim(now.AddHours(1)));
     }
+
+    [Fact]
+    public void Cancellation_is_terminal_and_preserves_the_first_request_time_and_claim_count()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var job = IntegrationJob.Schedule(Guid.NewGuid(), new(Guid.NewGuid()), "key", now);
+        job.Claim(now);
+        var token = job.LeaseToken!.Value;
+        Assert.True(job.Cancel(now));
+        Assert.False(job.Cancel(now.AddSeconds(1)));
+        Assert.Equal(now, job.CancellationRequestedAt);
+        Assert.Equal(1, job.Attempts);
+        Assert.Throws<DomainException>(() => job.Claim(now.AddHours(1)));
+        Assert.Throws<DomainException>(() => job.Fail(token, now, JobFailure.Transient));
+        Assert.Throws<DomainException>(() => job.Complete(token, now));
+    }
 }
