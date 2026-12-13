@@ -3,12 +3,14 @@ using OpenNexus.Platform.Domain;
 namespace OpenNexus.Modules.Integrations.Domain;
 
 public readonly record struct ProbeJob(Guid Reference);
-public enum JobState { Pending, Running, Succeeded }
+public enum JobState { Pending, Running, Succeeded, Failed }
+public enum JobFailure { Transient, Timeout, Permanent, LeaseExpired }
 
 public sealed class IntegrationJob : TenantEntity, IAggregateRoot
 {
     public const string ProbeKind = "probe";
     public const int ProbeVersion = 1;
+    public const int MaxAttempts = 3;
     public const int KeyLimit = 128;
 
     public string Kind { get; private set; } = ProbeKind;
@@ -18,6 +20,7 @@ public sealed class IntegrationJob : TenantEntity, IAggregateRoot
     public DateTimeOffset AvailableAt { get; private set; }
     public JobState State { get; private set; }
     public int Attempts { get; private set; }
+    public JobFailure? Failure { get; private set; }
     public Guid? LeaseToken { get; private set; }
     public DateTimeOffset? LeaseUntil { get; private set; }
 
@@ -38,13 +41,42 @@ public sealed class IntegrationJob : TenantEntity, IAggregateRoot
 
     public void Claim(DateTimeOffset now)
     {
-        if (State == JobState.Succeeded || AvailableAt > now || (State == JobState.Running && LeaseUntil > now))
+        if (State is JobState.Succeeded or JobState.Failed || Attempts >= MaxAttempts ||
+            AvailableAt > now || (State == JobState.Running && LeaseUntil > now))
             throw new DomainException("job_unavailable", "Job is not available for claim.");
 
         LeaseUntil = RoundUp(now.AddMinutes(1));
         LeaseToken = Guid.NewGuid();
+        Failure = null;
         Attempts++;
         State = JobState.Running;
+    }
+
+    public bool CloseExhaustedLease(DateTimeOffset now)
+    {
+        if (State != JobState.Running || LeaseUntil > now || Attempts < MaxAttempts) return false;
+        EndAttempt(JobFailure.LeaseExpired, now);
+        return true;
+    }
+
+    public void Fail(Guid token, DateTimeOffset now, JobFailure failure)
+    {
+        if (!HoldsLease(token, now))
+            throw new DomainException("job_lease_lost", "The job lease is no longer valid.");
+        if (failure is not (JobFailure.Transient or JobFailure.Timeout or JobFailure.Permanent))
+            throw new DomainException("invalid_failure", "Invalid attempt failure.");
+
+        EndAttempt(failure, now);
+    }
+
+    private void EndAttempt(JobFailure failure, DateTimeOffset now)
+    {
+        Failure = failure;
+        LeaseToken = null;
+        LeaseUntil = null;
+        State = failure == JobFailure.Permanent || Attempts >= MaxAttempts ? JobState.Failed : JobState.Pending;
+        if (State == JobState.Pending)
+            AvailableAt = RoundUp(now.AddSeconds(Attempts == 1 ? 5 : 10));
     }
 
     public bool HoldsLease(Guid token, DateTimeOffset now) =>

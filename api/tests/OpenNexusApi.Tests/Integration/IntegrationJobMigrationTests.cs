@@ -18,7 +18,7 @@ public sealed class IntegrationJobMigrationTests(ApiFixture fixture) : IClassFix
         await using var db = fixture.IntegrationsContext(tenant);
         var migrator = db.GetService<IMigrator>();
         const string previous = "20261213131551_IntegrationJobs";
-        await migrator.MigrateAsync(previous);
+        const string completion = "20261213200055_JobCompletion";
         var now = DateTimeOffset.UnixEpoch;
         var job = IntegrationJob.Schedule(tenant, new(Guid.NewGuid()), "existing", now);
         job.Claim(now);
@@ -28,9 +28,10 @@ public sealed class IntegrationJobMigrationTests(ApiFixture fixture) : IClassFix
             ["customers.customer"], "issuer", "subject", "fixture", now, ["customers.customer"]));
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
+        await migrator.MigrateAsync(previous);
 
         async Task<string> Snapshot() => await db.Database.SqlQueryRaw<string>("""
-            SELECT md5((SELECT jsonb_agg(to_jsonb(j) ORDER BY "Id")::text FROM integrations.jobs j)
+            SELECT md5((SELECT jsonb_agg(to_jsonb(j) - 'Failure' ORDER BY "Id")::text FROM integrations.jobs j)
                     || (SELECT jsonb_agg(to_jsonb(s) ORDER BY "Id")::text FROM integrations.subscriptions s)) AS "Value"
             """).SingleAsync();
 
@@ -48,10 +49,30 @@ public sealed class IntegrationJobMigrationTests(ApiFixture fixture) : IClassFix
         var running = await db.Jobs.SingleAsync();
         db.JobReceipts.Add(running.Complete(token, now));
         await db.SaveChangesAsync();
+        var completed = await Snapshot();
+        await migrator.MigrateAsync(completion);
+        Assert.Equal(completed, await Snapshot());
+        await db.Database.MigrateAsync();
+        Assert.Equal(completed, await Snapshot());
         var failure = await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync(previous));
         Assert.Equal(PostgresErrorCodes.CheckViolation, failure.SqlState);
+        await db.Database.MigrateAsync();
         await using var read = fixture.IntegrationsContext(tenant);
         Assert.Equal(JobState.Succeeded, (await read.Jobs.SingleAsync()).State);
         Assert.Equal(job.Id, (await read.JobReceipts.SingleAsync()).JobId);
+
+        foreach (var reason in new[] { JobFailure.Transient, JobFailure.Permanent })
+        {
+            var failed = IntegrationJob.Schedule(tenant, new(Guid.NewGuid()), "rollback", now);
+            failed.Claim(now);
+            failed.Fail(failed.LeaseToken!.Value, now, reason);
+            read.Jobs.Add(failed);
+            await read.SaveChangesAsync();
+            var error = await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync(completion));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+            Assert.Equal(reason, (await read.Jobs.AsNoTracking().SingleAsync(j => j.Id == failed.Id)).Failure);
+            read.Jobs.Remove(failed);
+            await read.SaveChangesAsync();
+        }
     }
 }

@@ -26,14 +26,19 @@ public sealed class IntegrationsDbContext(DbContextOptions<IntegrationsDbContext
         job.Property(e => e.Kind).HasMaxLength(64);
         job.Property(e => e.IdempotencyKey).HasMaxLength(IntegrationJob.KeyLimit);
         job.Property(e => e.State).HasConversion<string>().HasMaxLength(16);
+        job.Property(e => e.Failure).HasConversion<string>().HasMaxLength(16);
         job.Property(e => e.LeaseToken).IsConcurrencyToken();
         job.HasIndex(e => new { e.TenantId, e.Kind, e.IdempotencyKey }).IsUnique();
         job.HasIndex(e => new { e.TenantId, e.State, e.AvailableAt, e.Id });
         job.HasIndex(e => new { e.TenantId, e.State, e.LeaseUntil, e.Id });
         job.ToTable("jobs", t => t.HasCheckConstraint("CK_jobs_lease", """
-            ("State" = 'Pending' AND "Attempts" = 0 AND "LeaseToken" IS NULL AND "LeaseUntil" IS NULL)
-            OR ("State" = 'Running' AND "Attempts" > 0 AND "LeaseToken" IS NOT NULL AND "LeaseUntil" IS NOT NULL)
-            OR ("State" = 'Succeeded' AND "Attempts" > 0 AND "LeaseToken" IS NULL AND "LeaseUntil" IS NULL)
+            ("State" = 'Pending' AND "LeaseToken" IS NULL AND "LeaseUntil" IS NULL AND
+                (("Attempts" = 0 AND "Failure" IS NULL) OR
+                 ("Attempts" BETWEEN 1 AND 2 AND "Failure" IS NOT NULL AND "Failure" IN ('Transient','Timeout'))))
+            OR ("State" = 'Running' AND "Attempts" > 0 AND "Failure" IS NULL AND "LeaseToken" IS NOT NULL AND "LeaseUntil" IS NOT NULL)
+            OR ("State" = 'Succeeded' AND "Attempts" > 0 AND "Failure" IS NULL AND "LeaseToken" IS NULL AND "LeaseUntil" IS NULL)
+            OR ("State" = 'Failed' AND "Attempts" > 0 AND "LeaseToken" IS NULL AND "LeaseUntil" IS NULL
+                AND "Failure" IS NOT NULL AND "Failure" IN ('Transient','Timeout','Permanent','LeaseExpired'))
             """));
 
         var jobReceipt = Tenant(model.Entity<JobReceipt>(), "job_receipts");
