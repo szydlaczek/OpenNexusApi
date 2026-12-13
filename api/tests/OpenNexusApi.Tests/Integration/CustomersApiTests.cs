@@ -22,7 +22,14 @@ public sealed class CustomersApiTests(ApiFixture fixture) : IClassFixture<ApiFix
         Assert.Equal(HttpStatusCode.OK, (await anonymous.GetAsync("/health/live")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await anonymous.GetAsync("/health/ready")).StatusCode);
         var openapi = await anonymous.GetStringAsync("/openapi/v1.json");
-        Assert.Contains("/api/customers", openapi);
+        using var document = JsonDocument.Parse(openapi);
+        var put = document.RootElement.GetProperty("paths").GetProperty("/api/customers/{id}").GetProperty("put");
+        var mode = Assert.Single(put.GetProperty("parameters").EnumerateArray(),
+            p => p.GetProperty("name").GetString() == "preserveCustomFields");
+        Assert.Equal("query", mode.GetProperty("in").GetString());
+        Assert.Equal("boolean", mode.GetProperty("schema").GetProperty("type").GetString());
+        Assert.False(mode.TryGetProperty("required", out var required) && required.GetBoolean());
+        Assert.True(put.GetProperty("responses").TryGetProperty("409", out _));
         using var client = fixture.Client(Guid.NewGuid());
         Assert.Contains("customers", await client.GetStringAsync("/api/modules"));
     }

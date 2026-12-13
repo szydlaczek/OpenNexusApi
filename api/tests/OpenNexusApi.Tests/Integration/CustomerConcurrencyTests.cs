@@ -251,6 +251,84 @@ public sealed class CustomerConcurrencyTests(ApiFixture fixture) : IClassFixture
     }
 
     [Fact]
+    public async Task Basic_edits_preserve_hidden_and_visible_values_even_when_the_same_user_gains_field_access()
+    {
+        var tenant = Guid.NewGuid();
+        using var staff = fixture.Client(tenant, [CustomerPermissions.Read, CustomerPermissions.Update]);
+        await using var directory = fixture.DirectoryContext(tenant);
+        var role = await directory.Roles.SingleAsync();
+        using var admin = fixture.Client(tenant, CustomerPermissions.All.Concat(MetadataPermissions.All));
+        var customer = await Create(admin, """{"legacy":{"x":1},"secret":"private","visible":"saved"}""");
+        foreach (var key in new[] { "secret", "visible" })
+            await Read<FieldDefinitionResponse>(await admin.PostAsJsonAsync("/api/custom-field-definitions",
+                new CreateFieldInput(CustomerMetadata.EntityType, key, "Text",
+                    key == "secret" ? new("Secret", ReadPermission: CustomerPermissions.Delete, WritePermission: CustomerPermissions.Delete) : new("Visible"))), HttpStatusCode.Created);
+
+        var path = $"/api/customers/{customer.Id}";
+        var basic = path + "?preserveCustomFields=true";
+        var first = await Read<CustomerResponse>(await staff.PutAsJsonAsync(basic,
+            new { name = "First", expectedVersion = 1 }), HttpStatusCode.OK);
+        Assert.False(first.CustomFields.TryGetProperty("secret", out _));
+        Assert.Equal("saved", first.CustomFields.GetProperty("visible").GetString());
+        var observed = (await staff.GetFromJsonAsync<CustomerResponse>(path))!;
+        Assert.Equal(2, observed.Version);
+        Assert.False(observed.CustomFields.TryGetProperty("secret", out _));
+
+        role.Update(role.Version, role.Name, CustomerPermissions.All, new(tenant, false, CustomerPermissions.All));
+        await directory.SaveChangesAsync();
+        var input = new { name = "Second", email = "office@example.com", phone = "123", status = "Active", expectedVersion = observed.Version };
+        var saved = await Read<CustomerResponse>(await staff.PutAsJsonAsync(basic, input), HttpStatusCode.OK);
+        Assert.Equal(3, saved.Version);
+        Assert.Equal((input.name, input.email, input.phone, input.status), (saved.Name, saved.Email, saved.Phone, saved.Status));
+        Assert.True(JsonElement.DeepEquals(customer.CustomFields, saved.CustomFields));
+
+        var winner = await admin.GetStringAsync(path);
+        Assert.True(JsonElement.DeepEquals(customer.CustomFields, (await admin.GetFromJsonAsync<CustomerResponse>(path))!.CustomFields));
+        Assert.Equal(HttpStatusCode.Conflict, (await staff.PutAsJsonAsync(basic, new { name = "Stale", expectedVersion = 2 })).StatusCode);
+        Assert.Equal(winner, await admin.GetStringAsync(path));
+        await Evidence(customer.Id, 3);
+    }
+
+    [Fact]
+    public async Task Preserve_mode_rejects_custom_input_invalid_details_and_unauthorized_writes()
+    {
+        var tenant = Guid.NewGuid();
+        using var admin = fixture.Client(tenant);
+        var customer = await Create(admin, """{"original":true}""");
+        var path = $"/api/customers/{customer.Id}";
+        var basic = path + "?preserveCustomFields=true";
+        var before = await admin.GetStringAsync(path);
+        foreach (var fields in new[] { "{}", """{"original":false}""" })
+            Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(basic,
+                new UpdateCustomerInput("Rejected", CustomFields: Json(fields), ExpectedVersion: 1))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(basic, new { name = "", expectedVersion = 1 })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(basic, new { name = "Missing" })).StatusCode);
+        using var reader = fixture.Client(tenant, [CustomerPermissions.Read]);
+        using var foreign = fixture.Client(Guid.NewGuid());
+        using var anonymous = fixture.Factory.CreateClient();
+        var input = new { name = "Rejected", expectedVersion = 1 };
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PutAsJsonAsync(basic, input)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.PutAsJsonAsync(basic, input)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await foreign.PutAsJsonAsync(basic, input)).StatusCode);
+        Assert.Equal(before, await admin.GetStringAsync(path));
+        await Evidence(customer.Id, 1);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("?preserveCustomFields=false")]
+    public async Task Standard_edit_still_replaces_omitted_writable_fields(string query)
+    {
+        using var admin = fixture.Client(Guid.NewGuid(), CustomerPermissions.All.Concat(MetadataPermissions.All));
+        await Read<FieldDefinitionResponse>(await admin.PostAsJsonAsync("/api/custom-field-definitions",
+            new CreateFieldInput(CustomerMetadata.EntityType, "visible", "Text", new("Visible"))), HttpStatusCode.Created);
+        var customer = await Create(admin, """{"visible":"replace"}""");
+        var result = await Read<CustomerResponse>(await admin.PutAsJsonAsync($"/api/customers/{customer.Id}{query}",
+            new { name = "Standard", expectedVersion = 1 }), HttpStatusCode.OK);
+        Assert.Empty(result.CustomFields.EnumerateObject());
+    }
+
+    [Fact]
     public async Task Edit_waits_for_schema_lock_and_validates_the_committed_schema_without_consuming_version()
     {
         var tenant = Guid.NewGuid();

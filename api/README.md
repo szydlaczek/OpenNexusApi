@@ -305,7 +305,9 @@ Configured provisioning administrators can GET `/api/tenants/{id}` to learn the 
 
 Customers list accepts `page`, `pageSize`, optional `search` and `status`. Search matches case-sensitive substrings in name/email. Status is `Lead`, `Active` or `Inactive`.
 
-Custom fields accept a JSON object up to 16384 characters, with tenant definitions, value validation and field permissions described below. Customer PUT replaces writable active custom field values; protected, archived and historical unknown values are preserved.
+Custom fields accept a JSON object up to 16384 characters, with tenant definitions, value validation and field permissions described below. By default (query omitted or `preserveCustomFields=false`), Customer PUT replaces writable active custom field values; protected, archived and historical unknown values are preserved.
+
+For a basic edit, use `PUT /api/customers/{id}?preserveCustomFields=true` and send `name`, `email`, `phone`, `status` and `expectedVersion` from the edit form. Omit `customFields` entirely. Any object (even `{}`) returns 400 on a current record. JSON null binds as absent. The server leaves all stored custom values untouched and returns only currently readable fields. This is still a PUT. Missing email/phone become null and missing status defaults to Lead. Enable the form only against an API supporting this parameter. Older servers may ignore it and clear writable values.
 
 Responses expose `version`, initially 1. POST is unchanged. PUT retains flat JSON and requires the positive version observed by the caller:
 

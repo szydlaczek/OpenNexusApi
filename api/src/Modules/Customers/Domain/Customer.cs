@@ -32,6 +32,13 @@ public sealed class Customer : TenantEntity, IAggregateRoot
         Version++;
     }
 
+    public void UpdateBasics(long expectedVersion, string name, string? email, string? phone, string status)
+    {
+        EnsureVersion(expectedVersion);
+        ConfigureBasics(name, email, phone, status);
+        Version++;
+    }
+
     public void EnsureVersion(long expectedVersion)
     {
         if (expectedVersion <= 0 || expectedVersion != Version || Version == long.MaxValue)
@@ -40,18 +47,23 @@ public sealed class Customer : TenantEntity, IAggregateRoot
 
     private void Configure(string name, string? email, string? phone, string status, JsonElement? customFields)
     {
+        if (customFields is { } fields && (fields.ValueKind != JsonValueKind.Object || fields.GetRawText().Length > 16_384))
+            throw new DomainException("invalid_custom_fields", "CustomFields must be an object up to 16384 characters.", DomainFailure.InvalidValue);
+        var json = JsonDocument.Parse(customFields?.GetRawText() ?? "{}");
+        ConfigureBasics(name, email, phone, status);
+        _customFields = json;
+    }
+
+    private void ConfigureBasics(string name, string? email, string? phone, string status)
+    {
         var normalizedName = DomainRules.Text(name, 200, "customer_name");
         if (email is { Length: > 320 } || !string.IsNullOrEmpty(email) && !email.Contains('@') || phone is { Length: > 50 })
             throw new DomainException("invalid_contact", "Customer contact details are invalid.", DomainFailure.InvalidValue);
         if (!Enum.TryParse<CustomerStatus>(status, out var parsed) || !Enum.IsDefined(parsed) || status != parsed.ToString())
             throw new DomainException("invalid_status", "Status must be Lead, Active or Inactive.", DomainFailure.InvalidValue);
-        if (customFields is { } fields && (fields.ValueKind != JsonValueKind.Object || fields.GetRawText().Length > 16_384))
-            throw new DomainException("invalid_custom_fields", "CustomFields must be an object up to 16384 characters.", DomainFailure.InvalidValue);
-        var json = JsonDocument.Parse(customFields?.GetRawText() ?? "{}");
         Name = normalizedName;
         Email = email?.Trim();
         Phone = phone?.Trim();
         Status = parsed;
-        _customFields = json;
     }
 }
