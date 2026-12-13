@@ -3,7 +3,7 @@ using OpenNexus.Platform.Domain;
 namespace OpenNexus.Modules.Integrations.Domain;
 
 public readonly record struct ProbeJob(Guid Reference);
-public enum JobState { Pending, Running, Succeeded, Failed }
+public enum JobState { Pending, Running, Succeeded, Failed, Cancelled }
 public enum JobFailure { Transient, Timeout, Permanent, LeaseExpired }
 
 public sealed class IntegrationJob : TenantEntity, IAggregateRoot
@@ -20,6 +20,7 @@ public sealed class IntegrationJob : TenantEntity, IAggregateRoot
     public DateTimeOffset AvailableAt { get; private set; }
     public JobState State { get; private set; }
     public int Attempts { get; private set; }
+    public DateTimeOffset? CancellationRequestedAt { get; private set; }
     public JobFailure? Failure { get; private set; }
     public Guid? LeaseToken { get; private set; }
     public DateTimeOffset? LeaseUntil { get; private set; }
@@ -41,7 +42,7 @@ public sealed class IntegrationJob : TenantEntity, IAggregateRoot
 
     public void Claim(DateTimeOffset now)
     {
-        if (State is JobState.Succeeded or JobState.Failed || Attempts >= MaxAttempts ||
+        if (State is not (JobState.Pending or JobState.Running) || Attempts >= MaxAttempts ||
             AvailableAt > now || (State == JobState.Running && LeaseUntil > now))
             throw new DomainException("job_unavailable", "Job is not available for claim.");
 
@@ -50,6 +51,18 @@ public sealed class IntegrationJob : TenantEntity, IAggregateRoot
         Failure = null;
         Attempts++;
         State = JobState.Running;
+    }
+
+    public bool Cancel(DateTimeOffset now)
+    {
+        if (State is not (JobState.Pending or JobState.Running)) return false;
+
+        CancellationRequestedAt = now.ToUniversalTime();
+        State = JobState.Cancelled;
+        Failure = null;
+        LeaseToken = null;
+        LeaseUntil = null;
+        return true;
     }
 
     public bool CloseExhaustedLease(DateTimeOffset now)

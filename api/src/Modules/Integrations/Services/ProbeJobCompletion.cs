@@ -16,7 +16,7 @@ public sealed class ProbeEffectException(bool transient) : Exception("Local prob
     public bool Transient { get; } = transient;
 }
 
-public enum AttemptOutcome { Succeeded, RetryScheduled, Failed, LeaseLost }
+public enum AttemptOutcome { Succeeded, RetryScheduled, Failed, LeaseLost, Cancelled }
 
 public sealed class ProbeJobCompletion(DbContextOptions<IntegrationsDbContext> options, ITenantContext tenant,
     TimeProvider clock, ILocalProbeEffect effect)
@@ -33,11 +33,16 @@ public sealed class ProbeJobCompletion(DbContextOptions<IntegrationsDbContext> o
         stopping.ThrowIfCancellationRequested();
         var deadline = clock.GetUtcNow() + AttemptLimit;
         using var timer = new CancellationTokenSource(AttemptLimit, clock);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(stopping, timer.Token);
+        using var signal = new LocalJobSignal(tenantId, jobId);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(stopping, timer.Token, signal.Token);
         JobFailure failure;
         try
         {
             return await ExecuteAsync(tenantId, jobId, token, deadline, linked.Token);
+        }
+        catch (Exception) when (signal.Token.IsCancellationRequested)
+        {
+            return AttemptOutcome.Cancelled;
         }
         catch (Exception) when (timer.IsCancellationRequested || clock.GetUtcNow() >= deadline)
         {
@@ -54,6 +59,7 @@ public sealed class ProbeJobCompletion(DbContextOptions<IntegrationsDbContext> o
         await using var tx = await db.Database.BeginTransactionAsync(stopping);
         var job = await LockAsync(db, tenantId, jobId, stopping);
         var now = clock.GetUtcNow();
+        if (job?.State == JobState.Cancelled) return AttemptOutcome.Cancelled;
         if (job is null || !job.HoldsLease(token, now)) return AttemptOutcome.LeaseLost;
         var until = job.LeaseUntil!.Value;
         job.Fail(token, now, failure);
@@ -69,14 +75,26 @@ public sealed class ProbeJobCompletion(DbContextOptions<IntegrationsDbContext> o
     {
         await using var db = new IntegrationsDbContext(options, new Scope(tenantId));
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Only competing executions of the same lease take this lock. Cancellation never waits on it.
+        var resource = $"integrations:probe:{tenantId:D}:{jobId:D}:{token:D}";
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({resource}, 0))", ct);
+        var candidate = await db.Jobs.AsNoTracking().SingleOrDefaultAsync(j =>
+            j.TenantId == tenantId && j.Id == jobId && j.Kind == IntegrationJob.ProbeKind &&
+            j.KindVersion == IntegrationJob.ProbeVersion, ct);
+        if (candidate?.State == JobState.Cancelled) return AttemptOutcome.Cancelled;
+        if (candidate is null || !candidate.HoldsLease(token, clock.GetUtcNow())) return AttemptOutcome.LeaseLost;
+        CheckDeadline();
+        await effect.ApplyAsync(db, tenantId, new ProbeJob(candidate.Reference), ct);
+        CheckDeadline();
+
+        // READ COMMITTED sees cancellation or lease replacement during the effect. No tracked snapshot is reused.
         var job = await LockAsync(db, tenantId, jobId, ct);
         var now = clock.GetUtcNow();
+        if (job?.State == JobState.Cancelled) return AttemptOutcome.Cancelled;
         if (job is null || !job.HoldsLease(token, now)) return AttemptOutcome.LeaseLost;
         CheckDeadline();
         var until = job.LeaseUntil!.Value;
         db.JobReceipts.Add(job.Complete(token, now));
-        await effect.ApplyAsync(db, tenantId, new ProbeJob(job.Reference), ct);
-        CheckDeadline();
         await db.SaveChangesAsync(ct);
         CheckDeadline();
         if (clock.GetUtcNow() >= until) return AttemptOutcome.LeaseLost;
