@@ -53,9 +53,11 @@ public sealed class IntegrationJobClaimer(DbContextOptions<IntegrationsDbContext
             """).SingleOrDefaultAsync(ct);
         if (job is null) return null;
 
-        job.Claim(now);
+        var exhausted = job.CloseExhaustedLease(now);
+        if (!exhausted) job.Claim(now);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        if (exhausted) return null;
         return new(job.Id, new(job.Reference), job.Attempts, job.LeaseToken!.Value, job.LeaseUntil!.Value);
     }
 }

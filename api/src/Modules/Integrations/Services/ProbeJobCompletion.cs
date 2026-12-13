@@ -11,34 +11,92 @@ public interface ILocalProbeEffect
     Task ApplyAsync(IntegrationsDbContext db, Guid tenantId, ProbeJob payload, CancellationToken ct);
 }
 
+public sealed class ProbeEffectException(bool transient) : Exception("Local probe failed.")
+{
+    public bool Transient { get; } = transient;
+}
+
+public enum AttemptOutcome { Succeeded, RetryScheduled, Failed, LeaseLost }
+
 public sealed class ProbeJobCompletion(DbContextOptions<IntegrationsDbContext> options, ITenantContext tenant,
     TimeProvider clock, ILocalProbeEffect effect)
 {
     private sealed record Scope(Guid? TenantId) : ITenantContext;
+    private static readonly TimeSpan AttemptLimit = TimeSpan.FromSeconds(15);
 
-    public async Task<bool> TryCompleteAsync(Guid jobId, Guid token, CancellationToken ct = default)
+    public async Task<bool> TryCompleteAsync(Guid jobId, Guid token, CancellationToken ct = default) =>
+        await RunAttemptAsync(jobId, token, ct) == AttemptOutcome.Succeeded;
+
+    public async Task<AttemptOutcome> RunAttemptAsync(Guid jobId, Guid token, CancellationToken stopping = default)
     {
         var tenantId = tenant.RequiredTenantId;
+        stopping.ThrowIfCancellationRequested();
+        var deadline = clock.GetUtcNow() + AttemptLimit;
+        using var timer = new CancellationTokenSource(AttemptLimit, clock);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(stopping, timer.Token);
+        JobFailure failure;
+        try
+        {
+            return await ExecuteAsync(tenantId, jobId, token, deadline, linked.Token);
+        }
+        catch (Exception) when (timer.IsCancellationRequested || clock.GetUtcNow() >= deadline)
+        {
+            failure = JobFailure.Timeout;
+        }
+        catch (ProbeEffectException ex)
+        {
+            failure = ex.Transient ? JobFailure.Transient : JobFailure.Permanent;
+        }
+
+        // The failed effect transaction is gone. Recheck ownership under a fresh lock using only host cancellation.
+        stopping.ThrowIfCancellationRequested();
+        await using var db = new IntegrationsDbContext(options, new Scope(tenantId));
+        await using var tx = await db.Database.BeginTransactionAsync(stopping);
+        var job = await LockAsync(db, tenantId, jobId, stopping);
+        var now = clock.GetUtcNow();
+        if (job is null || !job.HoldsLease(token, now)) return AttemptOutcome.LeaseLost;
+        var until = job.LeaseUntil!.Value;
+        job.Fail(token, now, failure);
+        await db.SaveChangesAsync(stopping);
+        stopping.ThrowIfCancellationRequested();
+        if (clock.GetUtcNow() >= until) return AttemptOutcome.LeaseLost;
+        await tx.CommitAsync(stopping);
+        return job.State == JobState.Failed ? AttemptOutcome.Failed : AttemptOutcome.RetryScheduled;
+    }
+
+    private async Task<AttemptOutcome> ExecuteAsync(Guid tenantId, Guid jobId, Guid token,
+        DateTimeOffset deadline, CancellationToken ct)
+    {
         await using var db = new IntegrationsDbContext(options, new Scope(tenantId));
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var job = await db.Jobs.FromSqlInterpolated($"""
+        var job = await LockAsync(db, tenantId, jobId, ct);
+        var now = clock.GetUtcNow();
+        if (job is null || !job.HoldsLease(token, now)) return AttemptOutcome.LeaseLost;
+        CheckDeadline();
+        var until = job.LeaseUntil!.Value;
+        db.JobReceipts.Add(job.Complete(token, now));
+        await effect.ApplyAsync(db, tenantId, new ProbeJob(job.Reference), ct);
+        CheckDeadline();
+        await db.SaveChangesAsync(ct);
+        CheckDeadline();
+        if (clock.GetUtcNow() >= until) return AttemptOutcome.LeaseLost;
+        await tx.CommitAsync(ct);
+        return AttemptOutcome.Succeeded;
+
+        // A cooperative handler can return late even after receiving cancellation.
+        void CheckDeadline()
+        {
+            ct.ThrowIfCancellationRequested();
+            if (clock.GetUtcNow() >= deadline) throw new TimeoutException();
+        }
+    }
+
+    private static Task<IntegrationJob?> LockAsync(IntegrationsDbContext db, Guid tenantId, Guid jobId,
+        CancellationToken ct) =>
+        db.Jobs.FromSqlInterpolated($"""
             SELECT * FROM integrations.jobs
             WHERE "TenantId" = {tenantId} AND "Id" = {jobId}
               AND "Kind" = {IntegrationJob.ProbeKind} AND "KindVersion" = {IntegrationJob.ProbeVersion}
             FOR UPDATE
             """).SingleOrDefaultAsync(ct);
-
-        // Waiting for another transaction can consume the lease. Trust only the locked row.
-        var now = clock.GetUtcNow();
-        if (job is null || !job.HoldsLease(token, now)) return false;
-        var until = job.LeaseUntil!.Value;
-        db.JobReceipts.Add(job.Complete(token, now));
-        await effect.ApplyAsync(db, tenantId, new ProbeJob(job.Reference), ct);
-        await db.SaveChangesAsync(ct);
-
-        // Disposing an uncommitted transaction also rolls back the effect, audit and source Outbox.
-        if (clock.GetUtcNow() >= until) return false;
-        await tx.CommitAsync(ct);
-        return true;
-    }
 }

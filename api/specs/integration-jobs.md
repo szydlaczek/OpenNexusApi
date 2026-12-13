@@ -1,6 +1,6 @@
 # INT-03: Durable integration jobs
 
-Status: partial — enqueue, claim and transactional probe completion
+Status: partial — enqueue, claim and bounded transactional probe attempts
 
 Owner: Integrations module
 
@@ -14,13 +14,23 @@ Trusted Integrations code calls scoped `IntegrationJobQueue.EnqueueAsync(ProbeJo
 
 Enqueue uses the current Integrations transaction or starts its own. Under PostgreSQL READ COMMITTED a transaction advisory lock serializes producers for a tenant, kind and normalized key before lookup. A unique index independently protects that tuple. Enqueue calls SaveChanges on the owning context, including any staged changes. Use an explicit transaction for a larger unit of work. Job changes, audit metadata and source Outbox records commit or roll back together.
 
-`IntegrationJobClaimer.ClaimAsync` snapshots the trusted scope into a fresh context. It locks at most one due row for that tenant with SKIP LOCKED. Pending jobs and expired Running jobs are eligible. A successful claim commits Running, increments attempts and issues a new one-minute lease. The token is an EF concurrency predicate. Availability and expiry round up to UTC microsecond precision. Lease reclamation alone does not implement execution retries.
+`IntegrationJobClaimer.ClaimAsync` snapshots the trusted scope into a fresh context. It locks at most one due row for that tenant with SKIP LOCKED. Due Pending jobs and expired Running jobs with attempts left are eligible. A successful claim commits Running, increments attempts and issues a new one-minute lease. The token is an EF concurrency predicate. Availability and expiry round up to UTC microsecond precision. Every lease counts toward the budget, including an abandoned one.
 
 ### Local probe completion
 
 Trusted code calls `ProbeJobCompletion.TryCompleteAsync(jobId, token)` with a scoped tenant. It locks the tenant/job row with FOR UPDATE, verifies the persisted kind and version, and reads the clock after acquiring the lock. A missing or foreign job, wrong token, expired lease (including equality) or non-Running state returns false. Only the stored reference reaches the local effect. The sole `ILocalProbeEffect` implementation lives in tests and writes a row in a disposable PostgreSQL database. No production effect or worker is registered.
 
-The effect, unique tenant/job receipt, terminal Succeeded state, audit and source Outbox share one transaction. Success clears both lease fields. The receipt stores only IDs and timestamps. The final clock check immediately before commit rolls back all writes if the lease elapsed during the effect or save. The row lock prevents a competing claim until transaction end. Exceptions roll back and propagate. A subsequent attempt after a successful commit returns false without invoking the effect. This guarantee applies only to writes inside that transaction.
+The effect, unique tenant/job receipt, terminal Succeeded state, audit and source Outbox share one transaction. Success clears both lease fields. The receipt stores only IDs and timestamps. The final clock check immediately before commit rolls back all writes if the lease elapsed during the effect or save. The row lock prevents a competing claim until transaction end. Exceptions unwind the effect transaction before failure handling. A subsequent attempt after a successful commit returns false without invoking the effect. This guarantee applies only to writes inside that transaction.
+
+### Bounded local attempts (AC-04)
+
+`ProbeJobCompletion.RunAttemptAsync(jobId, token, stopping)` executes one attempt. The existing boolean entry point delegates to it. No code polls for work or automatically invokes another attempt.
+
+- At most **three claims** per job. Each attempt has a **15-second** deadline starting before the row lock, within the existing one-minute lease. A TimeProvider timer signals cancellation linked to host shutdown. The effect must cooperate. A late return is awaited so it cannot continue using a disposed context. Deadline checks before saving and committing prevent that return from committing writes. A handler that never returns can still hold the lock.
+- A local effect reports a known failure using `ProbeEffectException`. A transient failure or timeout releases the lease and schedules Pending **5 seconds** after the first failure or **10 seconds** after the second, rounded up to PostgreSQL microseconds. The third failure is terminal. A permanent failure is immediately terminal. A fresh claim clears the previous code.
+- After rollback, a new transaction locks the same tenant/job, verifies the token and checks expiry again just before committing Pending or Failed with audit and Outbox. Missing, expired and superseded leases cannot record a failure. Host shutdown takes precedence over timeout and propagates cancellation without recording a business failure. Unexpected crashes leave the job for lease recovery.
+- Claim may reclaim an expired lease immediately while attempts remain. At or above the budget the next claim instead closes the abandoned job as Failed and returns no lease. This recovery runs under the claim lock, independently of the expired worker. Additional backoff for abandoned leases remains deferred.
+- Only `Transient`, `Timeout`, `Permanent` or `LeaseExpired` can be stored as the failure code. No exception details, payloads or secrets are copied into failure metadata or logged by the runner.
 
 There is no persisted cancellation marker yet. Cancellation checks and their ordering against completion are deferred to AC-05. This probe does not act for a user.
 
@@ -56,4 +66,6 @@ The additive Integrations migration creates `integrations.jobs` after InitialWeb
 
 Migration `20261213200055_JobCompletion` adds `integrations.job_receipts`, its unique tenant/job index and restrictive composite FK, and extends the jobs state check. Applying the constraint requires a lock and validation of existing jobs. Down restores the old constraint before dropping receipts. It fails transactionally if any job has succeeded, protecting completed work from replay. Stop writers and use a forward fix in that case. [Migration tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobMigrationTests.cs) compare populated job and subscription data across upgrade, downgrade and reapplication.
 
-[Queue tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobTests.cs) cover AC-01 availability across fresh scopes, enqueue rollback and AC-02. [Probe tests](../tests/OpenNexusApi.Tests/Integration/ProbeJobCompletionTests.cs) cover AC-03 including lease replacement, concurrent completion, failure after the local write, expiry before commit and receipt isolation. [Domain tests](../tests/OpenNexusApi.Tests/Unit/IntegrationJobDomainTests.cs) cover expiry precision and terminal state. AC-04 and AC-05 remain open, as do current access checks in AC-06 and targeted log verification in AC-07. Resume with bounded execution failure and timeout handling. No public API, background dispatcher or external effects are included.
+Migration `20261213205255_BoundedJobAttempts` adds nullable `Failure` and replaces the jobs check constraint under a table lock. Existing rows and attempt counts are preserved, including legacy counts over three. Stop writers before downgrade. The old constraint must validate before the column is dropped. Retrying Pending or Failed jobs block downgrade transactionally. Use a forward fix when downgrade would discard their state.
+
+[Queue tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobTests.cs) cover AC-01 availability across fresh scopes, enqueue rollback and AC-02. [Probe tests](../tests/OpenNexusApi.Tests/Integration/ProbeJobCompletionTests.cs) cover AC-03 including lease replacement, concurrent completion, failure after the local write, expiry before commit and receipt isolation. [Domain tests](../tests/OpenNexusApi.Tests/Unit/IntegrationJobDomainTests.cs) cover expiry precision and terminal state. [Attempt tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobAttemptTests.cs) cover AC-04 for the local probe, including late returns, shutdown, contention and exhausted claims. Resume with AC-05 cancellation. Current access checks in AC-06 and targeted log verification in AC-07 remain open. No public API, background dispatcher or external effects are included.

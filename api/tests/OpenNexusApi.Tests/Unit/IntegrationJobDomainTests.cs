@@ -49,4 +49,22 @@ public sealed class IntegrationJobDomainTests
         Assert.Throws<DomainException>(() => job.Claim(expiry));
         Assert.Throws<DomainException>(() => job.Complete(token, now));
     }
+
+    [Fact]
+    public void Failure_requires_a_live_token_and_backoff_rounds_up_to_database_precision()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var job = IntegrationJob.Schedule(Guid.NewGuid(), new(Guid.NewGuid()), "key", now);
+        job.Claim(now);
+        var token = job.LeaseToken!.Value;
+        Assert.Throws<DomainException>(() => job.Fail(Guid.NewGuid(), now, JobFailure.Transient));
+        Assert.Throws<DomainException>(() => job.Fail(token, now.AddMinutes(1), JobFailure.Transient));
+        Assert.Throws<DomainException>(() => job.Fail(token, now, JobFailure.LeaseExpired));
+        job.Fail(token, now.AddTicks(1), JobFailure.Transient);
+        Assert.Equal(now.AddSeconds(5).AddTicks(10), job.AvailableAt);
+        Assert.Throws<DomainException>(() => job.Claim(now.AddSeconds(5)));
+        job.Claim(job.AvailableAt);
+        job.Fail(job.LeaseToken!.Value, job.AvailableAt, JobFailure.Permanent);
+        Assert.Throws<DomainException>(() => job.Claim(now.AddHours(1)));
+    }
 }
