@@ -48,6 +48,7 @@ public sealed class IntegrationsModule : IModule
         services.AddSingleton<IWebhookConnector, WebhookConnector>();
         services.AddSingleton<IWebhookTransport, WebhookHttpTransport>();
         services.AddScoped<IntegrationJobQueue>();
+        services.AddScoped<IValidator<EnqueueUserProbeCommand>, EnqueueUserProbeValidator>();
         services.AddScoped<IntegrationJobClaimer>();
         services.AddScoped<IntegrationJobCancellation>();
         services.AddScoped<WebhookAuthorization>();

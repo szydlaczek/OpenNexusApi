@@ -32,7 +32,7 @@ public sealed class IntegrationJobMigrationTests(ApiFixture fixture) : IClassFix
         await migrator.MigrateAsync(previous);
 
         async Task<string> Snapshot() => await db.Database.SqlQueryRaw<string>("""
-            SELECT md5((SELECT jsonb_agg(to_jsonb(j) - 'Failure' - 'CancellationRequestedAt' ORDER BY "Id")::text FROM integrations.jobs j)
+            SELECT md5((SELECT jsonb_agg(to_jsonb(j) - 'ActorIssuer' - 'ActorSubject' - 'Failure' - 'CancellationRequestedAt' ORDER BY "Id")::text FROM integrations.jobs j)
                     || (SELECT jsonb_agg(to_jsonb(s) ORDER BY "Id")::text FROM integrations.subscriptions s)) AS "Value"
             """).SingleAsync();
 
@@ -88,9 +88,32 @@ public sealed class IntegrationJobMigrationTests(ApiFixture fixture) : IClassFix
         await read.SaveChangesAsync();
         var blocked = await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync(bounded));
         Assert.Equal(PostgresErrorCodes.CheckViolation, blocked.SqlState);
+        await db.Database.MigrateAsync();
         var preserved = await read.Jobs.AsNoTracking().SingleAsync(j => j.Id == cancelled.Id);
         Assert.Equal(JobState.Cancelled, preserved.State);
         Assert.Equal(now, preserved.CancellationRequestedAt);
         Assert.Equal(job.Id, (await read.JobReceipts.AsNoTracking().SingleAsync()).JobId);
+
+        const string cancellation = "20261213210138_JobCancellation";
+        var legacy = await Snapshot();
+        await migrator.MigrateAsync(cancellation);
+        Assert.Equal(legacy, await Snapshot());
+        await db.Database.MigrateAsync();
+        Assert.Equal(legacy, await Snapshot());
+        Assert.All(await read.Jobs.AsNoTracking().ToListAsync(), j =>
+        {
+            Assert.Equal(IntegrationJob.ProbeKind, j.Kind);
+            Assert.Null(j.ActorIssuer);
+            Assert.Null(j.ActorSubject);
+        });
+
+        var userJob = IntegrationJob.ScheduleUserProbe(tenant, new(Guid.NewGuid()), "issuer", "subject", now);
+        read.Jobs.Add(userJob);
+        await read.SaveChangesAsync();
+        var refusal = await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync(cancellation));
+        Assert.Equal("CK_jobs_technical_only", refusal.ConstraintName);
+        var attributed = await read.Jobs.AsNoTracking().SingleAsync(j => j.Id == userJob.Id);
+        Assert.Equal("issuer", attributed.ActorIssuer);
+        Assert.Equal("subject", attributed.ActorSubject);
     }
 }

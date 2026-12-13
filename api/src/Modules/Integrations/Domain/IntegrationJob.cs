@@ -9,12 +9,15 @@ public enum JobFailure { Transient, Timeout, Permanent, LeaseExpired }
 public sealed class IntegrationJob : TenantEntity, IAggregateRoot
 {
     public const string ProbeKind = "probe";
+    public const string UserProbeKind = "user-probe";
     public const int ProbeVersion = 1;
     public const int MaxAttempts = 3;
     public const int KeyLimit = 128;
 
     public string Kind { get; private set; } = ProbeKind;
     public int KindVersion { get; private set; } = ProbeVersion;
+    public string? ActorIssuer { get; private set; }
+    public string? ActorSubject { get; private set; }
     public Guid Reference { get; private set; }
     public string IdempotencyKey { get; private set; } = null!;
     public DateTimeOffset AvailableAt { get; private set; }
@@ -35,6 +38,21 @@ public sealed class IntegrationJob : TenantEntity, IAggregateRoot
             IdempotencyKey = DomainRules.Text(key, KeyLimit, "idempotency_key"),
             AvailableAt = RoundUp(availableAt)
         };
+
+    public static IntegrationJob ScheduleUserProbe(Guid tenant, ProbeJob payload, string issuer, string subject,
+        DateTimeOffset availableAt)
+    {
+        if (string.IsNullOrWhiteSpace(issuer) || issuer.Length > 512 ||
+            string.IsNullOrWhiteSpace(subject) || subject.Length > 256)
+            throw new DomainException("invalid_probe_actor", "A valid probe actor is required.", DomainFailure.InvalidValue);
+
+        var job = Schedule(tenant, payload, payload.Reference.ToString("N"), availableAt);
+        job.Kind = UserProbeKind;
+        // Preserve exact external identity semantics, including case and whitespace.
+        job.ActorIssuer = issuer;
+        job.ActorSubject = subject;
+        return job;
+    }
 
     // PostgreSQL stores microseconds. Never truncate a due time into an earlier instant.
     private static DateTimeOffset RoundUp(DateTimeOffset instant) =>

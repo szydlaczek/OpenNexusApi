@@ -3,14 +3,19 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using OpenNexus.Modules.Integrations.Domain;
 using OpenNexus.Platform.Core.Events;
 using OpenNexus.Platform.Core.MultiTenancy;
+using OpenNexus.Platform.Core.Security;
 using OpenNexus.Platform.Domain;
 using OpenNexus.Platform.Persistence;
 
 namespace OpenNexus.Modules.Integrations.Persistence;
 
-public sealed class IntegrationsDbContext(DbContextOptions<IntegrationsDbContext> options, ITenantContext tenant, IAuditActor? actor = null)
+public sealed class IntegrationsDbContext(DbContextOptions<IntegrationsDbContext> options, ITenantContext tenant, IAuditActor? actor = null,
+    ICurrentUser? currentUser = null)
     : TenantDbContext(options, tenant, actor)
 {
+    private readonly IAuditActor? jobActor = actor;
+    internal bool HasRequestActor => currentUser?.Principal.Identities.Any(i => i.IsAuthenticated) == true ||
+        jobActor?.Current is { Issuer: not null } or { Subject: not null };
     internal Guid JobTenantId => CurrentTenantId;
     public DbSet<IntegrationJob> Jobs => Set<IntegrationJob>();
     public DbSet<JobReceipt> JobReceipts => Set<JobReceipt>();
@@ -23,7 +28,14 @@ public sealed class IntegrationsDbContext(DbContextOptions<IntegrationsDbContext
         base.OnModelCreating(model);
         model.HasDefaultSchema("integrations");
         var job = Tenant(model.Entity<IntegrationJob>(), "jobs");
-        job.Property(e => e.Kind).HasMaxLength(64);
+        job.Property(e => e.Kind).HasMaxLength(64).IsConcurrencyToken();
+        job.Property(e => e.ActorIssuer).HasMaxLength(512).IsConcurrencyToken();
+        job.Property(e => e.ActorSubject).HasMaxLength(256).IsConcurrencyToken();
+        job.ToTable("jobs", t => t.HasCheckConstraint("CK_jobs_actor", """
+            ("Kind" = 'probe' AND "ActorIssuer" IS NULL AND "ActorSubject" IS NULL)
+            OR ("Kind" = 'user-probe' AND "ActorIssuer" IS NOT NULL AND btrim("ActorIssuer") <> ''
+                AND "ActorSubject" IS NOT NULL AND btrim("ActorSubject") <> '')
+            """));
         job.Property(e => e.IdempotencyKey).HasMaxLength(IntegrationJob.KeyLimit);
         job.Property(e => e.State).HasConversion<string>().HasMaxLength(16).IsConcurrencyToken();
         job.Property(e => e.Failure).HasConversion<string>().HasMaxLength(16);
