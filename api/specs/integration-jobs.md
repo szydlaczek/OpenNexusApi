@@ -1,16 +1,16 @@
 # INT-03: Durable integration jobs
 
-Status: partial — enqueue, claim, bounded transactional probe attempts and cancellation
+Status: partial — enqueue, claim, bounded transactional probe attempts, cancellation and user access checks
 
 Owner: Integrations module
 
 ## Goal and scope
 
-Give trusted OpenNexus code a way to enqueue bounded, recoverable integration work that survives a process restart. The first implementation should support one code-registered job kind and a test-only handler that demonstrates an idempotent PostgreSQL effect. Do not expose a generic HTTP enqueue endpoint, configurable scripts, arbitrary destinations, a scheduler UI, or an external integration in the first slice. Keep existing Outbox and webhook behavior unchanged.
+Give trusted OpenNexus code a way to enqueue bounded, recoverable integration work that survives a process restart. The technical and user probes exercise one test-only local PostgreSQL effect. Do not expose a generic HTTP enqueue endpoint, configurable scripts, arbitrary destinations, a scheduler UI, or an external integration in the first slice. Keep existing Outbox and webhook behavior unchanged.
 
 ## Implemented boundary
 
-Trusted Integrations code calls scoped `IntegrationJobQueue.EnqueueAsync(ProbeJob, key, availableAt)`. The only supported kind is `probe` version 1. Its payload is one nonempty opaque GUID, without a destination, actor or tenant. The context supplies the tenant. Keys are trimmed, case-sensitive and limited to 128 characters. A duplicate preserves the first schedule and returns the same ID. Changing the reference or version raises `job_key_conflict`.
+Trusted Integrations code calls scoped `IntegrationJobQueue.EnqueueAsync(ProbeJob, key, availableAt)`. This technical entry point creates `probe` version 1 and rejects authenticated request contexts. Its payload is one nonempty opaque GUID, without a destination, actor or tenant. The context supplies the tenant. Keys are trimmed, case-sensitive and limited to 128 characters. A duplicate preserves the first schedule and returns the same ID. Changing the reference or version raises `job_key_conflict`.
 
 Enqueue uses the current Integrations transaction or starts its own. Under PostgreSQL READ COMMITTED a transaction advisory lock serializes producers for a tenant, kind and normalized key before lookup. A unique index independently protects that tuple. Enqueue calls SaveChanges on the owning context, including any staged changes. Use an explicit transaction for a larger unit of work. Job changes, audit metadata and source Outbox records commit or roll back together.
 
@@ -38,7 +38,17 @@ Trusted code calls scoped `IntegrationJobCancellation.CancelAsync(jobId)`. The c
 
 The job row determines commit order. Cancellation takes only that row lock. The effect transaction takes the tenant/job/token advisory lock first, invokes only local transactional work, then locks the job row. Under READ COMMITTED, its final read sees a cancellation that committed while the effect ran. The transaction then rolls back the effect without a receipt, success or retry. A committed success wins over later cancellation and the requester receives Succeeded. Failed also remains terminal. Local effects must leave job and receipt writes to the runner and must not take job locks.
 
-After cancellation commits, active attempts for that tenant/job in the same process receive a cooperative token signal. The caller does not wait for the handler to exit. A different process or a missed signal relies on the durable state and final locked check. Timeout or host shutdown cannot turn Cancelled into a retry. This internal probe does not act for a user.
+After cancellation commits, active attempts for that tenant/job in the same process receive a cooperative token signal. The caller does not wait for the handler to exit. A different process or a missed signal relies on the durable state and final locked check. Timeout or host shutdown cannot turn Cancelled into a retry.
+
+### Human probe access (AC-06)
+
+`EnqueueUserProbeCommand(Reference)` is a separate in-process human-only Wolverine request. It accepts one nonempty GUID. The handler fixes the kind to `user-probe` version 1, derives the idempotency key from the reference and schedules it immediately. A replay with a different actor conflicts. The dedicated `integrations.probes.execute` permission is registered only in the test fixture. The normal catalog grants it to nobody, including Owners. There is no endpoint, production effect or new service grant.
+
+Wolverine checks current access before validation. The handler also checks that the authenticated human's tenant matches the scoped database and reads fresh Directory access. It preserves the exact issuer and subject from the verified identity. Neither the command nor the lease supplies actor, tenant or grants. The technical kind requires both actor columns to be null. The user kind requires both to be present. Missing actor data cannot select a fallback technical path.
+
+Each user attempt checks active membership and the fixed permission through uncached `IMembershipAccessReader` using the stored tenant, issuer and subject. It checks immediately before invoking the effect and again after saving local changes under the job lock, before commit. A denial or absent reader rolls back local work and follows the existing permanent failure path under a fresh lease check. Directory errors prevent commit. Technical probes do not impersonate a user.
+
+A revocation visible to either check prevents a committed effect. The Directory reads and the Integrations commit do not share a lock or snapshot. A change racing the final reads can take effect after the decision. A committed effect is never undone by a later revocation. These checks cover the test probe only. Future business effects need their own operation and record authorization.
 
 ## Target contracts and lifecycle
 
@@ -76,4 +86,6 @@ Migration `20261213205255_BoundedJobAttempts` adds nullable `Failure` and replac
 
 Migration `20261213210138_JobCancellation` adds nullable `CancellationRequestedAt` and validates the expanded jobs constraint under a table lock. Existing jobs keep their prior state. Stop writers before downgrade. Down restores the previous constraint before dropping the timestamp and fails transactionally if any Cancelled row exists. Use a forward fix in that case.
 
-[Queue tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobTests.cs) cover AC-01 availability across fresh scopes, enqueue rollback and AC-02. [Probe tests](../tests/OpenNexusApi.Tests/Integration/ProbeJobCompletionTests.cs) cover AC-03 including lease replacement, concurrent completion, failure after the local write, expiry before commit and receipt isolation. [Domain tests](../tests/OpenNexusApi.Tests/Unit/IntegrationJobDomainTests.cs) cover expiry precision and terminal state. [Attempt tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobAttemptTests.cs) cover AC-04 for the local probe, including late returns, shutdown, contention and exhausted claims. [Cancellation tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobCancellationTests.cs) cover AC-05 for the local probe, including both commit orderings, missed signals and shutdown. Current access checks in AC-06 and targeted log verification in AC-07 remain open. No public API, background dispatcher or external effects are included.
+Migration `20261213211139_UserProbeActor` adds nullable `ActorIssuer` and `ActorSubject` plus a kind-specific check constraint. Existing jobs remain technical and receive no actor. Constraint validation locks the jobs table. Stop writers before downgrade. Down fails transactionally if any user probe exists, preserving attribution. Use a forward fix in that case.
+
+[Queue tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobTests.cs) cover AC-01 availability across fresh scopes, enqueue rollback and AC-02. [Probe tests](../tests/OpenNexusApi.Tests/Integration/ProbeJobCompletionTests.cs) cover AC-03 including lease replacement, concurrent completion, failure after the local write, expiry before commit and receipt isolation. [Domain tests](../tests/OpenNexusApi.Tests/Unit/IntegrationJobDomainTests.cs) cover expiry precision and terminal state. [Attempt tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobAttemptTests.cs) cover AC-04 for the local probe, including late returns, shutdown, contention and exhausted claims. [Cancellation tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobCancellationTests.cs) cover AC-05 for the local probe, including both commit orderings, missed signals and shutdown. [User probe tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobAccessTests.cs) cover AC-06 through signed Wolverine calls and direct background execution, including revocation before and during the effect. Targeted log verification in AC-07 remains open. No public API, background dispatcher or external effects are included.

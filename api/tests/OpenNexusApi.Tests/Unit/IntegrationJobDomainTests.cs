@@ -83,4 +83,18 @@ public sealed class IntegrationJobDomainTests
         Assert.Throws<DomainException>(() => job.Fail(token, now, JobFailure.Transient));
         Assert.Throws<DomainException>(() => job.Complete(token, now));
     }
+
+    [Fact]
+    public void User_probes_require_both_exact_identity_components()
+    {
+        var tenant = Guid.NewGuid();
+        var payload = new ProbeJob(Guid.NewGuid());
+        var now = DateTimeOffset.UnixEpoch;
+        Assert.Throws<DomainException>(() => IntegrationJob.ScheduleUserProbe(tenant, payload, "", "subject", now));
+        Assert.Throws<DomainException>(() => IntegrationJob.ScheduleUserProbe(tenant, payload, "issuer", " ", now));
+        var job = IntegrationJob.ScheduleUserProbe(tenant, payload, "Issuer", " Subject ", now);
+        Assert.Equal("Issuer", job.ActorIssuer);
+        Assert.Equal(" Subject ", job.ActorSubject);
+        Assert.NotEqual(IntegrationJob.ProbeKind, job.Kind);
+    }
 }
