@@ -8,7 +8,7 @@ This is the shared, living plan for this repository. Read it before planning wor
 
 **INT-02 is complete**: human-managed tenant webhook subscriptions, recoverable encrypted signing keys, metadata-only HMAC notifications, atomic idempotent fanout and durable delivery/attempt/replay records. See [the specification](api/specs/webhooks.md).
 
-**Next recommended item: INT-03 — durable integration/background jobs.** Not started. Cross-module search and application Redis caching also remain Planned.
+**Next recommended item: INT-03 — durable integration/background jobs.** Implementation has not started. See the [proposed specification](api/specs/integration-jobs.md) for the first implementation slice, tenant boundaries and recovery tests. Cross-module search and application Redis caching also remain Planned.
 
 Directory's tenants, profiles, memberships, roles, current database permissions and access-revocation tests already exist. Do not recreate that MVP when the user asks to continue Directory work.
 
@@ -99,3 +99,4 @@ These are separate from closing the original MVP gaps and require their own agre
 | 2026-12-09 | META-02 completed: 34 operations for six entities, scoped permission flags, conditional prerequisites and Domain-backed lifecycle/version declarations | 377 Release tests (58 new cases), clean build, seven EF checks, 16 skills and local API/OpenAPI smoke passed. No migration needed. Next recommended implementation: INT-01; not started |
 | 2026-12-09 | INT-01 completed: sponsored machine API keys with scoped current access, hash-only credentials, expiry and versioned rotation/revocation | 417 Release tests (40 new cases), clean build, seven EF checks, 16 skills, populated migration/rollback, verified local migration and API/OpenAPI smoke passed. Next recommended implementation: INT-02; not started |
 | 2026-12-13 | INT-02 completed: sponsored outbound webhook subscriptions, encrypted signing secrets, HMAC metadata notifications and durable delivery/retries/inspection/replay | 499 Release tests (82 new cases), clean build, eight EF checks, 16 skills, populated migration/rollback, verified local migration and API/OpenAPI smoke passed. Required cryptography dependency patched. Next recommended implementation: INT-03; not started |
+| 2026-12-13 | Proposed INT-03 contract and acceptance criteria | Documentation only. Resume with the tenant-scoped job model, enqueue/claim and AC-01/AC-02; no application tests rerun for this change. |
