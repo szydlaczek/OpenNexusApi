@@ -8,7 +8,7 @@ This is the shared, living plan for this repository. Read it before planning wor
 
 **INT-02 is complete**: human-managed tenant webhook subscriptions, recoverable encrypted signing keys, metadata-only HMAC notifications, atomic idempotent fanout and durable delivery/attempt/replay records. See [the specification](api/specs/webhooks.md).
 
-**Next recommended item: INT-03 — durable integration/background jobs.** Implementation has not started. See the [proposed specification](api/specs/integration-jobs.md) for the first implementation slice, tenant boundaries and recovery tests. Cross-module search and application Redis caching also remain Planned.
+**INT-03 is partial.** Tenant-scoped enqueue and claim are available. Resume with the [transactional test effect and receipt](api/specs/integration-jobs.md). Cross-module search and application Redis caching also remain Planned.
 
 Directory's tenants, profiles, memberships, roles, current database permissions and access-revocation tests already exist. Do not recreate that MVP when the user asks to continue Directory work.
 
@@ -33,7 +33,7 @@ Keep this roadmap and future additions in English. Update it for each relevant i
 | 3. Contacts & Activities | Done — MVP | Contacts linked to customers; tasks, notes, calls and meetings linked to a customer or contact, lifecycle, dates and Custom Fields | Broader timeline/assignment/reminder features are extensions |
 | 4. Audit & reliable events | Done — MVP | Append-only audit metadata, transactional source Outbox, PostgreSQL-backed Wolverine inbox/outbox, RabbitMQ, retry, deduplication and replay; Directory and Customers optimistic versions complete | Before/after values and delivery monitoring/retention are AUD-02/AUD-03 extensions |
 | 5. Sales | Done — MVP | Pipelines, stages, opportunities, values/customer/primary-contact links; additionally quotes, orders and idempotent conversion | Catalog pricing, payments, fulfillment, invoices and automation are SAL-03 extensions |
-| 6. Integrations & search | Partial | Tenant API keys; signed outbound webhooks with durable retries/replay; reliable events/background workers; Redis provisioned | General integration jobs, cross-module search and application Redis caching |
+| 6. Integrations & search | Partial | Tenant API keys; signed outbound webhooks with durable retries/replay; job enqueue and leasing; reliable events/background workers; Redis provisioned | Job execution and cancellation, cross-module search and application Redis caching |
 | 7. Module generators | Partial | English project skills and architecture tests are available | Actual project/module/feature templates and generators |
 
 ## Completed implementation baseline
@@ -57,15 +57,15 @@ Last verified application baseline: INT-02 (this change), 2026-12-13. Full Relea
 
 ## Next implementation queue
 
-The foundation queue, INT-01 and INT-02 are complete. Start with INT-03 in the integration queue below when explicitly requested. Entity-level capability discovery does not imply a per-record action engine, frontend, integrations, search or generators are already implemented.
+The foundation queue, INT-01 and INT-02 are complete. Continue INT-03 in the integration queue below when explicitly requested. Entity-level capability discovery does not imply a per-record action engine, frontend, integrations, search or generators are already implemented.
 
 ## Integrations, search and generators
 
-The completed API-key and webhook foundations are listed above. Remaining items below are planned implementation work, not capabilities supplied by a container or a skill.
+The completed API-key and webhook foundations are listed above. The queue tracks partial and planned work.
 
 | ID | Status | Scope and completion criteria |
 | --- | --- | --- |
-| INT-03 | Planned | Durable integration/background jobs with explicit trusted tenant scope, cancellation/timeouts, idempotent effects and failure recovery. The existing Outbox relay is already a background worker; a general business-job facility does not yet exist. |
+| INT-03 | Partial | Typed probe enqueue, tenant-scoped idempotency and leased claim. Remaining work includes atomic effects and receipts, worker execution, current access checks, retries, timeouts and cancellation. No public API. |
 | SEARCH-01 | Planned | Authorized cross-module search over Customers, Contacts, Activities and Sales through public contracts/projections. Specify indexing, deletion/rebuild, pagination and field visibility. Test tenant isolation and permission revocation in both results and counts. |
 | CACHE-01 | Planned | Application Redis caching with tenant-aware keys, bounded lifetime and mutation invalidation. Define what can safely be cached; avoid making current access revocation or field permissions depend on stale cache entries. |
 | GEN-01 | Planned | Versioned dotnet templates/generation for module + pure Domain, feature requests/handlers, permissions, metadata, persistence and tests. Generate a sample that builds and respects current DDD/Wolverine/audit conventions. |
@@ -100,3 +100,4 @@ These are separate from closing the original MVP gaps and require their own agre
 | 2026-12-09 | INT-01 completed: sponsored machine API keys with scoped current access, hash-only credentials, expiry and versioned rotation/revocation | 417 Release tests (40 new cases), clean build, seven EF checks, 16 skills, populated migration/rollback, verified local migration and API/OpenAPI smoke passed. Next recommended implementation: INT-02; not started |
 | 2026-12-13 | INT-02 completed: sponsored outbound webhook subscriptions, encrypted signing secrets, HMAC metadata notifications and durable delivery/retries/inspection/replay | 499 Release tests (82 new cases), clean build, eight EF checks, 16 skills, populated migration/rollback, verified local migration and API/OpenAPI smoke passed. Required cryptography dependency patched. Next recommended implementation: INT-03; not started |
 | 2026-12-13 | Proposed INT-03 contract and acceptance criteria | Documentation only. Resume with the tenant-scoped job model, enqueue/claim and AC-01/AC-02; no application tests rerun for this change. |
+| 2026-12-13 | INT-03 partial — [tenant jobs](api/specs/integration-jobs.md), typed enqueue, idempotency, due and expired lease claims, additive migration `20261213131551_IntegrationJobs` | Clean Release build, Integrations EF model check and SQL review, 12 targeted Release tests passed including [AC-01 through claim and AC-02](api/tests/OpenNexusApi.Tests/Integration/IntegrationJobTests.cs), domain, architecture and populated migration rollback. Resume with the atomic test effect, receipt and completion. Execution, retries, cancellation and public API remain outside this slice. |
