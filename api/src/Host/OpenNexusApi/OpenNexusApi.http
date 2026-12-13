@@ -30,7 +30,20 @@ Content-Type: application/json
 GET {{baseUrl}}/api/customers/{{customerId}}
 Authorization: Bearer {{token}}
 
-### Edit with the observed version; stale writes return 409
+### Basic edit only. Copy the observed version. Never fall back to the full PUT on 404/405.
+PUT {{baseUrl}}/api/customers/{{customerId}}/basic-details
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Acme Ltd",
+  "email": "office@example.com",
+  "phone": null,
+  "status": "Active",
+  "expectedVersion": {{customerVersion}}
+}
+
+### Separate full edit replaces writable custom fields. Refresh the version first. Stale writes return 409.
 PUT {{baseUrl}}/api/customers/{{customerId}}
 Authorization: Bearer {{token}}
 Content-Type: application/json

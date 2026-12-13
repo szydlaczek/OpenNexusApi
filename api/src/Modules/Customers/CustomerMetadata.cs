@@ -15,10 +15,12 @@ public static class CustomerMetadata
          new("createdAt", "Created at", "DateTime", true, true, Format: "date-time"), new("updatedAt", "Updated at", "DateTime", true, true, Format: "date-time")], Operations);
     private static IReadOnlyList<EntityOperationMetadata> Operations => EntityOperationDefinitions.Crud("/api/customers",
         CustomerPermissions.Read, CustomerPermissions.Create, CustomerPermissions.Update, CustomerPermissions.Delete)
+        .Append(new EntityOperationMetadata("update-basic-details", "PUT", "/api/customers/{id}/basic-details",
+            [CustomerPermissions.Update], "body.expectedVersion"))
         .Select(operation => operation.Key switch
         {
             "create" => operation with { InitialStatuses = Enum.GetNames<CustomerStatus>() },
-            "update" => operation with { AllowedRecordStatuses = Enum.GetNames<CustomerStatus>(), Transitions =
+            "update" or "update-basic-details" => operation with { AllowedRecordStatuses = Enum.GetNames<CustomerStatus>(), Transitions =
                 (from source in Enum.GetNames<CustomerStatus>() from target in Enum.GetNames<CustomerStatus>() where source != target
                  select new OperationTransitionMetadata(source, target)).ToArray() },
             "delete" => operation with { AllowedRecordStatuses = Enum.GetNames<CustomerStatus>(), Constraints = ["references"] },

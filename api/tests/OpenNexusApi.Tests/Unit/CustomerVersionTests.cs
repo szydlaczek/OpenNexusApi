@@ -22,6 +22,20 @@ public sealed class CustomerVersionTests
         Assert.Throws<DomainException>(() => customer.EnsureVersion(2));
     }
 
+    [Fact]
+    public void Basic_edits_check_version_and_details_without_replacing_custom_values()
+    {
+        using var fields = JsonDocument.Parse("""{"legacy":[1,null]}""");
+        var customer = Customer.Create(Guid.NewGuid(), "Original", customFields: fields.RootElement);
+        Assert.Throws<DomainException>(() => customer.UpdateBasics(2, "Stale", null, null, "Active"));
+        Assert.Throws<DomainException>(() => customer.UpdateBasics(1, "Invalid", null, null, "Unknown"));
+        Assert.Equal("Original", customer.Name);
+        customer.UpdateBasics(1, " Edited ", null, null, "Active");
+        Assert.Equal(2, customer.Version);
+        Assert.Equal("Edited", customer.Name);
+        Assert.True(JsonElement.DeepEquals(fields.RootElement, customer.CustomFields));
+    }
+
     [Theory]
     [InlineData(-1)]
     [InlineData(0)]

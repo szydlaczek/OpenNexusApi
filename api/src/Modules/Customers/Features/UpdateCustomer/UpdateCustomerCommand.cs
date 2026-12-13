@@ -1,3 +1,5 @@
+using FluentValidation;
+using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
 using OpenNexus.Modules.Customers.Contracts;
 using OpenNexus.Modules.Customers.Permissions;
@@ -9,7 +11,7 @@ using OpenNexus.Platform.Persistence;
 
 namespace OpenNexus.Modules.Customers.Features.UpdateCustomer;
 
-public sealed record UpdateCustomerCommand(Guid Id, UpdateCustomerInput Input)
+public sealed record UpdateCustomerCommand(Guid Id, UpdateCustomerInput Input, bool PreserveCustomFields = false)
     : PermissionRequest<CustomerResponse?>(CustomerPermissions.Update), IHasInput<UpdateCustomerInput>;
 
 public sealed class UpdateCustomerHandler(CustomersDbContext db, ITenantContext tenant, ICustomFieldService fields)
@@ -25,7 +27,17 @@ public sealed class UpdateCustomerHandler(CustomersDbContext db, ITenantContext 
         var input = request.Input;
         customer.EnsureVersion(input.ExpectedVersion!.Value);
         var schema = await fields.LoadAsync(CustomerMetadata.EntityType, cancellationToken);
-        customer.Update(input.ExpectedVersion.Value, input.Name, input.Email, input.Phone, input.Status, schema.PrepareWrite(input.CustomFields, customer.CustomFields));
+        if (request.PreserveCustomFields)
+        {
+            if (input.CustomFields is not null)
+                throw new ValidationException([new ValidationFailure(nameof(input.CustomFields), "Basic details cannot include customFields.")]);
+            customer.UpdateBasics(input.ExpectedVersion.Value, input.Name, input.Email, input.Phone, input.Status);
+        }
+        else
+        {
+            customer.Update(input.ExpectedVersion.Value, input.Name, input.Email, input.Phone, input.Status,
+                schema.PrepareWrite(input.CustomFields, customer.CustomFields));
+        }
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return CustomerResponse.From(customer) with { CustomFields = schema.Read(customer.CustomFields) };

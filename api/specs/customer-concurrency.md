@@ -12,6 +12,7 @@ Prevent stale clients from silently overwriting or deleting customer records. Ad
 - POST /api/customers keeps CustomerInput unchanged. A new customer starts at version 1.
 - Customer responses from create, get, list and update add version.
 - PUT /api/customers/{id} keeps the existing flat name/email/phone/status/customFields fields and requires a positive expectedVersion. A separate UpdateCustomerInput reuses creation-value validation. A successful edit increments once, including identical submitted values or Custom Fields-only changes.
+- PUT /api/customers/{id}/basic-details (`update-basic-details`) edits only name, email, phone and status. Send only name, email, phone, status and expectedVersion. Unknown properties including customFields (even {} or null) return 400. Under the same locks and version check, skip PrepareWrite and leave the stored document untouched even after grants change. Read still redacts the response. The ordinary PUT still replaces writable fields. Never fall back to it if this route is unavailable (404/405). This extension needs no migration.
 - DELETE /api/customers/{id}?expectedVersion=... requires the current positive version. Existing reference constraints still return 409.
 - Missing/null/non-positive/malformed versions return 400; stale versions return 409. Unknown or foreign IDs with valid input return 404. Missing identity/grants return 401/403 before validation. A stale record is checked before schema-dependent field validation, with no business values disclosed.
 - This is an intentional request-contract change; there is no fallback to the current server version or automatic stale-write retry. Reload and resolve conflicts using the new version.
@@ -39,6 +40,7 @@ Use existing SaveChanges transactional audit/source Outbox. Rejected validations
 | AC-05 | Protected/archived/historical Custom Fields survive updates and stale callers cannot restore old values; schema/row lock behavior remains | Custom Fields and deterministic lock regression tests |
 | AC-06 | Current grants, cross-module references, successful delete evidence and rollback behavior remain intact | Existing and new integration tests |
 | AC-07 | Release build/tests, seven EF model checks and reviewed migration pass; English docs/examples and roadmap match | Build/test/EF/Markdown checks and verified local smoke |
+| AC-08 | Basic edits preserve visible and hidden values across grant changes, reject custom values and leave stale rows and evidence unchanged | CustomerConcurrencyTests and generated OpenAPI |
 
 ## Migration, configuration and compatibility
 

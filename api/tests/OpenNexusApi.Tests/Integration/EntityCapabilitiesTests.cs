@@ -34,7 +34,7 @@ public sealed class EntityCapabilitiesTests(ApiFixture fixture) : IClassFixture<
     private static OperationCapabilityResponse Operation(EntityOperationsResponse response, string key) => Assert.Single(response.Operations, o => o.Key == key);
 
     [Theory]
-    [InlineData("customers.customer", "customers.read", 5)]
+    [InlineData("customers.customer", "customers.read", 6)]
     [InlineData("contacts.contact", "contacts.read", 5)]
     [InlineData("activities.activity", "activities.read", 5)]
     [InlineData("sales.opportunity", "sales.opportunities.read", 6)]
@@ -60,7 +60,7 @@ public sealed class EntityCapabilitiesTests(ApiFixture fixture) : IClassFixture<
         foreach (var operation in operations.Operations)
         {
             Assert.True(openapi.RootElement.GetProperty("paths").GetProperty(operation.Route).TryGetProperty(operation.HttpMethod.ToLowerInvariant(), out _));
-            Assert.Equal(operation.Key switch { "delete" => "query.expectedVersion", "update" or "transition" or "convert" => "body.expectedVersion", _ => null },
+            Assert.Equal(operation.Key switch { "delete" => "query.expectedVersion", "update" or "update-basic-details" or "transition" or "convert" => "body.expectedVersion", _ => null },
                 operation.ExpectedVersionLocation);
         }
         using var reader = fixture.Client(Guid.NewGuid(), [readPermission]);
@@ -251,7 +251,7 @@ public sealed class EntityCapabilitiesTests(ApiFixture fixture) : IClassFixture<
             Assert.All(response.Operations.SelectMany(o => o.ConditionalPermissions), c => Assert.True(c.IsGranted));
             count += response.Operations.Count;
         }
-        Assert.Equal(34, count);
+        Assert.Equal(35, count);
     }
 
     [Fact]

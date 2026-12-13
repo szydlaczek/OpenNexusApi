@@ -22,7 +22,18 @@ public sealed class CustomersApiTests(ApiFixture fixture) : IClassFixture<ApiFix
         Assert.Equal(HttpStatusCode.OK, (await anonymous.GetAsync("/health/live")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await anonymous.GetAsync("/health/ready")).StatusCode);
         var openapi = await anonymous.GetStringAsync("/openapi/v1.json");
-        Assert.Contains("/api/customers", openapi);
+        using var document = JsonDocument.Parse(openapi);
+        var paths = document.RootElement.GetProperty("paths");
+        var full = paths.GetProperty("/api/customers/{id}").GetProperty("put");
+        Assert.DoesNotContain(full.GetProperty("parameters").EnumerateArray(),
+            p => p.GetProperty("name").GetString() == "preserveCustomFields");
+        var basic = paths.GetProperty("/api/customers/{id}/basic-details").GetProperty("put");
+        Assert.True(basic.GetProperty("responses").TryGetProperty("409", out _));
+        var schema = basic.GetProperty("requestBody").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+        var schemaName = schema.GetProperty("$ref").GetString()!.Split('/').Last();
+        var properties = document.RootElement.GetProperty("components").GetProperty("schemas").GetProperty(schemaName).GetProperty("properties");
+        Assert.True(properties.TryGetProperty("expectedVersion", out _));
+        Assert.False(properties.TryGetProperty("customFields", out _));
         using var client = fixture.Client(Guid.NewGuid());
         Assert.Contains("customers", await client.GetStringAsync("/api/modules"));
     }
