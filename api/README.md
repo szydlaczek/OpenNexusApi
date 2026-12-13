@@ -301,13 +301,16 @@ Configured provisioning administrators can GET `/api/tenants/{id}` to learn the 
 | GET | `/api/customers`, `/api/customers/{id}` | `customers.read` |
 | POST | `/api/customers` | `customers.create` |
 | PUT | `/api/customers/{id}` | `customers.update` |
+| PUT | `/api/customers/{id}/basic-details` | `customers.update` |
 | DELETE | `/api/customers/{id}?expectedVersion=1` | `customers.delete` |
 
 Customers list accepts `page`, `pageSize`, optional `search` and `status`. Search matches case-sensitive substrings in name/email. Status is `Lead`, `Active` or `Inactive`.
 
-Custom fields accept a JSON object up to 16384 characters, with tenant definitions, value validation and field permissions described below. By default (query omitted or `preserveCustomFields=false`), Customer PUT replaces writable active custom field values; protected, archived and historical unknown values are preserved.
+Custom fields accept a JSON object up to 16384 characters, with tenant definitions, value validation and field permissions described below. The full `PUT /api/customers/{id}` replaces writable active custom field values; protected, archived and historical unknown values are preserved.
 
-For a basic edit, use `PUT /api/customers/{id}?preserveCustomFields=true` and send `name`, `email`, `phone`, `status` and `expectedVersion` from the edit form. Omit `customFields` entirely. Any object (even `{}`) returns 400 on a current record. JSON null binds as absent. The server leaves all stored custom values untouched and returns only currently readable fields. This is still a PUT. Missing email/phone become null and missing status defaults to Lead. Enable the form only against an API supporting this parameter. Older servers may ignore it and clear writable values.
+For basic edits use **only** `PUT /api/customers/{id}/basic-details`. Send `name`, `email`, `phone`, `status` and the observed `expectedVersion`. Missing email/phone become null and missing status defaults to Lead. Unknown properties, including `customFields` (even `{}` or null), return 400. Stored custom values stay untouched even if grants change between read and write. The response contains only currently readable fields.
+
+Check for `update-basic-details` in `GET /api/metadata/entities/customers.customer/operations`. If absent or denied, keep the basic editor disabled. On 404 or 405 stop and report the unavailable operation or record. Never fall back to the full PUT, which can clear writable values even when custom fields are omitted.
 
 Responses expose `version`, initially 1. POST is unchanged. PUT retains flat JSON and requires the positive version observed by the caller:
 
@@ -423,7 +426,7 @@ Fetch `/api/metadata/entities/customers.customer` to obtain built-in fields (inc
 
 The full entity response also includes `capabilityScope: "entity"` and `operations`. GET `/api/metadata/entities/{entityType}/operations` returns only `{entityType,scope:"entity",operations}` without querying field definitions or business records. The six registered types are Customers, Contacts, Activities, Opportunities, Quotes and Orders. Directory and Sales pipelines are not registered entities.
 
-Each operation describes its stable `key`, `httpMethod`, `route`, unconditional `requiredPermissions`, current `isGranted`, `expectedVersionLocation`, `allowedRecordStatuses`, `initialStatuses`, `transitions`, `conditionalPermissions` and `constraints`. CRUD keys are `list/get/create/update/delete`; Sales adds `transition`, and Quotes also add `convert`. Mutations identify the actual version location: `body.expectedVersion` or `query.expectedVersion`.
+Each operation describes its stable `key`, `httpMethod`, `route`, unconditional `requiredPermissions`, current `isGranted`, `expectedVersionLocation`, `allowedRecordStatuses`, `initialStatuses`, `transitions`, `conditionalPermissions` and `constraints`. CRUD keys are `list/get/create/update/delete`. Customers adds `update-basic-details`. Sales adds `transition`, and Quotes also add `convert`. Mutations identify the actual version location: `body.expectedVersion` or `query.expectedVersion`.
 
 For example, the Quote update entry contains:
 

@@ -265,7 +265,7 @@ public sealed class CustomerConcurrencyTests(ApiFixture fixture) : IClassFixture
                     key == "secret" ? new("Secret", ReadPermission: CustomerPermissions.Delete, WritePermission: CustomerPermissions.Delete) : new("Visible"))), HttpStatusCode.Created);
 
         var path = $"/api/customers/{customer.Id}";
-        var basic = path + "?preserveCustomFields=true";
+        var basic = path + "/basic-details";
         var first = await Read<CustomerResponse>(await staff.PutAsJsonAsync(basic,
             new { name = "First", expectedVersion = 1 }), HttpStatusCode.OK);
         Assert.False(first.CustomFields.TryGetProperty("secret", out _));
@@ -296,11 +296,11 @@ public sealed class CustomerConcurrencyTests(ApiFixture fixture) : IClassFixture
         using var admin = fixture.Client(tenant);
         var customer = await Create(admin, """{"original":true}""");
         var path = $"/api/customers/{customer.Id}";
-        var basic = path + "?preserveCustomFields=true";
+        var basic = path + "/basic-details";
         var before = await admin.GetStringAsync(path);
-        foreach (var fields in new[] { "{}", """{"original":false}""" })
+        foreach (var fields in new[] { "null", "{}", """{"original":false}""" })
             Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(basic,
-                new UpdateCustomerInput("Rejected", CustomFields: Json(fields), ExpectedVersion: 1))).StatusCode);
+                new { name = "Rejected", customFields = Json(fields), expectedVersion = 1 })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(basic, new { name = "", expectedVersion = 1 })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(basic, new { name = "Missing" })).StatusCode);
         using var reader = fixture.Client(tenant, [CustomerPermissions.Read]);
@@ -317,6 +317,7 @@ public sealed class CustomerConcurrencyTests(ApiFixture fixture) : IClassFixture
     [Theory]
     [InlineData("")]
     [InlineData("?preserveCustomFields=false")]
+    [InlineData("?preserveCustomFields=true")]
     public async Task Standard_edit_still_replaces_omitted_writable_fields(string query)
     {
         using var admin = fixture.Client(Guid.NewGuid(), CustomerPermissions.All.Concat(MetadataPermissions.All));

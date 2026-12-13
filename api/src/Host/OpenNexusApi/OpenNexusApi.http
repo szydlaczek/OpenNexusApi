@@ -30,8 +30,8 @@ Content-Type: application/json
 GET {{baseUrl}}/api/customers/{{customerId}}
 Authorization: Bearer {{token}}
 
-### Basic edit only. Use a supporting server, copy the observed version and omit customFields.
-PUT {{baseUrl}}/api/customers/{{customerId}}?preserveCustomFields=true
+### Basic edit only. Copy the observed version. Never fall back to the full PUT on 404/405.
+PUT {{baseUrl}}/api/customers/{{customerId}}/basic-details
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
@@ -43,7 +43,7 @@ Content-Type: application/json
   "expectedVersion": {{customerVersion}}
 }
 
-### Alternative full edit replaces writable custom fields. Refresh the version first. Stale writes return 409.
+### Separate full edit replaces writable custom fields. Refresh the version first. Stale writes return 409.
 PUT {{baseUrl}}/api/customers/{{customerId}}
 Authorization: Bearer {{token}}
 Content-Type: application/json

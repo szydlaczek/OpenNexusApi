@@ -30,7 +30,7 @@ public sealed class UpdateCustomerHandler(CustomersDbContext db, ITenantContext 
         if (request.PreserveCustomFields)
         {
             if (input.CustomFields is not null)
-                throw new ValidationException([new ValidationFailure(nameof(input.CustomFields), "Omit customFields when preserveCustomFields is true.")]);
+                throw new ValidationException([new ValidationFailure(nameof(input.CustomFields), "Basic details cannot include customFields.")]);
             customer.UpdateBasics(input.ExpectedVersion.Value, input.Name, input.Email, input.Phone, input.Status);
         }
         else
