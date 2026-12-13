@@ -108,7 +108,7 @@ public sealed partial class IntegrationJobTests
     }
 
     // Drive the actual CancellationTokenSource timer without sleeping.
-    private sealed class AttemptClock : TimeProvider
+    internal sealed class AttemptClock : TimeProvider
     {
         private DateTimeOffset now = Due;
         public override DateTimeOffset GetUtcNow() => now;
