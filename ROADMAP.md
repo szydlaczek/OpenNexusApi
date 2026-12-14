@@ -10,7 +10,7 @@ This is the shared, living plan for this repository. Read it before planning wor
 
 **INT-03 is partial.** Tenant-scoped enqueue, claim and [transactional probe completion](api/specs/integration-jobs.md) are available. The local probe supports bounded retries, timeouts and tenant cancellation. User probes recheck current Directory access. AC-07 covers probe logs, audit, Outbox and webhook filtering. Explicit dispatch visits a bounded page of tenants in fresh scopes. Live leases support explicit renewal. Expired leases enter bounded backoff or terminal failure. Completed pages can persist a revision-checked cursor. A disposable test host schedules bounded pages and resumes after shutdown. The [readiness review](api/specs/integration-jobs.md#readiness-beyond-the-test-host) lists the evidence required for future handlers. The [signed worker restart test](api/specs/integration-jobs.md#signed-probes-across-worker-restarts) verifies independent access for one actor in two tenants. Before production work, identify the operation, its owner and required record access. Application Redis caching remains Planned.
 
-**SEARCH-01 is planned.** The [search proposal](api/specs/cross-module-search.md) compares live PostgreSQL reads with a separate projection. Review label visibility, client eligibility and total counts before implementation.
+**SEARCH-01 is partial.** An [internal prototype](api/specs/cross-module-search.md#internal-prototype) searches Customer and Contact names. Measure exact counts on representative tenants and review label visibility and client eligibility before expanding scope.
 
 Directory's tenants, profiles, memberships, roles, current database permissions and access-revocation tests already exist. Do not recreate that MVP when the user asks to continue Directory work.
 
@@ -35,7 +35,7 @@ Keep this roadmap and future additions in English. Update it for each relevant i
 | 3. Contacts & Activities | Done — MVP | Contacts linked to customers; tasks, notes, calls and meetings linked to a customer or contact, lifecycle, dates and Custom Fields | Broader timeline/assignment/reminder features are extensions |
 | 4. Audit & reliable events | Done — MVP | Append-only audit metadata, transactional source Outbox, PostgreSQL-backed Wolverine inbox/outbox, RabbitMQ, retry, deduplication and replay; Directory and Customers optimistic versions complete | Before/after values and delivery monitoring/retention are AUD-02/AUD-03 extensions |
 | 5. Sales | Done — MVP | Pipelines, stages, opportunities, values/customer/primary-contact links; additionally quotes, orders and idempotent conversion | Catalog pricing, payments, fulfillment, invoices and automation are SAL-03 extensions |
-| 6. Integrations & search | Partial | Tenant API keys; signed outbound webhooks with durable retries/replay; job enqueue, leasing and local probe cancellation; reliable events/background workers; Redis provisioned | Production job worker, cross-module search and application Redis caching |
+| 6. Integrations & search | Partial | Tenant API keys; signed outbound webhooks with durable retries/replay; job enqueue, leasing and local probe cancellation; reliable events/background workers; Redis provisioned | Production job worker, broader search and application Redis caching |
 | 7. Module generators | Partial | English project skills and architecture tests are available | Actual project/module/feature templates and generators |
 
 ## Completed implementation baseline
@@ -59,7 +59,7 @@ Last verified application baseline: INT-02 (this change), 2026-12-13. Full Relea
 
 ## Next implementation queue
 
-The foundation queue, INT-01 and INT-02 are complete. INT-03 awaits a business operation, owner and record policy. SEARCH-01 is next for scope review. Entity-level capability discovery does not imply a per-record action engine, frontend, integrations, search or generators are already implemented.
+The foundation queue, INT-01 and INT-02 are complete. INT-03 awaits a business operation, owner and record policy. SEARCH-01 has an internal two-source query. Entity-level capability discovery does not imply a per-record action engine, frontend, integrations, public search or generators are already implemented.
 
 ## Integrations, search and generators
 
@@ -68,7 +68,7 @@ The completed API-key and webhook foundations are listed above. The queue tracks
 | ID | Status | Scope and completion criteria |
 | --- | --- | --- |
 | INT-03 | Partial | Typed probe enqueue, tenant-scoped idempotency, leased claim and atomic test effect with a durable receipt. Local attempts have bounded retries, timeouts and durable tenant cancellation. A separate human probe checks current Directory access. AC-07 verifies local log privacy and event filtering. Single-page dispatch visits each routed tenant once. Abandoned leases retry after 5 or 10 seconds from recovery. Explicit renewal preserves the attempt deadline. Explicit dispatch resumes from a durable cursor. A test-only host runs sequential pages and rechecks human grants after restart. Production use awaits an operation-specific authorization policy and [readiness evidence](api/specs/integration-jobs.md#evidence-required-before-enabling-a-handler). No public API. |
-| SEARCH-01 | Planned | [Proposed search MVP](api/specs/cross-module-search.md) across Customers, Contacts, Activities and Sales. Start with authorized Customer and Contact name queries, bounded pages and same-token revocation tests for results and totals. No implementation yet. |
+| SEARCH-01 | Partial | [Internal human-only name query](api/specs/cross-module-search.md) with independent Customer and Contact grants, protected cursor and experimental counts. Activities, Sales, public access, machine eligibility and count cost remain open. |
 | CACHE-01 | Planned | Application Redis caching with tenant-aware keys, bounded lifetime and mutation invalidation. Define what can safely be cached; avoid making current access revocation or field permissions depend on stale cache entries. |
 | GEN-01 | Planned | Versioned dotnet templates/generation for module + pure Domain, feature requests/handlers, permissions, metadata, persistence and tests. Generate a sample that builds and respects current DDD/Wolverine/audit conventions. |
 | GEN-02 | Planned | Extend existing architecture checks to generated output and consistency of newly scaffolded modules. Architecture tests already exist; this item covers generator-specific coverage. |
@@ -118,3 +118,4 @@ These are separate from closing the original MVP gaps and require their own agre
 | 2026-12-14 | INT-03 partial — [readiness review](api/specs/integration-jobs.md#readiness-beyond-the-test-host) for future handlers and operations | Compared default registration, access checks, transactional completion and hosted probe tests. Documentation only. Resume with [signed probes across a test-host restart](api/specs/integration-jobs.md#signed-probes-across-worker-restarts). |
 | 2026-12-14 | INT-03 partial — [signed human probes across worker restarts](api/tests/OpenNexusApi.Tests/Integration/IntegrationJobWorkerTests.cs) | Clean Release build and 165 focused tests passed. One Directory profile, two tenants, one revoked grant and exactly one authorized local effect after a full rescan. Default API registrations unchanged. Next decision concerns the business operation, owner and record authorization. |
 | 2026-12-14 | SEARCH-01 planned — [scope and acceptance criteria](api/specs/cross-module-search.md#acceptance-plan) | Compared public lookups, list predicates, grants and Directory scope. Checked Markdown links. Resume with [first slice and approval](api/specs/cross-module-search.md#first-slice-and-approval). |
+| 2026-12-14 | SEARCH-01 partial — [internal Customer and Contact names](api/specs/cross-module-search.md#internal-prototype) | Clean Release build and 9 focused tests passed, including [signed search and same-token revocation](api/tests/OpenNexusApi.Tests/Integration/NameSearchTests.cs). A blocked second source cancelled the page. Measure count cost at representative volumes before deciding on broader access. |

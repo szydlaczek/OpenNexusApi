@@ -1,6 +1,14 @@
 # SEARCH-01 — Cross-module search
 
-**Planned.** This proposal lets a tenant member find a readable record by its label and open it through the owning API. Search coordinates a read. Each source owns visibility, matching and display. No implementation, new grant, migration or infrastructure is included.
+**Partial.** The intended MVP lets a tenant member find a readable record by its label and open it through the owning API. Search coordinates a read. Each source owns visibility, matching and display. The internal prototype covers the first two kinds only. It adds no route, grant, migration or infrastructure.
+
+## Internal prototype
+
+Call [SearchQuery](../src/Host/OpenNexusApi/SearchQuery.cs) through a fresh authenticated Wolverine scope per page. Its local access declaration combines active membership and human identity. The host consumes [Customer](../src/Modules/Customers/PublicContracts/ICustomerNameSearch.cs) and [Contact](../src/Modules/Contacts/PublicContracts/IContactNameSearch.cs) public contracts. Both [Customer reads](../src/Modules/Customers/Features/SearchCustomerNames.cs) and [Contact reads](../src/Modules/Contacts/Features/SearchContactNames.cs) independently require the corresponding human read grant through Wolverine. The middleware and permission catalog are unchanged.
+
+Each source uses a short PostgreSQL repeatable-read transaction. The handler starts a five-second cancellation budget after middleware and passes it through both calls. Each direct source handler also caps its own database work at five seconds. Cancellation is cooperative and cleanup can take longer. No partial page is returned. ASP.NET Core Data Protection binds a 15-minute cursor to the versioned order and a digest of the caller, tenant, trimmed term and limit. Losing the key requires a fresh search.
+
+Exact counts are experimental. In one local Release run, four sequential one-hit pages over four matching rows took 111 ms including authentication and counts. The blocked second source test cancelled after five seconds. This small fixture cannot establish capacity. Measure sparse and common searches at realistic tenant sizes before committing to a public contract. Removing the prototype requires no data rollback.
 
 ## Current contracts and proposed scope
 
@@ -51,7 +59,7 @@ A delayed projection can miss new matches. Each source must intersect candidates
 
 ## Acceptance plan
 
-These are future tests with disposable PostgreSQL, signed JWTs and [direct Wolverine calls](../tests/OpenNexusApi.Tests/Integration/WolverinePipelineTests.cs). This specification was checked against source code and rendered for link validation.
+[NameSearchTests](../tests/OpenNexusApi.Tests/Integration/NameSearchTests.cs) exercise the first two kinds through signed authentication, scoped Wolverine and disposable PostgreSQL. They cover same-token revocation, machine denial, cursor binding, SQL limits, name-only projections, unchanged audit, Outbox and outgoing envelope counts, and edits and deletion after a timeout. The wider matrix remains open for additional kinds and any projection.
 
 | ID | Observable result and verification |
 | --- | --- |

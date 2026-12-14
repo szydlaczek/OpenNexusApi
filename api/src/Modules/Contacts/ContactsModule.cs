@@ -32,6 +32,8 @@ public sealed class ContactsModule : IModule
         services.AddScoped<IValidator<ListContactsQuery>, ListContactsValidator>();
         services.AddScoped<IValidator<DeleteContactCommand>, DeleteContactValidator>();
         services.AddScoped<ContactReferencesGuard>();
+        services.AddScoped<IContactNameSearch, ContactNameSearch>();
+        services.AddScoped<IValidator<SearchContactNames>, SearchContactNamesValidator>();
         services.AddScoped<IContactLookup, ContactLookup>();
         services.AddPermissions(ContactPermissions.All, allowApiKey: true);
         services.AddSingleton(ContactsMetadata.Definition);
