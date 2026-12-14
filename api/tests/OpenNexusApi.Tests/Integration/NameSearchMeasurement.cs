@@ -113,16 +113,32 @@ public sealed class NameSearchMeasurement(MeasurementFixture fixture, ITestOutpu
                     if (!IsCount(command)) Assert.Contains("LIMIT", command.CommandText);
                 }
 
-                var samples = new[] { new List<double>(), new List<double>(), new List<double>() };
+                var navigation = query with { IncludeTotal = false };
+                var reads = new List<NpgsqlCommand>();
+                fixture.Recorder.Commands = reads;
+                var result = await Search(navigation);
+                fixture.Recorder.Commands = null;
+                Assert.Null(result.Total);
+                Assert.Equal(page.Items, result.Items);
+                Assert.Equal(page.NextCursor != null, result.NextCursor != null);
+                Assert.Equal(commands.Where(c => !IsCount(c)).Select(c => c.CommandText), reads.Select(c => c.CommandText));
+                if (query.Cursor != null) Assert.Contains("contacts.contacts", Assert.Single(reads).CommandText);
+                if (query is { Term: "Common", Cursor: null }) Assert.Contains("customers.customers", Assert.Single(reads).CommandText);
+                foreach (var read in reads)
+                {
+                    Assert.DoesNotMatch(@"(?i)\bcount\s*\(", read.CommandText);
+                    await read.DisposeAsync();
+                }
+                var samples = new[] { new List<double>(), new List<double>(), new List<double>(), new List<double>() };
                 for (var round = 0; round <= (full ? 9 : 1); round++)
-                foreach (var mode in round % 2 == 0 ? new[] { 0, 1, 2 } : new[] { 2, 1, 0 })
+                foreach (var mode in round % 2 == 0 ? new[] { 0, 1, 2, 3 } : new[] { 3, 2, 1, 0 })
                 {
                     var timer = Stopwatch.StartNew();
-                    var ids = mode == 0 ? (await Search(query)).Items.Select(hit => hit.Id).ToList()
-                        : await Replay(commands, mode == 1);
+                    var ids = mode < 2 ? (await Search(mode == 0 ? query : navigation)).Items.Select(hit => hit.Id).ToList()
+                        : await Replay(commands, mode == 2);
                     timer.Stop();
                     Assert.Equal(page.Items.Select(hit => hit.Id), ids.Take(20));
-                    if (mode != 0) Assert.Equal(page.NextCursor != null, ids.Count == 21);
+                    if (mode >= 2) Assert.Equal(page.NextCursor != null, ids.Count == 21);
                     if (round > 0) samples[mode].Add(timer.Elapsed.TotalMilliseconds);
                 }
                 output.WriteLine($"{size} {query.Term} deep={query.Cursor != null} total={page.Total} rows={page.Items.Count} " +

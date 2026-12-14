@@ -99,12 +99,17 @@ public sealed class NameSearchTests(NameSearchFixture fixture, ITestOutputHelper
         foreach (var expected in all.Items)
         {
             var page = await Search(client, new("Atlas", 1, cursor));
+            var navigation = await Search(client, new("Atlas", 1, cursor, IncludeTotal: false));
+            Assert.Null(navigation.Total);
+            Assert.Equal(page.Items, navigation.Items);
+            Assert.Equal(page.NextCursor != null, navigation.NextCursor != null);
             if (cursor is not null) Assert.DoesNotContain(logs, entry => entry.Text.Contains(cursor));
             Assert.Equal(4, page.Total);
             Assert.Equal(expected, Assert.Single(page.Items));
-            cursor = page.NextCursor;
+            // Cross modes on each step. Protected bytes vary, the continuation position must agree.
+            cursor = expected.Kind == "Customer" ? navigation.NextCursor : page.NextCursor;
         }
-        output.WriteLine($"Four signed pages including counts: {start.ElapsedMilliseconds} ms");
+        output.WriteLine($"Four pairs of signed pages: {start.ElapsedMilliseconds} ms");
         Assert.Null(cursor);
         Assert.Equal(before, await Counts());
         Assert.DoesNotContain(logs, entry => entry.Text.Contains("Atlas") || entry.Text.Contains("hidden@example.test"));
@@ -114,15 +119,31 @@ public sealed class NameSearchTests(NameSearchFixture fixture, ITestOutputHelper
     }
 
     [Fact]
-    public async Task Same_bearer_and_cursor_recheck_grants_and_membership()
+    public async Task Anonymous_navigation_is_denied_before_validation_or_database_reads()
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
+        using var logs = new ProbeLogs.Capture(fixture.Logs);
+        await Assert.ThrowsAsync<AuthenticationRequiredException>(() =>
+            bus.InvokeAsync<SearchPage>(new SearchQuery("x", IncludeTotal: false)));
+        Assert.DoesNotContain(logs, entry => entry.Category == "Microsoft.EntityFrameworkCore.Database.Command");
+        using var client = fixture.Client(Guid.NewGuid(), Grants);
+        await Search(client, new("Atlas", IncludeTotal: false));
+        Assert.Contains(logs, entry => entry.Text.Contains("customers.customers") && entry.Text.Contains("LIMIT"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Same_bearer_and_cursor_recheck_grants_and_membership(bool includeTotal)
     {
         var tenant = Guid.NewGuid();
         using var client = fixture.Client(tenant, Grants);
         await Seed(client);
         await Seed(client);
-        var first = await Search(client, new("Atlas", 1));
+        var first = await Search(client, new("Atlas", 1, IncludeTotal: includeTotal));
         var id = Assert.Single(first.Items).Id;
-        var next = new SearchQuery("Atlas", 1, Assert.IsType<string>(first.NextCursor));
+        var next = new SearchQuery("Atlas", 1, Assert.IsType<string>(first.NextCursor), includeTotal);
         await using var directory = fixture.DirectoryContext(tenant);
         var member = await directory.Memberships.Include(m => m.Roles).ThenInclude(a => a.Role).SingleAsync();
         var role = member.Roles.Single().Role;
@@ -130,7 +151,7 @@ public sealed class NameSearchTests(NameSearchFixture fixture, ITestOutputHelper
         role.Update(role.Version, role.Name, ["contacts.read"], actor);
         await directory.SaveChangesAsync();
         var page = await Search(client, next);
-        Assert.Equal(2, page.Total);
+        Assert.Equal(includeTotal ? 2L : (long?)null, page.Total);
         Assert.Equal("Contact", Assert.Single(page.Items).Kind);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync($"/api/customers/{id}")).StatusCode);
         await Assert.ThrowsAsync<RequestAccessDeniedException>(() => Invoke(client,
@@ -139,13 +160,13 @@ public sealed class NameSearchTests(NameSearchFixture fixture, ITestOutputHelper
         await directory.SaveChangesAsync();
         var empty = await Search(client, next);
         Assert.Empty(empty.Items);
-        Assert.Equal(0, empty.Total);
+        Assert.Equal(includeTotal ? 0L : (long?)null, empty.Total);
         Assert.Null(empty.NextCursor);
         await Assert.ThrowsAsync<RequestAccessDeniedException>(() => Invoke(client,
             sp => sp.GetRequiredService<IContactNameSearch>().FindAsync("Atlas", null, 1, default)));
         member.ChangeAccess(member.Version, false, [role], actor, false);
         await directory.SaveChangesAsync();
-        await Assert.ThrowsAsync<RequestAccessDeniedException>(() => Search(client, new("x")));
+        await Assert.ThrowsAsync<RequestAccessDeniedException>(() => Search(client, new("x", IncludeTotal: includeTotal)));
     }
 
     [Fact]
@@ -205,6 +226,7 @@ public sealed class NameSearchTests(NameSearchFixture fixture, ITestOutputHelper
         using var machine = fixture.Factory.CreateClient();
         machine.DefaultRequestHeaders.Authorization = new("ApiKey", key!.Credential);
         await Assert.ThrowsAsync<RequestAccessDeniedException>(() => Search(machine, new("Atlas")));
+        await Assert.ThrowsAsync<RequestAccessDeniedException>(() => Search(machine, new("Atlas", IncludeTotal: false)));
         await Assert.ThrowsAsync<RequestAccessDeniedException>(() => Invoke(machine,
             sp => sp.GetRequiredService<ICustomerNameSearch>().FindAsync("Atlas", null, 1, default)));
         await Assert.ThrowsAsync<RequestAccessDeniedException>(() => Invoke(machine,
