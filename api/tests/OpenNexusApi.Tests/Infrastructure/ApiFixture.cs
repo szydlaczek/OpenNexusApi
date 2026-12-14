@@ -39,7 +39,10 @@ public class ApiFixture : IAsyncLifetime
     public const string Issuer = "opennexus-tests";
     public const string OtherIssuer = "opennexus-tests-other";
     public const string ProvisioningSubject = "provisioning-admin";
-    private readonly PostgreSqlContainer database = new PostgreSqlBuilder("postgres:17-alpine").Build();
+    private readonly PostgreSqlContainer database;
+    public ApiFixture() : this(new PostgreSqlBuilder("postgres:17-alpine")) { }
+    protected ApiFixture(PostgreSqlBuilder builder) => database = builder.Build();
+
     private readonly IContainer rabbit = new ContainerBuilder("rabbitmq:4-management-alpine")
         .WithPortBinding(5672, true).WithEnvironment("RABBITMQ_DEFAULT_USER", "opennexus")
         .WithEnvironment("RABBITMQ_DEFAULT_PASS", "test-only-password")

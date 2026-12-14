@@ -8,7 +8,7 @@ Call [SearchQuery](../src/Host/OpenNexusApi/SearchQuery.cs) through a fresh auth
 
 Each source uses a short PostgreSQL repeatable-read transaction. The handler starts a five-second cancellation budget after middleware and passes it through both calls. Each direct source handler also caps its own database work at five seconds. Cancellation is cooperative and cleanup can take longer. No partial page is returned. ASP.NET Core Data Protection binds a 15-minute cursor to the versioned order and a digest of the caller, tenant, trimmed term and limit. Losing the key requires a fresh search.
 
-Exact counts are experimental. In one local Release run, four sequential one-hit pages over four matching rows took 111 ms including authentication and counts. The blocked second source test cancelled after five seconds. This small fixture cannot establish capacity. Measure sparse and common searches at realistic tenant sizes before committing to a public contract. Removing the prototype requires no data rollback.
+Exact counts are experimental. In one local Release run, four sequential one-hit pages over four matching rows took 111 ms including authentication and counts. The blocked second source test cancelled after five seconds. This small fixture cannot establish capacity. See the [synthetic count comparison](#synthetic-count-comparison) before deciding on a public contract. Removing the prototype requires no data rollback.
 
 ## Current contracts and proposed scope
 
@@ -69,3 +69,44 @@ A delayed projection can miss new matches. Each source must intersect candidates
 | AC-04 | Walk equal labels across kinds with limits 1 and 50. Check deterministic UUID order, no duplicates or gaps on unchanged data and null final cursor. Tamper, expire, change actor, term or limit and expect uniform rejection. Check literal wildcards and input bounds. |
 | AC-05 | Rename and delete between requests. Verify updated matches and totals. Inject a timeout and assert no partial page. Check human and membership denial before invalid input, protected logs and SQL bounds. Run module dependency checks. |
 | AC-06 | Only for a future projection, delay, duplicate and reorder updates and deletes during a tenant rebuild. Verify no stale disclosure after revocation, no resurrection, no changes to another tenant and correct live fallback after failed cutover. |
+
+## Synthetic count comparison
+
+**Keep exact totals experimental.** If clients only need navigation, prefer a bounded page with a continuation indicator for a future contract. If they require exact totals, first agree on a latency budget and measure concurrent requests at the expected tenant sizes and match rates. Retain source authorization for both counts and lookahead. This experiment leaves the current query unchanged.
+
+### Results
+
+Local Release run on 2026-12-14 with PostgreSQL 17.12 on tmpfs, a two-CPU quota and 8 GiB memory limit. Times are medians in milliseconds per request or SQL replay. N is the generated row count **per tenant per source**. Total and returned rows belong to the authorized tenant. Total is measured before the cursor.
+
+| N | Term | Page | Total | Rows | Signed query | SQL count + seek | SQL seek only |
+| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 10,000 | ForeignOnly | First | 0 | 0 | 33.79 | 13.62 | 7.85 |
+| 10,000 | Common | First | 10021 | 20 | 24.51 | 6.77 | 0.58 |
+| 10,000 | Common | Deep | 10021 | 20 | 25.57 | 9.50 | 1.43 |
+| 10,000 | Rare | First | 41 | 20 | 33.95 | 17.20 | 13.73 |
+| 10,000 | Rare | Deep | 41 | 4 | 19.94 | 7.54 | 1.12 |
+| 100,000 | ForeignOnly | First | 0 | 0 | 151.50 | 118.68 | 91.46 |
+| 100,000 | Common | First | 100021 | 20 | 86.35 | 59.89 | 1.16 |
+| 100,000 | Common | Deep | 100021 | 20 | 78.60 | 66.18 | 10.10 |
+| 100,000 | Rare | First | 221 | 20 | 64.42 | 53.56 | 8.16 |
+| 100,000 | Rare | Deep | 221 | 13 | 62.11 | 51.54 | 8.33 |
+
+At 100,000 rows the common first page took 59.89 ms with both counts and 1.16 ms for the same bounded SQL reads alone. For the foreign-only term even the latter took 91.46 ms. A row limit bounds output but can still require scanning many candidates to prove the page is empty.
+
+Separate `EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON)` runs after timing help explain this difference. At the larger scale the Customer first-page index scan under Limit recorded 45 shared block accesses for Common, 11,483 for Rare and 100,772 for ForeignOnly. Each count recorded 3,279 accesses with Gather below Aggregate. These are root shared hits plus reads, including repeated visits. They measure neither distinct disk blocks nor end-to-end latency.
+
+### Reproduction
+
+From `api` with the repository SDK and Docker running Linux containers, run the [measurement test](../tests/OpenNexusApi.Tests/Integration/NameSearchMeasurement.cs) in Bash.
+
+```bash
+SEARCH_MEASURE=full dotnet test tests/OpenNexusApi.Tests -c Release \
+  --filter FullyQualifiedName~NameSearchMeasurement --logger 'console;verbosity=detailed'
+```
+
+1. The disposable fixture applies existing migrations. Only the measurement fixture uses memory-backed PostgreSQL storage. The test inserts 21 synthetic Contacts matching both terms around 90% of UUID order (prefix `e6666666`). It obtains real protected continuation tokens after the twentieth Contact, then populates both sides of that position. Deep pages skip all Customer hits while retaining their counts. This models resumption without timing traversal of earlier pages.
+2. Generate deterministic UUIDs for two tenants, first to 10,000 and then to 100,000 per table. The 21 extra Contacts remain. Common matches half the generated local labels and Rare matches one in a thousand. Every foreign label matches both and ForeignOnly. Load and analyze outside timing with a 30-second statement limit. The signed handler retains its five-second budget. SQL replay has a five-second limit per statement.
+3. For each case, capture the actual EF commands and typed parameters from both modules during a signed search. The signed column measures fresh scopes, JWT authentication, Directory, Wolverine, both source transactions, result handling and cursor processing. There is no HTTP route. Replay the captured commands sequentially on one open connection against unchanged data, then compare with replay omitting only the two count statements. Both SQL columns include client round trips and ID reads. They exclude authorization, explicit snapshot transactions and application processing. No count-free application path was measured.
+4. Check expected totals, ordered page IDs and lookahead (20 hits plus at most one extra). Discard one warm-up per mode and reverse the three-mode order on alternate rounds. Read nine-sample medians from the last three output columns in table order. Without the environment flag, CI runs a 1,000-row correctness check with one measured round and no timing thresholds.
+
+The sample uses short generated labels, equal tenant sizes, warm caches, one caller and no concurrent mutations. Plans, CPU contention and data distribution can change results. The measurements do not establish production capacity, cold-storage costs or tail latency.
