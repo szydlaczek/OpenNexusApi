@@ -32,6 +32,23 @@ public sealed class IntegrationJobDomainTests
     }
 
     [Fact]
+    public void Expired_lease_must_be_recovered_once_before_another_claim()
+    {
+        var job = IntegrationJob.Schedule(Guid.NewGuid(), new(Guid.NewGuid()), "key", DateTimeOffset.UnixEpoch);
+        job.Claim(DateTimeOffset.UnixEpoch);
+        var expiry = job.LeaseUntil!.Value;
+        Assert.False(job.RecoverExpiredLease(expiry.AddTicks(-1)));
+        Assert.Throws<DomainException>(() => job.Claim(expiry));
+        Assert.True(job.RecoverExpiredLease(expiry.AddTicks(1)));
+        Assert.False(job.RecoverExpiredLease(expiry.AddSeconds(1)));
+        Assert.Equal(expiry.AddSeconds(5).AddTicks(10), job.AvailableAt);
+        Assert.Throws<DomainException>(() => job.Claim(expiry.AddSeconds(5)));
+        job.Claim(job.AvailableAt);
+        Assert.Equal(2, job.Attempts);
+        Assert.Null(job.Failure);
+    }
+
+    [Fact]
     public void Completion_requires_a_live_lease_and_success_is_terminal()
     {
         var now = DateTimeOffset.UnixEpoch.AddTicks(1);

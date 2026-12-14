@@ -60,8 +60,7 @@ public sealed class IntegrationJob : TenantEntity, IAggregateRoot
 
     public void Claim(DateTimeOffset now)
     {
-        if (State is not (JobState.Pending or JobState.Running) || Attempts >= MaxAttempts ||
-            AvailableAt > now || (State == JobState.Running && LeaseUntil > now))
+        if (State != JobState.Pending || Attempts >= MaxAttempts || AvailableAt > now)
             throw new DomainException("job_unavailable", "Job is not available for claim.");
 
         LeaseUntil = RoundUp(now.AddMinutes(1));
@@ -83,9 +82,9 @@ public sealed class IntegrationJob : TenantEntity, IAggregateRoot
         return true;
     }
 
-    public bool CloseExhaustedLease(DateTimeOffset now)
+    public bool RecoverExpiredLease(DateTimeOffset now)
     {
-        if (State != JobState.Running || LeaseUntil > now || Attempts < MaxAttempts) return false;
+        if (State != JobState.Running || LeaseUntil is null || LeaseUntil > now) return false;
         EndAttempt(JobFailure.LeaseExpired, now);
         return true;
     }

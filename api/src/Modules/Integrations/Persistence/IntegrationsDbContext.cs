@@ -68,7 +68,7 @@ public sealed class IntegrationsDbContext(DbContextOptions<IntegrationsDbContext
             OR ("CancellationRequestedAt" IS NULL AND (
             ("State" = 'Pending' AND "LeaseToken" IS NULL AND "LeaseUntil" IS NULL AND
                 (("Attempts" = 0 AND "Failure" IS NULL) OR
-                 ("Attempts" BETWEEN 1 AND 2 AND "Failure" IS NOT NULL AND "Failure" IN ('Transient','Timeout'))))
+                 ("Attempts" BETWEEN 1 AND 2 AND "Failure" IS NOT NULL AND "Failure" IN ('Transient','Timeout','LeaseExpired'))))
             OR ("State" = 'Running' AND "Attempts" > 0 AND "Failure" IS NULL AND "LeaseToken" IS NOT NULL AND "LeaseUntil" IS NOT NULL)
             OR ("State" = 'Succeeded' AND "Attempts" > 0 AND "Failure" IS NULL AND "LeaseToken" IS NULL AND "LeaseUntil" IS NULL)
             OR ("State" = 'Failed' AND "Attempts" > 0 AND "LeaseToken" IS NULL AND "LeaseUntil" IS NULL

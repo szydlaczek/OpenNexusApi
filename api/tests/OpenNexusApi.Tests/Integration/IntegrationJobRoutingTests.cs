@@ -74,7 +74,11 @@ public sealed class IntegrationJobRoutingTests(ApiFixture fixture) : IClassFixtu
         var stale = Job(expired);
         stale.Claim(Now.AddMinutes(-1));
         var last = Job(exhausted);
-        for (var i = IntegrationJob.MaxAttempts; i > 0; i--) last.Claim(Now.AddMinutes(-i));
+        for (var i = IntegrationJob.MaxAttempts; i > 0; i--)
+        {
+            last.Claim(Now.AddMinutes(1 - 2 * i));
+            if (i > 1) Assert.True(last.RecoverExpiredLease(last.LeaseUntil!.Value));
+        }
         var live = Job(later);
         live.Claim(Now);
         var future = IntegrationJob.Schedule(later, new(Guid.NewGuid()), "future", Now.AddTicks(1));
@@ -121,7 +125,12 @@ public sealed class IntegrationJobRoutingTests(ApiFixture fixture) : IClassFixtu
             .CancelAsync(human.Id));
         Task<JobLease?> Claim(Guid tenant) => new IntegrationJobClaimer(Options.Options, new Scope(tenant), clock).ClaimAsync();
         Assert.Null(await Claim(first[1]));
-        var replacement = Assert.IsType<JobLease>(await Claim(second[0]));
+        Assert.Null(await Claim(second[0]));
+        var retry = Now.AddSeconds(5);
+        Assert.DoesNotContain(expired, await reader.ReadDueJobTenantsAsync(new Clock(retry.AddTicks(-1)), Guid.Empty, 64));
+        Assert.Contains(expired, await reader.ReadDueJobTenantsAsync(new Clock(retry), Guid.Empty, 64));
+        var replacement = Assert.IsType<JobLease>(await new IntegrationJobClaimer(Options.Options,
+            new Scope(expired), new Clock(retry)).ClaimAsync());
         Assert.Equal(stale.Id, replacement.JobId);
         Assert.NotEqual(stale.LeaseToken, replacement.Token);
         Assert.Null(await Claim(second[1]));

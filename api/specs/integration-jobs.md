@@ -1,6 +1,6 @@
 # INT-03: Durable integration jobs
 
-Status: partial — enqueue, claim, bounded transactional probe attempts, cancellation, user access checks, AC-07 regression coverage and explicit single-page dispatch
+Status: partial — enqueue, claim, bounded transactional probe attempts, cancellation, user access checks, AC-07 regression coverage, explicit single-page dispatch and abandoned-lease backoff
 
 Owner: Integrations module
 
@@ -14,7 +14,7 @@ Trusted Integrations code calls scoped `IntegrationJobQueue.EnqueueAsync(ProbeJo
 
 Enqueue uses the current Integrations transaction or starts its own. Under PostgreSQL READ COMMITTED a transaction advisory lock serializes producers for a tenant, kind and normalized key before lookup. A unique index independently protects that tuple. Enqueue calls SaveChanges on the owning context, including any staged changes. Use an explicit transaction for a larger unit of work. Job changes, audit metadata and source Outbox records commit or roll back together.
 
-`IntegrationJobClaimer.ClaimAsync` snapshots the trusted scope into a fresh context. It locks at most one due row for that tenant with SKIP LOCKED. Due Pending jobs and expired Running jobs with attempts left are eligible. A successful claim commits Running, increments attempts and issues a new one-minute lease. The token is an EF concurrency predicate. Availability and expiry round up to UTC microsecond precision. Every lease counts toward the budget, including an abandoned one.
+`IntegrationJobClaimer.ClaimAsync` snapshots the trusted scope into a fresh context. It locks at most one due row for that tenant with SKIP LOCKED. Only due Pending jobs can receive a lease. Expired Running jobs are eligible for recovery only. A successful claim commits Running, increments attempts and issues a new one-minute lease. The token is an EF concurrency predicate. Availability and expiry round up to UTC microsecond precision. Every lease counts toward the budget, including an abandoned one.
 
 ### Local probe completion
 
@@ -29,7 +29,8 @@ The effect, unique tenant/job receipt, terminal Succeeded state, audit and sourc
 - At most **three claims** per job. Each attempt has a **15-second** deadline starting before the advisory lock, within the existing one-minute lease. A TimeProvider timer signals cancellation linked to host shutdown. The effect must cooperate. A late return is awaited so it cannot continue using a disposed context. Deadline checks before saving and committing prevent that return from committing writes. A handler that never returns can still hold its connection and lease-specific advisory lock. Cancellation and a replacement lease do not take that lock.
 - A local effect reports a known failure using `ProbeEffectException`. A transient failure or timeout releases the lease and schedules Pending **5 seconds** after the first failure or **10 seconds** after the second, rounded up to PostgreSQL microseconds. The third failure is terminal. A permanent failure is immediately terminal. A fresh claim clears the previous code.
 - After rollback, a new transaction locks the same tenant/job, verifies the token and checks expiry again just before committing Pending or Failed with audit and Outbox. Missing, expired and superseded leases cannot record a failure. Host shutdown takes precedence over timeout and propagates cancellation without recording a business failure. Unexpected crashes leave the job for lease recovery.
-- Claim may reclaim an expired lease immediately while attempts remain. At or above the budget the next claim instead closes the abandoned job as Failed and returns no lease. This recovery runs under the claim lock, independently of the expired worker. Additional backoff for abandoned leases remains deferred.
+- At or after lease expiry, the first committed recovery under the tenant claim lock clears both lease fields and records `LeaseExpired`. It preserves Attempts and returns no lease. After attempts one and two it sets Pending with AvailableAt **5 or 10 seconds** respectively after the recovery call’s single UTC TimeProvider sample, rounded up to a PostgreSQL microsecond. Even late discovery after downtime gets this delay. The third expiry produces Failed. Recovery commits audit and Outbox with the job and creates no effect or receipt.
+- Routing and claim use the same inclusive expiry and availability predicates. Recovery consumes one visit. The dispatcher advances past that tenant and can continue with other firms. The recovered job disappears from eligibility until its persisted deadline, even across restarts. Repeated scans cannot extend that deadline. A later claim issues a fresh token and counts the next attempt. Cancellation and current Directory checks still apply.
 - Only `Transient`, `Timeout`, `Permanent` or `LeaseExpired` can be stored as the failure code. No exception details, payloads or secrets are copied into failure metadata or logged by the runner.
 
 ### Tenant cancellation (AC-05)
@@ -52,13 +53,13 @@ A revocation visible to either check prevents a committed effect. The Directory 
 
 ## Tenant routing for local jobs
 
-Only Integrations infrastructure may call the internal `ReadDueJobTenantsAsync` on a dedicated context without a tenant, request user or audit actor. Each call samples UTC once. The caller requests 1–64 tenants. PostgreSQL returns at most that many distinct nonempty tenant UUIDs in ascending order after an exclusive cursor. The query matches claim eligibility for both supported probe kinds and version, including expired final attempts that require closure. It projects no job data, takes no row locks and creates no events.
+Only Integrations infrastructure may call the internal `ReadDueJobTenantsAsync` on a dedicated context without a tenant, request user or audit actor. Each call samples UTC once. The caller requests 1–64 tenants. PostgreSQL returns at most that many distinct nonempty tenant UUIDs in ascending order after an exclusive cursor. The query matches the claim and recovery predicates for both supported probe kinds and version, including expired final attempts that require closure. It projects no job data, takes no row locks and creates no events.
 
 Start at the empty UUID. Carry the last returned UUID across calls, even if a claim fails. Restart at the beginning after reaching the end. The explicit dispatcher gives each tenant one claim opportunity per pass. A busy first tenant cannot occupy multiple slots or monopolize subsequent pages. Newly eligible tenants behind the cursor wait for the next pass. Pages are independent snapshots. A route grants no authority and reserves no work. Create a fresh immutable tenant scope and recheck eligibility through `ClaimAsync` before any execution. Existing user access checks still apply.
 
 The existing B-trees on (TenantId, State, AvailableAt, Id) and (TenantId, State, LeaseUntil, Id) support the UUID range and ordering. PostgreSQL can stream ordered matches through Unique and Limit, or choose a scan and sort. The limit bounds output, not rows examined. Sparse queues and tenants with many historical rows may require substantial filtering. An isolated PostgreSQL 17 EXPLAIN ANALYZE on a simplified table with these two indexes, 100,000 synthetic rows and 5,000 tenants used the availability index, filtering out 1,134 rows to return 64 tenants. This is one example. Measure representative plans before adding a partial index or enabling polling.
 
-[Routing tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobRoutingTests.cs) inspect the database result shape, page boundaries, duplicate work, terminal and future jobs, lease expiry at the exact boundary, scope rejection and unchanged audit and Outbox counts. They exercise cancellation after discovery, replacement and exhausted-lease closure through separate scoped calls.
+[Routing tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobRoutingTests.cs) inspect the database result shape, page boundaries, duplicate work, terminal and future jobs, lease expiry at the exact boundary, scope rejection and unchanged audit and Outbox counts. They check exclusion during backoff, eligibility at the exact deadline, cancellation after discovery and exhausted-lease closure through separate scoped calls.
 
 ## Explicit single-page dispatch
 
@@ -68,7 +69,7 @@ Each call tries at most one claim and one local attempt per tenant, up to the re
 
 `LastVisited` advances even on an empty claim. An empty page preserves the input cursor. `EndOfPass` means the page was short, so an exactly full final page requires one more read. Start a new pass at the empty UUID only after the end. Shutdown and unexpected exceptions propagate without returning a new cursor. Resume from the previous completed page or start over if the cursor was lost. Committed work survives, and an interrupted claim can be recovered after expiry. Repeated interruptions can delay later tenants. Durable cursor storage and automatic recovery are deferred.
 
-[Dispatch tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobDispatchTests.cs) cover a busy tenant, cancellation between discovery and claim, separate signed user probes with revoked and retained access, full and short pages, HTTP rejection, and rollback on shutdown followed by lease recovery.
+[Dispatch tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobDispatchTests.cs) cover a busy tenant, cancellation between discovery and claim, grant revocation during backoff, full and short pages, HTTP rejection and rollback on shutdown. Another tenant completes in the same page that schedules recovery.
 
 ## Target contracts and lifecycle
 
@@ -108,6 +109,8 @@ Migration `20261213210138_JobCancellation` adds nullable `CancellationRequestedA
 
 Migration `20261213211139_UserProbeActor` adds nullable `ActorIssuer` and `ActorSubject` plus a kind-specific check constraint. Existing jobs remain technical and receive no actor. Constraint validation locks the jobs table. Stop writers before downgrade. Down fails transactionally if any user probe exists, preserving attribution. Use a forward fix in that case.
 
+Migration `20261214064753_AbandonedLeaseBackoff` widens only `CK_jobs_lease` to allow Pending with `LeaseExpired` after one or two attempts. Both directions replace and validate the constraint under a table lock in a transaction. No rows are rewritten. Stop old claimers before switching versions because they can replace expired leases immediately. Apply the migration before enabling new claimers. Stop writers before downgrade. Pending lease-expiry retries block downgrade transactionally. Preserve the deadline and reason and use a forward fix in that case.
+
 [Queue tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobTests.cs) cover AC-01 availability across fresh scopes, enqueue rollback and AC-02. [Probe tests](../tests/OpenNexusApi.Tests/Integration/ProbeJobCompletionTests.cs) cover AC-03 including lease replacement, concurrent completion, failure after the local write, expiry before commit and receipt isolation. [Domain tests](../tests/OpenNexusApi.Tests/Unit/IntegrationJobDomainTests.cs) cover expiry precision and terminal state. [Attempt tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobAttemptTests.cs) cover AC-04 for the local probe, including late returns, shutdown, contention and exhausted claims. [Cancellation tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobCancellationTests.cs) cover AC-05 for the local probe, including both commit orderings, missed signals and shutdown. [User probe tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobAccessTests.cs) cover AC-06 through signed Wolverine calls and direct background execution, including revocation before and during the effect.
 
 ### AC-07 evidence and limits
@@ -119,5 +122,5 @@ The job retains the data needed for execution and the restricted creation audit 
 ### Remaining INT-03 work
 
 - Define worker scheduling and cursor persistence across restarts. Recovery currently requires another explicit call.
-- Address lease renewal and backoff for abandoned leases. Cooperative cancellation signals currently stay in process. Other processes rely on the durable cancellation check.
+- Address lease renewal. Cooperative cancellation signals currently stay in process. Other processes rely on the durable cancellation check.
 - The effect and user permission are test-only. Any production handler needs its own authorization and any remote effect needs a separate idempotency contract. Generic job HTTP ingress remains out of scope.
