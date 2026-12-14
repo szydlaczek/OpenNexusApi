@@ -133,6 +133,12 @@ public sealed class IntegrationJobRoutingTests(ApiFixture fixture) : IClassFixtu
             new Scope(expired), new Clock(retry)).ClaimAsync());
         Assert.Equal(stale.Id, replacement.JobId);
         Assert.NotEqual(stale.LeaseToken, replacement.Token);
+        var renewal = new IntegrationJobLeaseRenewal(Options.Options, new Scope(expired),
+            new Clock(replacement.Until.AddTicks(-1)));
+        var extended = replacement.Until.AddMinutes(1);
+        Assert.Equal(extended, await renewal.TryRenewAsync(replacement.JobId, replacement.Token));
+        Assert.DoesNotContain(expired, await reader.ReadDueJobTenantsAsync(new Clock(replacement.Until), Guid.Empty, 64));
+        Assert.Contains(expired, await reader.ReadDueJobTenantsAsync(new Clock(extended), Guid.Empty, 64));
         Assert.Null(await Claim(second[1]));
         await using var closed = fixture.IntegrationsContext(exhausted);
         Assert.Equal(JobFailure.LeaseExpired, (await closed.Jobs.SingleAsync()).Failure);
