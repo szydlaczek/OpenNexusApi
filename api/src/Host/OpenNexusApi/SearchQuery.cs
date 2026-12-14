@@ -10,14 +10,14 @@ using OpenNexus.Platform.Core.Security;
 
 namespace OpenNexusApi;
 
-public sealed record SearchQuery(string Term, int Limit = 20, string? Cursor = null) : IApplicationRequest<SearchPage>
+public sealed record SearchQuery(string Term, int Limit = 20, string? Cursor = null, bool IncludeTotal = true) : IApplicationRequest<SearchPage>
 {
     public RequestAccess Access => new(RequiresActiveMembership: true, RequiresHumanIdentity: true);
     public override string ToString() => nameof(SearchQuery);
 }
 
 public sealed record SearchHit(string Kind, Guid Id, string Label);
-public sealed record SearchPage(IReadOnlyList<SearchHit> Items, long Total, string? NextCursor);
+public sealed record SearchPage(IReadOnlyList<SearchHit> Items, long? Total, string? NextCursor);
 
 public sealed class SearchValidator : AbstractValidator<SearchQuery>
 {
@@ -51,18 +51,18 @@ public sealed class SearchHandler(ICurrentUser user, ITenantContext tenant, IUse
         var protector = protection.CreateProtector("Search.CustomerThenContact.v1", Convert.ToHexString(binding));
         var position = query.Cursor is null ? null : Decode(protector, query.Cursor);
         var hits = new List<SearchHit>(query.Limit + 1);
-        long total = 0;
-        if (current.Permissions.Contains(CustomerReferences.ReadPermission))
+        long? total = query.IncludeTotal ? 0 : null;
+        if ((query.IncludeTotal || position?.Kind != "Contact") && current.Permissions.Contains(CustomerReferences.ReadPermission))
         {
             var take = position?.Kind == "Contact" ? 0 : query.Limit + 1;
-            var page = await customers.FindAsync(term, position?.Id, take, token);
+            var page = await customers.FindAsync(term, position?.Id, take, token, query.IncludeTotal);
             total = page.Total;
             hits.AddRange(page.Items.Select(row => new SearchHit("Customer", row.Id, row.Label)));
         }
-        if (current.Permissions.Contains(ContactReferences.ReadPermission))
+        if ((query.IncludeTotal || hits.Count <= query.Limit) && current.Permissions.Contains(ContactReferences.ReadPermission))
         {
             var after = position?.Kind == "Contact" ? position.Id : (Guid?)null;
-            var page = await contacts.FindAsync(term, after, query.Limit + 1 - hits.Count, token);
+            var page = await contacts.FindAsync(term, after, query.Limit + 1 - hits.Count, token, query.IncludeTotal);
             total = checked(total + page.Total);
             hits.AddRange(page.Items.Select(row => new SearchHit("Contact", row.Id, row.Label)));
         }
