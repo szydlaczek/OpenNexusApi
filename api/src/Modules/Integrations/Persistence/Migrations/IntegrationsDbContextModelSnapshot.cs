@@ -74,6 +74,7 @@ namespace OpenNexus.Modules.Integrations.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset?>("LeaseUntil")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("Reference")
@@ -329,6 +330,33 @@ namespace OpenNexus.Modules.Integrations.Persistence.Migrations
                             t.HasCheckConstraint("CK_subscriptions_tenant", "\"TenantId\" <> '00000000-0000-0000-0000-000000000000'::uuid");
 
                             t.HasCheckConstraint("CK_subscriptions_versions", "\"Version\" > 0 AND \"SecretVersion\" > 0");
+                        });
+                });
+
+            modelBuilder.Entity("OpenNexus.Modules.Integrations.Persistence.IntegrationsDbContext+JobCheckpoint", b =>
+                {
+                    b.Property<bool>("Singleton")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("AfterTenant")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Singleton");
+
+                    b.ToTable("job_checkpoint", "integrations", t =>
+                        {
+                            t.HasCheckConstraint("CK_job_checkpoint_singleton", "\"Singleton\"");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Singleton = true,
+                            AfterTenant = new Guid("00000000-0000-0000-0000-000000000000"),
+                            Revision = 0L
                         });
                 });
 

@@ -1,6 +1,6 @@
 # INT-03: Durable integration jobs
 
-Status: partial — enqueue, claim, bounded transactional probe attempts, cancellation, user access checks, AC-07 regression coverage, explicit single-page dispatch, abandoned-lease backoff and explicit renewal
+Status: partial — enqueue, claim, bounded transactional probe attempts, cancellation, user access checks, AC-07 regression coverage, single-page dispatch with a durable cursor, abandoned-lease backoff and explicit renewal
 
 Owner: Integrations module
 
@@ -65,7 +65,7 @@ A revocation visible to either check prevents a committed effect. The Directory 
 
 Only Integrations infrastructure may call the internal `ReadDueJobTenantsAsync` on a dedicated context without a tenant, request user or audit actor. Each call samples UTC once. The caller requests 1–64 tenants. PostgreSQL returns at most that many distinct nonempty tenant UUIDs in ascending order after an exclusive cursor. The query matches the claim and recovery predicates for both supported probe kinds and version, including expired final attempts that require closure. It projects no job data, takes no row locks and creates no events.
 
-Start at the empty UUID. Carry the last returned UUID across calls, even if a claim fails. Restart at the beginning after reaching the end. The explicit dispatcher gives each tenant one claim opportunity per pass. A busy first tenant cannot occupy multiple slots or monopolize subsequent pages. Newly eligible tenants behind the cursor wait for the next pass. Pages are independent snapshots. A route grants no authority and reserves no work. Create a fresh immutable tenant scope and recheck eligibility through `ClaimAsync` before any execution. Existing user access checks still apply.
+Start at the empty UUID. Carry the last returned UUID across calls, even if a claim fails. Restart at the beginning after reaching the end. A single dispatcher following the cursor gives each tenant one claim opportunity per uninterrupted pass. A busy first tenant cannot occupy multiple slots or monopolize subsequent pages. Newly eligible tenants behind the cursor wait for the next pass. Pages are independent snapshots. A route grants no authority and reserves no work. Create a fresh immutable tenant scope and recheck eligibility through `ClaimAsync` before any execution. Existing user access checks still apply.
 
 The existing B-trees on (TenantId, State, AvailableAt, Id) and (TenantId, State, LeaseUntil, Id) support the UUID range and ordering. PostgreSQL can stream ordered matches through Unique and Limit, or choose a scan and sort. The limit bounds output, not rows examined. Sparse queues and tenants with many historical rows may require substantial filtering. An isolated PostgreSQL 17 EXPLAIN ANALYZE on a simplified table with these two indexes, 100,000 synthetic rows and 5,000 tenants used the availability index, filtering out 1,134 rows to return 64 tenants. This is one example. Measure representative plans before adding a partial index or enabling polling.
 
@@ -77,9 +77,17 @@ Internal `IntegrationJobDispatcher.DispatchAsync(after, limit, stopping)` reads 
 
 Each call tries at most one claim and one local attempt per tenant, up to the requested 1–64 tenants. It does not refill a slot after a missed claim, cancellation, exhausted lease or failed attempt. The limit bounds visits, not elapsed time. Each attempt retains the cooperative timeout. No batch transaction spans tenants.
 
-`LastVisited` advances even on an empty claim. An empty page preserves the input cursor. `EndOfPass` means the page was short, so an exactly full final page requires one more read. Start a new pass at the empty UUID only after the end. Shutdown and unexpected exceptions propagate without returning a new cursor. Resume from the previous completed page or start over if the cursor was lost. Committed work survives, and an interrupted claim can be recovered after expiry. Repeated interruptions can delay later tenants. Durable cursor storage and automatic recovery are deferred.
+`LastVisited` advances even on an empty claim. An empty page preserves the input cursor. `EndOfPass` means the page was short, so an exactly full final page requires one more read. Start a new pass at the empty UUID only after the end. Shutdown and unexpected exceptions propagate without returning a new cursor. Resume from the previous completed page or start over if the cursor was lost. Committed work survives, and an interrupted claim can be recovered after expiry. Repeated interruptions can delay later tenants.
 
-[Dispatch tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobDispatchTests.cs) cover a busy tenant, cancellation between discovery and claim, grant revocation during backoff, full and short pages, HTTP rejection and rollback on shutdown. Another tenant completes in the same page that schedules recovery.
+### Durable page checkpoint
+
+`IntegrationJobDispatcher.DispatchNextAsync(limit, stopping)` is the explicit durable entry point. It reads one shared checkpoint, invokes the existing bounded page with that exclusive cursor, then conditionally saves LastVisited for a full page or the empty UUID for a short or empty page. An exactly full last page needs another call to observe the end. A successful call returns the visited page. A version conflict returns null without retry. The next call always reads the database again. The lower-level stateless DispatchAsync does not change this checkpoint.
+
+The durable entry point rejects ambient transactions and HTTP requests. Only dedicated background contexts without a tenant, request user or audit actor can read or advance the checkpoint. A plain read takes no row lock. Only the final conditional UPDATE locks the singleton until its statement commits. No checkpoint transaction or connection spans a visit. A monotonic revision changes even on reset to the same UUID. Two independent callers may visit overlapping snapshots and claim different jobs for one tenant. The one-visit limit applies per invocation. Only one completed page can publish progress from a given revision. A stale result cannot overwrite a later pass.
+
+An exception or shutdown before publishing leaves that invocation without progress. A restart reads the last committed cursor and reroutes current work. Completed jobs keep their receipts, unfinished leases use normal expiry recovery and unvisited eligible tenants remain discoverable. A lost response during the final write can mean it committed, so reread instead of guessing. The cursor is a fairness hint, never proof of job completion. Earlier tenants becoming eligible again wait for wraparound.
+
+[Dispatch tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobDispatchTests.cs) cover a busy tenant, cancellation between discovery and claim, grant revocation during backoff, full and short pages, HTTP rejection and rollback on shutdown. Another tenant completes in the same page that schedules recovery. Fresh dispatcher instances resume after a partially completed page interrupted by shutdown or an unexpected exception. A paused caller loses its conditional update after a second caller advances and resets the cursor.
 
 ## Target contracts and lifecycle
 
@@ -121,6 +129,8 @@ Migration `20261213211139_UserProbeActor` adds nullable `ActorIssuer` and `Actor
 
 Migration `20261214064753_AbandonedLeaseBackoff` widens only `CK_jobs_lease` to allow Pending with `LeaseExpired` after one or two attempts. Both directions replace and validate the constraint under a table lock in a transaction. No rows are rewritten. Stop old claimers before switching versions because they can replace expired leases immediately. Apply the migration before enabling new claimers. Stop writers before downgrade. Pending lease-expiry retries block downgrade transactionally. Preserve the deadline and reason and use a forward fix in that case.
 
+Migration `20261214070754_JobDispatchCheckpoint` creates and seeds only `integrations.job_checkpoint`. Its single true primary key, exclusive tenant UUID and bigint revision are infrastructure metadata. No identity, job token, payload or key is copied. Checkpoint writes create no business audit or Outbox event. Stop and drain all dispatchers before downgrade. The downgrade locks the checkpoint table and refuses a nonempty cursor transactionally. At a pass boundary it drops only that table. EF commits each migration separately. A later refusal by an older migration can leave the checkpoint table removed. Check migration history and reapply before resuming dispatch. Reapplication starts at the empty UUID and revision zero. No old dispatcher may remain in flight across this reset. Jobs, receipts and subscriptions survive.
+
 [Queue tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobTests.cs) cover AC-01 availability across fresh scopes, enqueue rollback and AC-02. [Probe tests](../tests/OpenNexusApi.Tests/Integration/ProbeJobCompletionTests.cs) cover AC-03 including lease replacement, concurrent completion, failure after the local write, expiry before commit and receipt isolation. [Domain tests](../tests/OpenNexusApi.Tests/Unit/IntegrationJobDomainTests.cs) cover expiry precision and terminal state. [Attempt tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobAttemptTests.cs) cover AC-04 for the local probe, including late returns, shutdown, contention and exhausted claims. [Cancellation tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobCancellationTests.cs) cover AC-05 for the local probe, including both commit orderings, missed signals and shutdown. [User probe tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobAccessTests.cs) cover AC-06 through signed Wolverine calls and direct background execution, including revocation before and during the effect.
 
 ### AC-07 evidence and limits
@@ -131,6 +141,6 @@ The job retains the data needed for execution and the restricted creation audit 
 
 ### Remaining INT-03 work
 
-- Define worker scheduling and cursor persistence across restarts. Recovery currently requires another explicit call.
+- Define worker scheduling, including idle polling and handling competing callers. Recovery currently requires another explicit call.
 - Cooperative cancellation signals currently stay in process. Other processes rely on the durable cancellation check.
 - The effect and user permission are test-only. Any production handler needs its own authorization and any remote effect needs a separate idempotency contract. Generic job HTTP ingress remains out of scope.

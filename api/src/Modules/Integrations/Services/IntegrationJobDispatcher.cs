@@ -14,20 +14,36 @@ internal sealed class IntegrationJobDispatcher(IServiceScopeFactory scopes, Time
 {
     private sealed record Scope(Guid? TenantId) : ITenantContext;
 
+    // A null result means a concurrent dispatcher already advanced this revision.
+    internal async Task<DispatchPage?> DispatchNextAsync(int limit, CancellationToken stopping = default)
+    {
+        stopping.ThrowIfCancellationRequested();
+        if (System.Transactions.Transaction.Current is not null)
+            throw new InvalidOperationException("Checkpointed dispatch requires independent transactions.");
+
+        var checkpoint = await WithRoutingAsync(db => db.ReadCheckpointAsync(stopping));
+        var page = await DispatchAsync(checkpoint.AfterTenant, limit, stopping);
+        stopping.ThrowIfCancellationRequested();
+        var after = page.EndOfPass ? Guid.Empty : page.LastVisited;
+        var advanced = await WithRoutingAsync(db => db.TryAdvanceCheckpointAsync(checkpoint.Revision, after, stopping));
+        return advanced ? page : null;
+    }
+
+    private async Task<T> WithRoutingAsync<T>(Func<IntegrationsDbContext, Task<T>> operation)
+    {
+        await using var routing = scopes.CreateAsyncScope();
+        var services = routing.ServiceProvider;
+        if (services.GetRequiredService<IHttpContextAccessor>().HttpContext is not null)
+            throw new InvalidOperationException("Job dispatch requires a background context.");
+        var options = services.GetRequiredService<DbContextOptions<IntegrationsDbContext>>();
+        await using var db = new IntegrationsDbContext(options, new Scope(null));
+        return await operation(db);
+    }
+
     internal async Task<DispatchPage> DispatchAsync(Guid after, int limit, CancellationToken stopping = default)
     {
         stopping.ThrowIfCancellationRequested();
-        Guid[] tenants;
-        await using (var routing = scopes.CreateAsyncScope())
-        {
-            var services = routing.ServiceProvider;
-            if (services.GetRequiredService<IHttpContextAccessor>().HttpContext is not null)
-                throw new InvalidOperationException("Job dispatch requires a background context.");
-            var options = services.GetRequiredService<DbContextOptions<IntegrationsDbContext>>();
-            await using var reader = new IntegrationsDbContext(options, new Scope(null));
-            tenants = await reader.ReadDueJobTenantsAsync(clock, after, limit, stopping);
-        }
-
+        var tenants = await WithRoutingAsync(db => db.ReadDueJobTenantsAsync(clock, after, limit, stopping));
         var last = after;
         foreach (var id in tenants)
         {
