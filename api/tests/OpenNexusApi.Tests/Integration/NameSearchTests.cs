@@ -35,7 +35,10 @@ public sealed class NameSearchTests(NameSearchFixture fixture, ITestOutputHelper
 {
     private static readonly string[] Grants = ["customers.read", "contacts.read", "customers.create", "contacts.create"];
 
-    private async Task<T> Invoke<T>(HttpClient client, Func<IServiceProvider, Task<T>> run)
+    private Task<T> Invoke<T>(HttpClient client, Func<IServiceProvider, Task<T>> run) =>
+        InvokeSigned(fixture, client, run);
+
+    internal static async Task<T> InvokeSigned<T>(ApiFixture fixture, HttpClient client, Func<IServiceProvider, Task<T>> run)
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var services = scope.ServiceProvider;
