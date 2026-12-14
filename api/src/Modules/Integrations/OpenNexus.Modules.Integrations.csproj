@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="OpenNexusApi.Tests" />
     <Compile Remove="Domain/**/*.cs" />
     <ProjectReference Include="Domain/OpenNexus.Modules.Integrations.Domain.csproj" />
     <ProjectReference Include="../../Platform/OpenNexus.Platform.Application/OpenNexus.Platform.Application.csproj" />
