@@ -38,7 +38,9 @@ public sealed partial class IntegrationJobAccessTests(UserProbeFixture fixture) 
     private DbContextOptions<IntegrationsDbContext> Options =>
         new DbContextOptionsBuilder<IntegrationsDbContext>().UseNpgsql(fixture.ConnectionString).Options;
 
-    private async Task<Guid> Enqueue(HttpClient client, EnqueueUserProbeCommand request)
+    private Task<Guid> Enqueue(HttpClient client, EnqueueUserProbeCommand request) => Enqueue(fixture, client, request);
+
+    internal static async Task<Guid> Enqueue(ApiFixture fixture, HttpClient client, EnqueueUserProbeCommand request)
     {
         using var scope = fixture.Factory.Services.CreateScope();
         var services = scope.ServiceProvider;
