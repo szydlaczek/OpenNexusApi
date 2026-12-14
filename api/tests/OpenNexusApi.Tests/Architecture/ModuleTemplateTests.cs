@@ -1,0 +1,77 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Xml.Linq;
+using OpenNexus.Platform.Core.Modules;
+
+namespace OpenNexusApi.Tests.Architecture;
+
+public sealed class ModuleTemplateTests
+{
+    [Fact]
+    public async Task Local_template_builds_an_isolated_module_with_a_kernel_only_domain()
+    {
+        var api = new DirectoryInfo(AppContext.BaseDirectory);
+        while (api != null && !File.Exists(Path.Combine(api.FullName, "OpenNexusApi.slnx"))) api = api.Parent;
+        Assert.NotNull(api);
+        var root = Directory.CreateTempSubdirectory("opennexus-template-").FullName;
+        try
+        {
+            // Mirror only build settings and the two required Platform projects. Never reference the host.
+            foreach (var file in new[] { "global.json", "Directory.Build.props", "Directory.Packages.props" })
+                File.Copy(Path.Combine(api.FullName, file), Path.Combine(root, file));
+            foreach (var project in new[] { "OpenNexus.Platform.Core", "OpenNexus.Platform.Domain" })
+            foreach (var file in Directory.EnumerateFiles(Path.Combine(api.FullName, "src", "Platform", project), "*", SearchOption.AllDirectories))
+            {
+                var relative = Path.GetRelativePath(api.FullName, file);
+                if (relative.Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj")) continue;
+                var target = Path.Combine(root, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(file, target);
+            }
+
+            await Dotnet(root, "new", "install", Path.Combine(api.FullName, "templates", "crm-module"));
+            var invalid = Directory.CreateDirectory(Path.Combine(root, "invalid")).FullName;
+            foreach (var name in new[] { "9Invalid", "Bad.Name", "bad-name", "NUL", "CUSTOMERS", new string('A', 49) })
+            {
+                await Dotnet(root, "new", "crm-module", "-n", name, "-o", invalid);
+                Assert.Empty(Directory.EnumerateFileSystemEntries(invalid));
+            }
+
+            var module = Path.Combine(root, "src", "Modules", "StockItems2");
+            await Dotnet(root, "new", "crm-module", "-n", "StockItems2", "-o", module);
+            const string assembly = "OpenNexus.Modules.StockItems2";
+            var projectFile = Path.Combine(module, assembly + ".csproj");
+            var domain = XDocument.Load(Path.Combine(module, "Domain", assembly + ".Domain.csproj"));
+            Assert.Equal("../../../Platform/OpenNexus.Platform.Domain/OpenNexus.Platform.Domain.csproj",
+                Assert.Single(domain.Descendants("ProjectReference")).Attribute("Include")?.Value);
+            Assert.Empty(domain.Descendants("PackageReference"));
+            Assert.Empty(domain.Descendants("FrameworkReference"));
+            Assert.Equal("Domain/**/*.cs", Assert.Single(XDocument.Load(projectFile).Descendants("Compile")).Attribute("Remove")?.Value);
+            await Dotnet(root, "build", projectFile, "-c", "Release", "--disable-build-servers");
+            var dll = Path.Combine(module, "bin", "Release", "net10.0", assembly + ".dll");
+            var type = Assert.Single(Assembly.Load(await File.ReadAllBytesAsync(dll)).GetExportedTypes());
+            Assert.Equal(assembly + ".StockItems2Module", type.FullName);
+            Assert.Equal("stockitems2", Assert.IsAssignableFrom<IModule>(Activator.CreateInstance(type)).Id);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    private static async Task Dotnet(string root, params string[] args)
+    {
+        var start = new ProcessStartInfo("dotnet")
+        {
+            WorkingDirectory = root, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        foreach (var arg in args) start.ArgumentList.Add(arg);
+        foreach (var key in new[] { "DOTNET_CLI_HOME", "HOME", "USERPROFILE" }) start.Environment[key] = root;
+        start.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
+        start.Environment["NUGET_PACKAGES"] = Path.Combine(root, "packages");
+        using var process = Process.Start(start)!;
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        try { await process.WaitForExitAsync(timeout.Token); }
+        catch (OperationCanceledException) { process.Kill(entireProcessTree: true); throw; }
+        Assert.True(process.ExitCode == 0, await stdout + await stderr);
+    }
+}
