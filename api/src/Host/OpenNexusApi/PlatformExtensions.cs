@@ -39,6 +39,7 @@ internal static class PlatformExtensions
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapOperations();
+        SearchEndpoint.Map(app);
         app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
         app.MapHealthChecks("/health/ready", new HealthCheckOptions
         {
