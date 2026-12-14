@@ -18,12 +18,41 @@ public sealed class IntegrationsDbContext(DbContextOptions<IntegrationsDbContext
     internal bool HasRequestActor => currentUser?.Principal.Identities.Any(i => i.IsAuthenticated) == true ||
         jobActor?.Current is { Issuer: not null } or { Subject: not null };
     internal Guid JobTenantId => CurrentTenantId;
+    // Operational metadata only. No job, actor, business audit or source event belongs here.
+    private sealed class JobCheckpoint
+    {
+        public bool Singleton { get; set; } = true;
+        public Guid AfterTenant { get; set; }
+        public long Revision { get; set; }
+    }
+
+    private void RequireRoutingContext()
+    {
+        if (jobScope.TenantId is not null || currentUser is not null || jobActor is not null)
+            throw new InvalidOperationException("Job routing requires a dedicated background context.");
+    }
+
+    internal async Task<(Guid AfterTenant, long Revision)> ReadCheckpointAsync(CancellationToken ct)
+    {
+        RequireRoutingContext();
+        var row = await Set<JobCheckpoint>().AsNoTracking().SingleAsync(ct);
+        return (row.AfterTenant, row.Revision);
+    }
+
+    internal async Task<bool> TryAdvanceCheckpointAsync(long revision, Guid afterTenant, CancellationToken ct)
+    {
+        RequireRoutingContext();
+        return await Set<JobCheckpoint>().Where(c => c.Revision == revision)
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(c => c.AfterTenant, afterTenant)
+                .SetProperty(c => c.Revision, c => c.Revision + 1), ct) == 1;
+    }
+
     // Infrastructure only. Keep this scalar projection aligned with IntegrationJobClaimer.
     internal async Task<Guid[]> ReadDueJobTenantsAsync(TimeProvider clock, Guid after, int limit,
         CancellationToken ct = default)
     {
-        if (jobScope.TenantId is not null || currentUser is not null || jobActor is not null)
-            throw new InvalidOperationException("Job routing requires a dedicated background context.");
+        RequireRoutingContext();
         if (limit is < 1 or > 64) throw new ArgumentOutOfRangeException(nameof(limit));
 
         var now = clock.GetUtcNow();
@@ -46,6 +75,11 @@ public sealed class IntegrationsDbContext(DbContextOptions<IntegrationsDbContext
     {
         base.OnModelCreating(model);
         model.HasDefaultSchema("integrations");
+        var checkpoint = model.Entity<JobCheckpoint>();
+        checkpoint.ToTable("job_checkpoint", t => t.HasCheckConstraint("CK_job_checkpoint_singleton", "\"Singleton\""));
+        checkpoint.HasKey(c => c.Singleton);
+        checkpoint.HasData(new JobCheckpoint());
+
         var job = Tenant(model.Entity<IntegrationJob>(), "jobs");
         job.Property(e => e.Kind).HasMaxLength(64).IsConcurrencyToken();
         job.Property(e => e.ActorIssuer).HasMaxLength(512).IsConcurrencyToken();

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using OpenNexus.Modules.Integrations.Domain;
+using OpenNexus.Modules.Integrations.Persistence;
 using OpenNexusApi.Tests.Infrastructure;
 
 namespace OpenNexusApi.Tests.Integration;
@@ -125,6 +126,9 @@ public sealed class IntegrationJobMigrationTests(ApiFixture fixture) : IClassFix
         Assert.Equal(existing, await Snapshot());
         Assert.Equal("subject", (await read.Jobs.AsNoTracking().SingleAsync(j => j.Id == userJob.Id)).ActorSubject);
 
+        // EF commits each downgrade separately. Exercise the backoff guard at its own schema version.
+        const string backoff = "20261214064753_AbandonedLeaseBackoff";
+        await migrator.MigrateAsync(backoff);
         userJob.Claim(now);
         Assert.True(userJob.RecoverExpiredLease(now.AddMinutes(1)));
         await read.SaveChangesAsync();
@@ -132,11 +136,34 @@ public sealed class IntegrationJobMigrationTests(ApiFixture fixture) : IClassFix
         var incompatible = await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync(actor));
         Assert.Equal(PostgresErrorCodes.CheckViolation, incompatible.SqlState);
         Assert.Equal("CK_jobs_lease", incompatible.ConstraintName);
-        Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+        Assert.Equal(backoff, (await db.Database.GetAppliedMigrationsAsync()).Last());
         Assert.Equal(delayed, await Snapshot());
         var retry = await read.Jobs.AsNoTracking().SingleAsync(j => j.Id == userJob.Id);
         Assert.Equal(JobFailure.LeaseExpired, retry.Failure);
         Assert.Equal(now.AddSeconds(65), retry.AvailableAt);
         Assert.Equal(job.Id, (await read.JobReceipts.AsNoTracking().SingleAsync()).JobId);
+
+        await db.Database.MigrateAsync();
+        Assert.Equal(delayed, await Snapshot());
+        await using var routing = new IntegrationsDbContext(new DbContextOptionsBuilder<IntegrationsDbContext>()
+            .UseNpgsql(fixture.ConnectionString).Options, new WebhookTenantScope(null));
+        Assert.Equal((Guid.Empty, 0L), await routing.ReadCheckpointAsync(default));
+        Assert.True(await routing.TryAdvanceCheckpointAsync(0, tenant, default));
+        var midPass = await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync(backoff));
+        Assert.Equal("CK_job_checkpoint_at_start", midPass.ConstraintName);
+        Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+        Assert.Equal((tenant, 1L), await routing.ReadCheckpointAsync(default));
+        Assert.True(await routing.TryAdvanceCheckpointAsync(1, Guid.Empty, default));
+        await migrator.MigrateAsync(backoff);
+        Assert.Equal(delayed, await Snapshot());
+        Assert.True(await db.Database.SqlQueryRaw<bool>(
+            """SELECT to_regclass('integrations.job_checkpoint') IS NULL AS "Value" """).SingleAsync());
+        await db.Database.MigrateAsync();
+        Assert.Equal((Guid.Empty, 0L), await routing.ReadCheckpointAsync(default));
+        Assert.Equal(delayed, await Snapshot());
+        var retained = await db.Jobs.AsNoTracking().SingleAsync(j => j.Id == userJob.Id);
+        Assert.Equal(JobFailure.LeaseExpired, retained.Failure);
+        Assert.Equal("subject", retained.ActorSubject);
+        Assert.Equal(job.Id, (await db.JobReceipts.AsNoTracking().SingleAsync()).JobId);
     }
 }

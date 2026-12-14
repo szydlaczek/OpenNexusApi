@@ -38,7 +38,11 @@ public sealed class IntegrationJobRoutingTests(ApiFixture fixture) : IClassFixtu
         await using var request = new IntegrationsDbContext(Options.Options, new Scope(null), currentUser: actor);
         await using var attributed = new IntegrationsDbContext(Options.Options, new Scope(null), actor);
         foreach (var db in new[] { scoped, request, attributed })
+        {
             await Assert.ThrowsAsync<InvalidOperationException>(() => db.ReadDueJobTenantsAsync(clock, Guid.Empty, 1));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => db.ReadCheckpointAsync(default));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => db.TryAdvanceCheckpointAsync(0, Guid.NewGuid(), default));
+        }
 
         await using var background = new IntegrationsDbContext(Options.Options, new Scope(null));
         foreach (var size in new[] { -1, 0, 65 })
