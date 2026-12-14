@@ -13,10 +13,29 @@ public sealed class IntegrationsDbContext(DbContextOptions<IntegrationsDbContext
     ICurrentUser? currentUser = null)
     : TenantDbContext(options, tenant, actor)
 {
+    private readonly ITenantContext jobScope = tenant;
     private readonly IAuditActor? jobActor = actor;
     internal bool HasRequestActor => currentUser?.Principal.Identities.Any(i => i.IsAuthenticated) == true ||
         jobActor?.Current is { Issuer: not null } or { Subject: not null };
     internal Guid JobTenantId => CurrentTenantId;
+    // Infrastructure only. Keep this scalar projection aligned with IntegrationJobClaimer.
+    internal async Task<Guid[]> ReadDueJobTenantsAsync(TimeProvider clock, Guid after, int limit,
+        CancellationToken ct = default)
+    {
+        if (jobScope.TenantId is not null || currentUser is not null || jobActor is not null)
+            throw new InvalidOperationException("Job routing requires a dedicated background context.");
+        if (limit is < 1 or > 64) throw new ArgumentOutOfRangeException(nameof(limit));
+
+        var now = clock.GetUtcNow();
+        return await Database.SqlQuery<Guid>($"""
+            SELECT DISTINCT "TenantId" FROM integrations.jobs
+            WHERE "TenantId" > {after} AND "Kind" IN ({IntegrationJob.ProbeKind}, {IntegrationJob.UserProbeKind})
+              AND "KindVersion" = {IntegrationJob.ProbeVersion} AND "AvailableAt" <= {now}
+              AND ("State" = 'Pending' OR ("State" = 'Running' AND "LeaseUntil" <= {now}))
+            ORDER BY "TenantId" LIMIT {limit}
+            """).ToArrayAsync(ct);
+    }
+
     public DbSet<IntegrationJob> Jobs => Set<IntegrationJob>();
     public DbSet<JobReceipt> JobReceipts => Set<JobReceipt>();
     public DbSet<WebhookSubscription> Subscriptions => Set<WebhookSubscription>();

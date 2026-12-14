@@ -1,6 +1,6 @@
 # INT-03: Durable integration jobs
 
-Status: partial — enqueue, claim, bounded transactional probe attempts, cancellation, user access checks and AC-07 regression coverage
+Status: partial — enqueue, claim, bounded transactional probe attempts, cancellation, user access checks, AC-07 regression coverage and bounded tenant routing
 
 Owner: Integrations module
 
@@ -50,6 +50,16 @@ Each user attempt checks active membership and the fixed permission through unca
 
 A revocation visible to either check prevents a committed effect. The Directory reads and the Integrations commit do not share a lock or snapshot. A change racing the final reads can take effect after the decision. A committed effect is never undone by a later revocation. These checks cover the test probe only. Future business effects need their own operation and record authorization.
 
+## Tenant routing for local jobs
+
+Only Integrations infrastructure may call the internal `ReadDueJobTenantsAsync` on a dedicated context without a tenant, request user or audit actor. Each call samples UTC once. The caller requests 1–64 tenants. PostgreSQL returns at most that many distinct nonempty tenant UUIDs in ascending order after an exclusive cursor. The query matches claim eligibility for both supported probe kinds and version, including expired final attempts that require closure. It projects no job data, takes no row locks and creates no events.
+
+Start at the empty UUID. Carry the last returned UUID across calls, even if a claim fails. Restart at the beginning after reaching the end. A future dispatcher should give each tenant one claim opportunity per pass. A busy first tenant cannot occupy multiple slots or monopolize subsequent pages. Newly eligible tenants behind the cursor wait for the next pass. Pages are independent snapshots. A route grants no authority and reserves no work. Create a fresh immutable tenant scope and recheck eligibility through `ClaimAsync` before any execution. Existing user access checks still apply.
+
+The existing B-trees on (TenantId, State, AvailableAt, Id) and (TenantId, State, LeaseUntil, Id) support the UUID range and ordering. PostgreSQL can stream ordered matches through Unique and Limit, or choose a scan and sort. The limit bounds output, not rows examined. Sparse queues and tenants with many historical rows may require substantial filtering. An isolated PostgreSQL 17 EXPLAIN ANALYZE on a simplified table with these two indexes, 100,000 synthetic rows and 5,000 tenants used the availability index, filtering out 1,134 rows to return 64 tenants. This is one example. Measure representative plans before adding a partial index or enabling polling.
+
+[Routing tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobRoutingTests.cs) inspect the database result shape, page boundaries, duplicate work, terminal and future jobs, lease expiry at the exact boundary, scope rejection and unchanged audit and Outbox counts. They exercise cancellation after discovery, replacement and exhausted-lease closure through separate scoped calls.
+
 ## Target contracts and lifecycle
 
 - Producers call a typed, in-process enqueue contract for a registered, versioned job kind. Persistence records a generated job ID, the trusted tenant, kind/version, a bounded typed payload or reference, idempotency key and availability time. Never infer tenant or actor from a job payload or broker headers. Resolve tenant through the already-authorized caller or a canonical persisted source record.
@@ -98,6 +108,6 @@ The job retains the data needed for execution and the restricted creation audit 
 
 ### Remaining INT-03 work
 
-- Define bounded tenant routing from trusted persisted metadata and dispatch in fresh tenant scopes. Recovery currently requires an explicit claim after restart.
+- Connect the routing pages to a bounded dispatcher in fresh tenant scopes and define how the worker retains its cursor across passes and restarts. Recovery currently requires an explicit claim after restart.
 - Address lease renewal and backoff for abandoned leases. Cooperative cancellation signals currently stay in process. Other processes rely on the durable cancellation check.
 - The effect and user permission are test-only. Any production handler needs its own authorization and any remote effect needs a separate idempotency contract. Generic job HTTP ingress remains out of scope.
