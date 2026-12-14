@@ -1,6 +1,6 @@
 # INT-03: Durable integration jobs
 
-Status: partial — enqueue, claim, bounded transactional probe attempts, cancellation, user access checks, AC-07 regression coverage, explicit single-page dispatch and abandoned-lease backoff
+Status: partial — enqueue, claim, bounded transactional probe attempts, cancellation, user access checks, AC-07 regression coverage, explicit single-page dispatch, abandoned-lease backoff and explicit renewal
 
 Owner: Integrations module
 
@@ -14,13 +14,23 @@ Trusted Integrations code calls scoped `IntegrationJobQueue.EnqueueAsync(ProbeJo
 
 Enqueue uses the current Integrations transaction or starts its own. Under PostgreSQL READ COMMITTED a transaction advisory lock serializes producers for a tenant, kind and normalized key before lookup. A unique index independently protects that tuple. Enqueue calls SaveChanges on the owning context, including any staged changes. Use an explicit transaction for a larger unit of work. Job changes, audit metadata and source Outbox records commit or roll back together.
 
-`IntegrationJobClaimer.ClaimAsync` snapshots the trusted scope into a fresh context. It locks at most one due row for that tenant with SKIP LOCKED. Only due Pending jobs can receive a lease. Expired Running jobs are eligible for recovery only. A successful claim commits Running, increments attempts and issues a new one-minute lease. The token is an EF concurrency predicate. Availability and expiry round up to UTC microsecond precision. Every lease counts toward the budget, including an abandoned one.
+`IntegrationJobClaimer.ClaimAsync` snapshots the trusted scope into a fresh context. It locks at most one due row for that tenant with SKIP LOCKED. Only due Pending jobs can receive a lease. Expired Running jobs are eligible for recovery only. A successful claim commits Running, increments attempts and issues a new one-minute lease. The token and expiry are EF concurrency predicates. Availability and expiry round up to UTC microsecond precision. Every lease counts toward the budget, including an abandoned one.
+
+### Explicit lease renewal
+
+Trusted infrastructure constructs `IntegrationJobLeaseRenewal` with a required tenant captured once. `TryRenewAsync(jobId, token)` returns the new UTC expiry or null. Empty identifiers, missing or foreign rows, unsupported kinds or versions, wrong tokens, non-Running states and expired leases all return null. No HTTP, heartbeat or automatic invocation is included.
+
+The operation takes only the tenant/job row lock. It samples TimeProvider after acquiring the lock and requires a live token with **now strictly before the old expiry**. The candidate expiry is **now plus one minute**, rounded up to the next PostgreSQL microsecond when needed. Only a strict increase is saved. Equal timestamps and backward clock movement cannot stack extensions or shorten a lease. Repeated explicit calls can keep a lease alive, but each call extends the horizon only to one minute from its own sample. The 15-second attempt timer is independent and never resets.
+
+The original expiry must still be in the future at the final clock check after saving and before commit. Otherwise renewal rolls back along with its audit and Outbox entries. Renewal never takes the effect advisory lock. Cancellation and finalization serialize on the row, and recovery skips a locked row. A committed cancellation, completion or recovery prevents later renewal. A successful renewal keeps the token, attempts and state unchanged. Stale EF updates must match the previous expiry even when the token is unchanged. No effect, receipt or access grant is issued.
+
+[Renewal tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobRenewalTests.cs) cover tenant and token rejection, concurrent renewal, stale EF recovery, expiry while blocked in PostgreSQL, pre-commit rollback, cancellation and the independent attempt timer. Routing uses the updated expiry. The original JobLease is a snapshot. Callers must use the returned deadline. Adding LeaseUntil to the EF update predicate requires no schema change.
 
 ### Local probe completion
 
 Trusted code calls `ProbeJobCompletion.TryCompleteAsync(jobId, token)` with a scoped tenant. It serializes duplicate executions of one lease with a transaction advisory lock and reads the tenant/job, kind, version and live lease without tracking. After the local effect it locks the row with FOR UPDATE and checks the committed state, token and time again. A missing or foreign job, wrong token, expired lease (including equality) or non-Running state returns false. Only the stored reference reaches the local effect. The sole `ILocalProbeEffect` implementation lives in tests and writes a row in a disposable PostgreSQL database. No production effect or worker is registered.
 
-The effect, unique tenant/job receipt, terminal Succeeded state, audit and source Outbox share one transaction. Success clears both lease fields. The receipt stores only IDs and timestamps. The final clock check immediately before commit rolls back all writes if the lease elapsed during the effect or save. Only finalization holds the row lock through commit. A replacement lease invalidates stale work. Exceptions unwind the effect transaction before failure handling. A subsequent attempt after a successful commit returns false without invoking the effect. This guarantee applies only to writes inside that transaction.
+The effect, unique tenant/job receipt, terminal Succeeded state, audit and source Outbox share one transaction. Success clears both lease fields. The receipt stores only IDs and timestamps. The final clock check immediately before commit rolls back all writes if the lease elapsed during the effect or save. The effect takes the row lock only for finalization. A replacement lease invalidates stale work. Exceptions unwind the effect transaction before failure handling. A subsequent attempt after a successful commit returns false without invoking the effect. This guarantee applies only to writes inside that transaction.
 
 ### Bounded local attempts (AC-04)
 
@@ -122,5 +132,5 @@ The job retains the data needed for execution and the restricted creation audit 
 ### Remaining INT-03 work
 
 - Define worker scheduling and cursor persistence across restarts. Recovery currently requires another explicit call.
-- Address lease renewal. Cooperative cancellation signals currently stay in process. Other processes rely on the durable cancellation check.
+- Cooperative cancellation signals currently stay in process. Other processes rely on the durable cancellation check.
 - The effect and user permission are test-only. Any production handler needs its own authorization and any remote effect needs a separate idempotency contract. Generic job HTTP ingress remains out of scope.

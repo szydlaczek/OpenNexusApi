@@ -59,6 +59,7 @@ public sealed class IntegrationsDbContext(DbContextOptions<IntegrationsDbContext
         job.Property(e => e.State).HasConversion<string>().HasMaxLength(16).IsConcurrencyToken();
         job.Property(e => e.Failure).HasConversion<string>().HasMaxLength(16);
         job.Property(e => e.LeaseToken).IsConcurrencyToken();
+        job.Property(e => e.LeaseUntil).IsConcurrencyToken();
         job.HasIndex(e => new { e.TenantId, e.Kind, e.IdempotencyKey }).IsUnique();
         job.HasIndex(e => new { e.TenantId, e.State, e.AvailableAt, e.Id });
         job.HasIndex(e => new { e.TenantId, e.State, e.LeaseUntil, e.Id });

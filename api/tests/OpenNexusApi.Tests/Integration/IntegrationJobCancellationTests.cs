@@ -162,7 +162,9 @@ public sealed partial class IntegrationJobTests
         var run = runner.RunAttemptAsync(lease.JobId, lease.Token);
         await gate.Locked.Task.WaitAsync(Guard);
         var cancel = Cancel(tenant, lease.JobId);
+        var renewal = Renewal(tenant, new Clock(Due.AddSeconds(1))).TryRenewAsync(lease.JobId, lease.Token);
         gate.Release.SetResult();
+        Assert.Null(await renewal.WaitAsync(Guard));
         Assert.Equal(AttemptOutcome.Succeeded, await run.WaitAsync(Guard));
         Assert.Equal(JobState.Succeeded, await cancel.WaitAsync(Guard));
         await using var db = fixture.IntegrationsContext(tenant);
