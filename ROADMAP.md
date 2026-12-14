@@ -12,6 +12,8 @@ This is the shared, living plan for this repository. Read it before planning wor
 
 **SEARCH-01 is partial.** An [internal prototype](api/specs/cross-module-search.md#internal-prototype) searches Customer and Contact names. The [signed comparison](api/specs/cross-module-search.md#signed-navigation-comparison) covers navigation with and without exact totals. Review navigation needs, label visibility and client eligibility before expanding scope.
 
+**GEN-01 is partial.** The [local module template](api/specs/module-template.md) creates a buildable module and Domain in isolation. Registration and feature generation remain separate.
+
 Directory's tenants, profiles, memberships, roles, current database permissions and access-revocation tests already exist. Do not recreate that MVP when the user asks to continue Directory work.
 
 ## Status and update rules
@@ -36,7 +38,7 @@ Keep this roadmap and future additions in English. Update it for each relevant i
 | 4. Audit & reliable events | Done — MVP | Append-only audit metadata, transactional source Outbox, PostgreSQL-backed Wolverine inbox/outbox, RabbitMQ, retry, deduplication and replay; Directory and Customers optimistic versions complete | Before/after values and delivery monitoring/retention are AUD-02/AUD-03 extensions |
 | 5. Sales | Done — MVP | Pipelines, stages, opportunities, values/customer/primary-contact links; additionally quotes, orders and idempotent conversion | Catalog pricing, payments, fulfillment, invoices and automation are SAL-03 extensions |
 | 6. Integrations & search | Partial | Tenant API keys; signed outbound webhooks with durable retries/replay; job enqueue, leasing and local probe cancellation; reliable events/background workers; Redis provisioned | Production job worker, broader search and application Redis caching |
-| 7. Module generators | Partial | English project skills and architecture tests are available | Actual project/module/feature templates and generators |
+| 7. Module generators | Partial | English project skills, architecture tests and a [local module template](api/specs/module-template.md) | Feature and persistence generation, broader consistency checks |
 
 ## Completed implementation baseline
 
@@ -59,7 +61,7 @@ Last verified application baseline: INT-02 (this change), 2026-12-13. Full Relea
 
 ## Next implementation queue
 
-The foundation queue, INT-01 and INT-02 are complete. INT-03 awaits a business operation, owner and record policy. SEARCH-01 has an internal two-source query. Entity-level capability discovery does not imply a per-record action engine, frontend, integrations, public search or generators are already implemented.
+The foundation queue, INT-01 and INT-02 are complete. INT-03 awaits a business operation, owner and record policy. SEARCH-01 has an internal two-source query. Entity-level capability discovery does not imply a per-record action engine, frontend, integrations, public search or full feature generators are already implemented.
 
 ## Integrations, search and generators
 
@@ -70,8 +72,8 @@ The completed API-key and webhook foundations are listed above. The queue tracks
 | INT-03 | Partial | Typed probe enqueue, tenant-scoped idempotency, leased claim and atomic test effect with a durable receipt. Local attempts have bounded retries, timeouts and durable tenant cancellation. A separate human probe checks current Directory access. AC-07 verifies local log privacy and event filtering. Single-page dispatch visits each routed tenant once. Abandoned leases retry after 5 or 10 seconds from recovery. Explicit renewal preserves the attempt deadline. Explicit dispatch resumes from a durable cursor. A test-only host runs sequential pages and rechecks human grants after restart. Production use awaits an operation-specific authorization policy and [readiness evidence](api/specs/integration-jobs.md#evidence-required-before-enabling-a-handler). No public API. |
 | SEARCH-01 | Partial | [Internal human-only name query](api/specs/cross-module-search.md) with independent Customer and Contact grants, protected cursor and optional exact counts. Activities, Sales, public access, machine eligibility and the need for exact totals remain open. |
 | CACHE-01 | Planned | [Application cache review](api/specs/application-cache.md) found no justified first entry. Revisit with a measured expensive tenant read, safe revision invalidation and an availability budget. |
-| GEN-01 | Planned | Versioned dotnet templates/generation for module + pure Domain, feature requests/handlers, permissions, metadata, persistence and tests. Generate a sample that builds and respects current DDD/Wolverine/audit conventions. |
-| GEN-02 | Planned | Extend existing architecture checks to generated output and consistency of newly scaffolded modules. Architecture tests already exist; this item covers generator-specific coverage. |
+| GEN-01 | Partial | [Local crm-module v1](api/specs/module-template.md) generates an empty module and pure Domain. Feature requests and handlers, permissions, metadata, persistence and test generation remain open. |
+| GEN-02 | Partial | [Module template smoke test](api/tests/OpenNexusApi.Tests/Architecture/ModuleTemplateTests.cs) covers initial project boundaries and a compiled sample. Broader generated artifact consistency checks remain open. |
 
 ## Further extensions
 
@@ -122,3 +124,4 @@ These are separate from closing the original MVP gaps and require their own agre
 | 2026-12-14 | SEARCH-01 partial — [synthetic count comparison](api/specs/cross-module-search.md#synthetic-count-comparison) | Release build and full PostgreSQL measurement passed at 10,000 and 100,000 generated rows per source per tenant. Confirm the client need for totals and a latency budget before load testing. No runtime changes. |
 | 2026-12-14 | SEARCH-01 partial — [navigation without counts](api/specs/cross-module-search.md#signed-navigation-comparison) | Clean Release build and 12 focused tests passed. Signed queries agreed on visible pages across ten synthetic cases. Navigation skipped count SQL and unnecessary source reads. Confirm client requirements before public exposure. |
 | 2026-12-14 | CACHE-01 planned — [candidate review](api/specs/application-cache.md) | Checked Redis provisioning, host startup, module discovery and Directory and Metadata access. Documentation only. Resume when a non-sensitive repeated read has a measured cost and an owner. |
+| 2026-12-14 | GEN-01 partial — [local module template v1](api/specs/module-template.md) | Clean Release solution and isolated StockItems2 builds. All five architecture tests passed, including CLI installation, rejected names and compiled module identity. Resume with a separately scoped feature template. |

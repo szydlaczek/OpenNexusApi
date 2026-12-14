@@ -42,7 +42,7 @@ Agent odczytuje wspólne konwencje i tylko potrzebne skille. Przy dodawaniu funk
 
 Brakujący mechanizm platformy musi być nazwany w specyfikacji. Przykładowo skill wyszukiwania nie oznacza gotowego `ISearchProvider`, a skill strony nie oznacza istniejącej aplikacji Angular. Agent najpierw sprawdza aktualny kod, a następnie realizuje wymagany zakres fundamentu lub dokumentuje zależność poza zakresem.
 
-Nie używamy jeszcze narzędzia OpenSpec ani własnych szablonów `dotnet new crm-*`. Dokumenty Markdown i istniejące projekty są bieżącym źródłem konwencji; ewentualne generatory wymagają osobnej implementacji.
+[GEN-01](module-template.md) udostępnia lokalny szablon `dotnet new crm-module` dla modułu i projektu Domain. Rejestracja, generowanie funkcji i OpenSpec pozostają poza tym zakresem.
 
 ## Kryteria akceptacji
 

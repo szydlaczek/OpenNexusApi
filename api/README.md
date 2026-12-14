@@ -6,6 +6,8 @@ For a feature overview, see the [repository README](../README.md). This guide co
 
 Read and maintain the shared [development roadmap](../ROADMAP.md) for current status, priorities and remaining work. Detailed feature contracts stay in specs.
 
+For an isolated module and Domain scaffold, see [GEN-01](specs/module-template.md). The template leaves the host and solution untouched.
+
 ## Application and domain boundaries
 
 - **Customers** owns customer records and their business rules.
