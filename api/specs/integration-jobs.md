@@ -147,8 +147,30 @@ Migration `20261214070754_JobDispatchCheckpoint` creates and seeds only `integra
 
 The job retains the data needed for execution and the restricted creation audit retains actor attribution and changed property names. Failure metadata uses only the codes listed above. [Event tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobEventTests.cs) follow a successful technical probe through three job changes and one receipt creation. Each audit record has a source Outbox row. Passing their IDs to the existing subscriber produces four Operations receipts and no webhook receipt or delivery. An eligible customer event reaches the same active subscription. No new message contract or migration is required.
 
-### Remaining INT-03 work
+## Readiness beyond the test host
 
-- Production scheduling, handler registration and operational policy remain open. The hosted scheduler is exercised only in a disposable test host.
-- Cooperative cancellation signals currently stay in process. Other processes rely on the durable cancellation check.
-- The effect and user permission are test-only. Any production handler needs its own authorization and any remote effect needs a separate idempotency contract. Generic job HTTP ingress remains out of scope.
+**INT-03 remains partial.** The [API module](../src/Modules/Integrations/IntegrationsModule.cs) registers queue services and a webhook worker. The [job worker](../src/Modules/Integrations/Services/IntegrationJobWorker.cs), probe effect and probe permission remain outside the normal host. The [dispatcher](../src/Modules/Integrations/Services/IntegrationJobDispatcher.cs) resolves one local probe effect. Routing, claim and the [actor constraint](../src/Modules/Integrations/Persistence/IntegrationsDbContext.cs) recognize only the two probe kinds. Registering a business effect against that interface could send existing probes to it. Keep probes isolated.
+
+The test host visits at most two tenants sequentially per page. It resumes from a revision-checked cursor. Three claims, a 15-second cooperative deadline and a one-minute lease bound the probe policy. A handler ignoring cancellation can still delay shutdown. The two worker warning codes do not establish operational monitoring. The tests exercise separate hosts in one process.
+
+### Evidence required before enabling a handler
+
+Apply these checks to each proposed kind and version in an isolated host with disposable PostgreSQL. AC-01 through AC-07 establish the probe baseline. Repeat the relevant cases through the proposed producer and worker.
+
+| Boundary | Required behavior and proof |
+| --- | --- |
+| Producer | Bind a trusted typed producer to a specific version, bounded input, authority and handler. Keep generic HTTP enqueue out of scope. Derive the tenant from verified scope or a canonical source. Exercise concurrent duplicates and conflicting payloads under the same tenant, kind and key. Reject forged routing or actor data and prove probes and unknown versions cannot reach the handler. |
+| Authority | For human work, authorize the typed Wolverine request and persist verified issuer and subject. In a fresh immutable tenant scope on every attempt, check [current Directory access](../src/Modules/Directory/Services/MembershipAccessReader.cs), operation permission and the actual target record before execution and again before local commit. Test foreign records, revocation, missing identity and Directory outage. None may commit an effect or receipt. Technical work needs explicit authority for that operation and tenant. A failed human check must never select it. |
+| Local commit | Keep the local effect, receipt, success, audit and Outbox in one PostgreSQL transaction with the [final lease and cancellation checks](../src/Modules/Integrations/Services/ProbeJobCompletion.cs). Interrupt before and after commit, race cancellation and replace the lease. Verify rollback or one committed effect per tenant/job, including replay after a lost response. |
+| Capacity and recovery | Set bounds for input size, page size, concurrency across replicas, attempt duration, lease, retry budget and polling delays. Load-test a busy tenant alongside a quiet one. Stop during a page and restart against the same database. Verify progress for both, bounded retry, no idle spin, no skipped unfinished work and no duplicate committed effect. |
+| Operations | Demonstrate detection of stalled progress, growing oldest-due age, exhausted attempts and checkpoint conflicts. Exercise stop, drain and recovery. Check synthetic markers across logs, traces and metrics. Use fixed outcomes and aggregate counts without identifiers, payloads, tokens, keys or exception details. Keep restricted audit evidence separate. |
+
+### Conditional requirements and open decisions
+
+- **Remote effects** require a separate contract before use. Never hold the local transaction across remote I/O. Demonstrate stable per-operation idempotency across attempts and reconciliation after the destination accepts a call but the response is lost. A local receipt cannot establish exactly-once remote delivery.
+- **Timing** depends on measured handler, lock and commit latency. If the attempt can outlast a safe lease margin, shorten or split the work, or prove bounded renewal stops on ownership loss and shutdown without extending the attempt deadline. The probe only supports explicit renewal. If cancellation must interrupt a different process promptly, test signalling between processes including missed signals. Retain the durable final check.
+- **Still undecided** are the business operation, owner, authority, target policy, acceptable revocation race, capacity limits, shutdown budget and alert thresholds. Directory and local commit do not share a snapshot. A stricter revocation guarantee needs a separate consistency design.
+
+### Smallest next step
+
+Extend the [host lifecycle tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobWorkerTests.cs), which seed technical probes, with the signed human path from the [dispatcher tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobDispatchTests.cs). Enqueue for two tenants, revoke one grant before starting a fresh test worker and verify only the authorized tenant gets one effect and receipt. Repeat after restart and retain the default-host exclusion check. This requires no business handler or production grant.
