@@ -1,6 +1,6 @@
 # INT-03: Durable integration jobs
 
-Status: partial — enqueue, claim, bounded transactional probe attempts, cancellation, user access checks, AC-07 regression coverage, single-page dispatch with a durable cursor, abandoned-lease backoff and explicit renewal
+Status: partial — enqueue, claim, bounded transactional probe attempts, cancellation, user access checks, AC-07 regression coverage, single-page dispatch with a durable cursor, abandoned-lease backoff, explicit renewal and a test-host worker
 
 Owner: Integrations module
 
@@ -34,7 +34,7 @@ The effect, unique tenant/job receipt, terminal Succeeded state, audit and sourc
 
 ### Bounded local attempts (AC-04)
 
-`ProbeJobCompletion.RunAttemptAsync(jobId, token, stopping)` executes one attempt. The existing boolean entry point delegates to it. No code polls for work or automatically invokes another attempt.
+`ProbeJobCompletion.RunAttemptAsync(jobId, token, stopping)` executes one attempt. The existing boolean entry point delegates to it. Only an explicitly composed test host polls for work.
 
 - At most **three claims** per job. Each attempt has a **15-second** deadline starting before the advisory lock, within the existing one-minute lease. A TimeProvider timer signals cancellation linked to host shutdown. The effect must cooperate. A late return is awaited so it cannot continue using a disposed context. Deadline checks before saving and committing prevent that return from committing writes. A handler that never returns can still hold its connection and lease-specific advisory lock. Cancellation and a replacement lease do not take that lock.
 - A local effect reports a known failure using `ProbeEffectException`. A transient failure or timeout releases the lease and schedules Pending **5 seconds** after the first failure or **10 seconds** after the second, rounded up to PostgreSQL microseconds. The third failure is terminal. A permanent failure is immediately terminal. A fresh claim clears the previous code.
@@ -73,7 +73,7 @@ The existing B-trees on (TenantId, State, AvailableAt, Id) and (TenantId, State,
 
 ## Explicit single-page dispatch
 
-Internal `IntegrationJobDispatcher.DispatchAsync(after, limit, stopping)` reads one routing page and disposes the routing context before visiting tenants sequentially. It refuses an ambient HTTP request. Each visit uses a fresh service scope and immutable tenant from the page. The existing claimer and attempt runner open separate tenant contexts. The scoped Directory reader checks the persisted identity and tenant. Only the test host supplies a local effect. No dispatcher runs automatically.
+Internal `IntegrationJobDispatcher.DispatchAsync(after, limit, stopping)` reads one routing page and disposes the routing context before visiting tenants sequentially. It refuses an ambient HTTP request. Each visit uses a fresh service scope and immutable tenant from the page. The existing claimer and attempt runner open separate tenant contexts. The scoped Directory reader checks the persisted identity and tenant. Only the test host supplies a local effect. The normal API host never schedules dispatch.
 
 Each call tries at most one claim and one local attempt per tenant, up to the requested 1–64 tenants. It does not refill a slot after a missed claim, cancellation, exhausted lease or failed attempt. The limit bounds visits, not elapsed time. Each attempt retains the cooperative timeout. No batch transaction spans tenants.
 
@@ -88,6 +88,14 @@ The durable entry point rejects ambient transactions and HTTP requests. Only ded
 An exception or shutdown before publishing leaves that invocation without progress. A restart reads the last committed cursor and reroutes current work. Completed jobs keep their receipts, unfinished leases use normal expiry recovery and unvisited eligible tenants remain discoverable. A lost response during the final write can mean it committed, so reread instead of guessing. The cursor is a fairness hint, never proof of job completion. Earlier tenants becoming eligible again wait for wraparound.
 
 [Dispatch tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobDispatchTests.cs) cover a busy tenant, cancellation between discovery and claim, grant revocation during backoff, full and short pages, HTTP rejection and rollback on shutdown. Another tenant completes in the same page that schedules recovery. Fresh dispatcher instances resume after a partially completed page interrupted by shutdown or an unexpected exception. A paused caller loses its conditional update after a second caller advances and resets the cursor.
+
+### Disposable probe host
+
+Only the disposable test host explicitly registers `IntegrationJobWorker` and the local PostgreSQL effect. No production setting enables it. The normal API host has no job worker, probe effect or probe grant. Each worker awaits one `DispatchNextAsync` page of at most two tenants before scheduling the next page. Its first call starts immediately. After a full page it waits 250 ms, after a short or empty page 2 seconds, after a checkpoint conflict 1 second and after an unexpected dispatch error 5 seconds. All waits use TimeProvider and host cancellation. The worker logs only `job_checkpoint_conflict` or `job_dispatch_error` without exceptions, job data or credentials. No invocation starts a concurrent page on that worker.
+
+Shutdown cancels dispatch and delays. Another host resumes from the shared checkpoint, with ordinary lease expiry and backoff for interrupted work. Each page rechecks access and eligibility. The existing 15-second cooperative attempt deadline remains below the one-minute lease. There is no automatic renewal or cross-process cancellation signal. A noncooperative effect can delay shutdown. Recovery and the locked final check remain authoritative.
+
+[Worker tests](../tests/OpenNexusApi.Tests/Integration/IntegrationJobWorkerTests.cs) start and stop .NET hosts sharing a disposable PostgreSQL database. They drive scheduling delays manually, interrupt a local effect, resume from the persisted cursor and verify one receipt and one committed effect per successful job. A separate host forces a checkpoint conflict while the first effect waits. A synthetic exception checks log privacy and delayed recovery. The API fixture verifies the default registration boundary. These tests use independent hosts in one process.
 
 ## Target contracts and lifecycle
 
@@ -141,6 +149,6 @@ The job retains the data needed for execution and the restricted creation audit 
 
 ### Remaining INT-03 work
 
-- Define worker scheduling, including idle polling and handling competing callers. Recovery currently requires another explicit call.
+- Production scheduling, handler registration and operational policy remain open. The hosted scheduler is exercised only in a disposable test host.
 - Cooperative cancellation signals currently stay in process. Other processes rely on the durable cancellation check.
 - The effect and user permission are test-only. Any production handler needs its own authorization and any remote effect needs a separate idempotency contract. Generic job HTTP ingress remains out of scope.
