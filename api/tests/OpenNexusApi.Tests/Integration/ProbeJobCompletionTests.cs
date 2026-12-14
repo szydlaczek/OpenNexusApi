@@ -46,8 +46,11 @@ public sealed partial class IntegrationJobTests
         var first = await StartProbe(tenant);
         Assert.False(await Complete(other, first, new Clock(Due)));
         Assert.False(await Complete(tenant, first, new Clock(first.Until)));
-        var replacement = Assert.IsType<JobLease>(await Claim(tenant, first.Until));
-        var clock = new Clock(first.Until);
+        Assert.Null(await Claim(other, first.Until));
+        Assert.Null(await Claim(tenant, first.Until));
+        Assert.False(await Complete(tenant, first, new Clock(first.Until.AddSeconds(1))));
+        var clock = new Clock(first.Until.AddSeconds(5));
+        var replacement = Assert.IsType<JobLease>(await Claim(tenant, clock.GetUtcNow()));
         Assert.False(await Complete(tenant, first, clock));
         var results = await Task.WhenAll(Complete(tenant, replacement, clock), Complete(tenant, replacement, clock));
         Assert.Single(results, success => success);
@@ -122,7 +125,9 @@ public sealed partial class IntegrationJobTests
         Assert.Equal(2, await operations.Audit.CountAsync(a => a.TenantId == tenant && a.EntityId == job.Id));
         Assert.False(await operations.Audit.AnyAsync(a => a.TenantId == tenant && a.EntityType == "integrations.jobreceipt"));
 
-        var replacement = Assert.IsType<JobLease>(await Claim(tenant, lease.Until));
+        Assert.Null(await Claim(tenant, lease.Until));
+        clock.Now = lease.Until.AddSeconds(5);
+        var replacement = Assert.IsType<JobLease>(await Claim(tenant, clock.Now));
         Assert.True(await Complete(tenant, replacement, clock));
         Assert.Equal(1, await EffectCount(db, tenant));
         Assert.Equal(job.Id, (await db.JobReceipts.SingleAsync()).JobId);

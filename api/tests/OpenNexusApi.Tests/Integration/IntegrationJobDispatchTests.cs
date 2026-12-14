@@ -92,11 +92,17 @@ public sealed class IntegrationJobDispatchTests(DispatchFixture fixture) : IClas
         await Verify(busy, next, JobState.Pending, 1);
         await Verify(cancelled, lost, JobState.Cancelled, 0);
 
+        // Abandon a user lease and revoke the grant during the persisted delay.
+        var options = new DbContextOptionsBuilder<IntegrationsDbContext>().UseNpgsql(fixture.ConnectionString).Options;
+        var abandoned = Assert.IsType<JobLease>(await new IntegrationJobClaimer(options, new Scope(revoked),
+            new Clock(time)).ClaimAsync());
+        Assert.Null(await new IntegrationJobClaimer(options, new Scope(revoked), new Clock(abandoned.Until)).ClaimAsync());
         await using var directory = fixture.DirectoryContext(revoked);
         var role = (await directory.Memberships.Include(m => m.Roles).ThenInclude(r => r.Role)
             .SingleAsync()).Roles.Single().Role;
         role.Update(role.Version, role.Name, [], new DirectoryActor(revoked, false, [UserProbeAccess.Permission]));
         await directory.SaveChangesAsync();
+        dispatcher = Dispatcher(abandoned.Until.AddSeconds(5));
         var second = await dispatcher.DispatchAsync(page.LastVisited, 2);
         Assert.Equal(new DispatchPage(allowed, false), second);
         await Verify(revoked, denied, JobState.Failed, 0);
@@ -122,8 +128,12 @@ public sealed class IntegrationJobDispatchTests(DispatchFixture fixture) : IClas
         await Verify(Tenant(6), untouched, JobState.Pending, 0);
         var resumed = await Dispatcher(Now.AddMinutes(1)).DispatchAsync(Tenant(4), 3);
         Assert.Equal(new DispatchPage(Tenant(6), true), resumed);
-        await Verify(Tenant(5), interrupted, JobState.Succeeded, 1);
+        await Verify(Tenant(5), interrupted, JobState.Pending, 0);
         await Verify(Tenant(6), untouched, JobState.Succeeded, 1);
+        var retry = Now.AddMinutes(1).AddSeconds(5);
+        Assert.Equal(new DispatchPage(Tenant(4), true), await Dispatcher(retry.AddTicks(-1)).DispatchAsync(Tenant(4), 3));
+        Assert.Equal(new DispatchPage(Tenant(5), true), await Dispatcher(retry).DispatchAsync(Tenant(4), 3));
+        await Verify(Tenant(5), interrupted, JobState.Succeeded, 1);
     }
 
     [Fact]

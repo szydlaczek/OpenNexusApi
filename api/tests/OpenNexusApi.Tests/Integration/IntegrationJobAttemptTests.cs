@@ -55,8 +55,13 @@ public sealed partial class IntegrationJobTests
     {
         var tenant = Guid.NewGuid();
         var first = await StartProbe(tenant);
-        var second = Assert.IsType<JobLease>(await Claim(tenant, first.Until));
-        var last = Assert.IsType<JobLease>(await Claim(tenant, second.Until));
+        Assert.Null(await Claim(tenant, first.Until));
+        var second = Assert.IsType<JobLease>(await Claim(tenant, first.Until.AddSeconds(5)));
+        var discovery = second.Until.AddHours(1);
+        Assert.Null(await Claim(tenant, discovery));
+        Assert.Null(await Claim(tenant, discovery.AddSeconds(10).AddTicks(-1)));
+        var last = Assert.IsType<JobLease>(await Claim(tenant, discovery.AddSeconds(10)));
+        Assert.Equal(3, last.Attempt);
         Assert.Null(await Claim(tenant, last.Until));
         Assert.Null(await Claim(tenant, last.Until.AddDays(1)));
         await using var db = fixture.IntegrationsContext(tenant);
@@ -64,6 +69,24 @@ public sealed partial class IntegrationJobTests
         Assert.Equal(3, job.Attempts);
         Assert.Equal(JobFailure.LeaseExpired, job.Failure);
         Assert.Equal(JobState.Failed, job.State);
+    }
+
+    [Fact]
+    public async Task Cancellation_during_abandonment_backoff_stops_recovery_for_this_tenant()
+    {
+        var tenant = Guid.NewGuid();
+        var first = await StartProbe(tenant);
+        Assert.Null(await Claim(tenant, first.Until));
+        var clock = new Clock(first.Until.AddSeconds(1));
+        var options = new DbContextOptionsBuilder<IntegrationsDbContext>().UseNpgsql(fixture.ConnectionString).Options;
+        Assert.Null(await new IntegrationJobCancellation(options, new Scope(Guid.NewGuid()), clock).CancelAsync(first.JobId));
+        Assert.Equal(JobState.Cancelled, await new IntegrationJobCancellation(options, new Scope(tenant), clock)
+            .CancelAsync(first.JobId));
+        Assert.Null(await Claim(tenant, first.Until.AddSeconds(5)));
+        await using var db = fixture.IntegrationsContext(tenant);
+        Assert.Equal(1, (await db.Jobs.SingleAsync()).Attempts);
+        Assert.Empty(await db.JobReceipts.ToArrayAsync());
+        Assert.Equal(0, await EffectCount(db, tenant));
     }
 
     [Fact]
@@ -79,7 +102,9 @@ public sealed partial class IntegrationJobTests
             clock.Now = first.Until;
             throw new ProbeEffectException(false);
         })));
-        var next = Assert.IsType<JobLease>(await Claim(tenant, first.Until));
+        Assert.Null(await Claim(tenant, first.Until));
+        clock.Now = first.Until.AddSeconds(5);
+        var next = Assert.IsType<JobLease>(await Claim(tenant, clock.Now));
         Assert.Equal(AttemptOutcome.LeaseLost, await Run(tenant, first, clock, Throwing(false)));
         Assert.Equal(AttemptOutcome.Failed, await Run(tenant, next, clock, Throwing(false)));
         Assert.Null(await Claim(tenant, next.Until));
@@ -181,6 +206,7 @@ public sealed partial class IntegrationJobTests
         Assert.Equal(JobState.Running, job.State);
         Assert.Equal(0, await EffectCount(db, tenant));
         Assert.Empty(await db.JobReceipts.ToArrayAsync());
-        Assert.Equal(2, (await Claim(tenant, lease.Until))?.Attempt);
+        Assert.Null(await Claim(tenant, lease.Until));
+        Assert.Equal(2, (await Claim(tenant, lease.Until.AddSeconds(5)))?.Attempt);
     }
 }

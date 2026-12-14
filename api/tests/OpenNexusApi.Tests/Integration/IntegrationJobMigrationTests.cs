@@ -115,5 +115,28 @@ public sealed class IntegrationJobMigrationTests(ApiFixture fixture) : IClassFix
         var attributed = await read.Jobs.AsNoTracking().SingleAsync(j => j.Id == userJob.Id);
         Assert.Equal("issuer", attributed.ActorIssuer);
         Assert.Equal("subject", attributed.ActorSubject);
+
+        const string actor = "20261213211139_UserProbeActor";
+        await db.Database.MigrateAsync();
+        var existing = await Snapshot();
+        await migrator.MigrateAsync(actor);
+        Assert.Equal(existing, await Snapshot());
+        await db.Database.MigrateAsync();
+        Assert.Equal(existing, await Snapshot());
+        Assert.Equal("subject", (await read.Jobs.AsNoTracking().SingleAsync(j => j.Id == userJob.Id)).ActorSubject);
+
+        userJob.Claim(now);
+        Assert.True(userJob.RecoverExpiredLease(now.AddMinutes(1)));
+        await read.SaveChangesAsync();
+        var delayed = await Snapshot();
+        var incompatible = await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync(actor));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, incompatible.SqlState);
+        Assert.Equal("CK_jobs_lease", incompatible.ConstraintName);
+        Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+        Assert.Equal(delayed, await Snapshot());
+        var retry = await read.Jobs.AsNoTracking().SingleAsync(j => j.Id == userJob.Id);
+        Assert.Equal(JobFailure.LeaseExpired, retry.Failure);
+        Assert.Equal(now.AddSeconds(65), retry.AvailableAt);
+        Assert.Equal(job.Id, (await read.JobReceipts.AsNoTracking().SingleAsync()).JobId);
     }
 }
