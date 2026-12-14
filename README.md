@@ -279,7 +279,7 @@ Skills cover specifications, DDD, Wolverine, Sales, modules, entities, CRUD, per
 - Further Custom Fields features: defaults, calculated/unique values, range queries, multiple combined filters, sorting and cross-module search.
 - User invitations, organization hierarchies within a tenant and deployment-specific identity-provider setup.
 - General integration jobs, Redis application caching and specific external integration subscribers; Redis is provisioned but unused.
-- Cross-module search, OpenSearch/pgvector, workflows and UI extension slots.
+- Public cross-module search beyond the [internal Customer and Contact prototype](api/specs/cross-module-search.md#internal-prototype), OpenSearch/pgvector, workflows and UI extension slots.
 - Module generators, OpenSpec tooling, OpenTelemetry/Grafana, NSwag clients and Playwright UI tests.
 
 Change delivery is at least once. The initial asynchronous subscriber records an idempotent receipt; external effects need their own transactional receipt and idempotency key. Retention/archival policies and a cross-tenant operations dashboard remain deployment work. Automatic EF transaction middleware is intentionally disabled: existing business transactions include audit and source events through SaveChanges.

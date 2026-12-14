@@ -1,3 +1,4 @@
+using FluentValidation;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using OpenNexus.Platform.Core.Events;
 using OpenNexus.Platform.Core.Modules;
@@ -22,6 +23,7 @@ internal static class PlatformExtensions
         services.AddMultiTenancy();
         services.AddPlatformSecurity(configuration, environment);
         services.AddOperations(configuration);
+        services.AddScoped<IValidator<SearchQuery>, SearchValidator>();
         return services;
     }
 

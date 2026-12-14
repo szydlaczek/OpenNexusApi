@@ -181,7 +181,7 @@ Invalid, expired, revoked or inactive-sponsor/tenant credentials return generic 
 
 Apply Directory migration `20261209210615_TenantApiKeys` using the existing migration order. It adds `directory.api_keys` with tenant/version concurrency protection, positive versions and a restrictive tenant/sponsor composite FK; it does not rewrite existing memberships. No seed credentials, extra containers, credential cache or authentication provider settings are required.
 
-See [ApiKeys.http](src/Host/OpenNexusApi/ApiKeys.http), the [specification](specs/api-keys.md) and [roadmap](../ROADMAP.md). Webhooks, general jobs, cross-module search and application Redis caching remain separate items.
+See [ApiKeys.http](src/Host/OpenNexusApi/ApiKeys.http), the [specification](specs/api-keys.md) and [roadmap](../ROADMAP.md). Webhooks, general jobs, public cross-module search and application Redis caching remain separate items.
 
 ## Outbound webhooks
 
@@ -240,7 +240,7 @@ Apply `20261212224016_InitialWebhooks` last. It creates the `integrations` schem
 
 Development persists its Data Protection key ring in the host's ignored `.local/webhook-keys`; Windows protects keys with DPAPI for the current account. Outside Development set `Webhooks__KeyRingPath` to persistent storage. Optionally set `Webhooks__KeyEncryptionCertificateThumbprint` to wrap keys with a certificate from the certificate store; this is mandatory on non-Windows production hosts. Keep the matching private certificate/key ring accessible to every replica (DPAPI account/machine boundaries still apply). Losing the ring or encryption certificate makes existing signing secrets unrecoverable. Do not commit the ring or real secrets; use deployment backup/access/encryption controls. Invalid production key settings fail startup.
 
-Examples: [Webhooks.http](src/Host/OpenNexusApi/Webhooks.http). Full contracts, security and acceptance evidence: [INT-02 specification](specs/webhooks.md). General jobs, inbound provider webhooks, cross-module search and Redis caching remain separate roadmap work.
+Examples: [Webhooks.http](src/Host/OpenNexusApi/Webhooks.http). Full contracts, security and acceptance evidence: [INT-02 specification](specs/webhooks.md). General jobs, inbound provider webhooks, public cross-module search and Redis caching remain separate roadmap work.
 
 ## Directory access model
 
@@ -303,6 +303,8 @@ Configured provisioning administrators can GET `/api/tenants/{id}` to learn the 
 | PUT | `/api/customers/{id}` | `customers.update` |
 | PUT | `/api/customers/{id}/basic-details` | `customers.update` |
 | DELETE | `/api/customers/{id}?expectedVersion=1` | `customers.delete` |
+
+The [internal name search prototype](specs/cross-module-search.md#internal-prototype) combines Customers and Contacts through a scoped human-only Wolverine query. It has no HTTP endpoint. Existing lists retain their own search rules.
 
 Customers list accepts `page`, `pageSize`, optional `search` and `status`. Search matches case-sensitive substrings in name/email. Status is `Lead`, `Active` or `Inactive`.
 
