@@ -4,12 +4,17 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OpenNexus.Modules.Directory;
+using OpenNexus.Modules.Directory.Domain;
 using OpenNexus.Modules.Integrations.Domain;
+using OpenNexus.Modules.Integrations.Features;
 using OpenNexus.Modules.Integrations.Persistence;
 using OpenNexus.Modules.Integrations.Services;
+using OpenNexus.Platform.Application;
 using OpenNexus.Platform.Core.MultiTenancy;
 using OpenNexus.Platform.Core.Security;
+using OpenNexus.Platform.Security;
 using OpenNexusApi.Tests.Infrastructure;
+using static OpenNexusApi.Tests.Integration.IntegrationJobWorkerTests;
 
 namespace OpenNexusApi.Tests.Integration;
 
@@ -21,7 +26,7 @@ public sealed class IntegrationJobWorkerTests(ApiFixture fixture) : IClassFixtur
     private sealed record Scope(Guid? TenantId) : ITenantContext;
 
     // Drive scheduler waits explicitly. Attempt deadlines still use the real cancellation timer.
-    private sealed class SchedulerClock(DateTimeOffset start) : TimeProvider
+    internal sealed class SchedulerClock(DateTimeOffset start) : TimeProvider
     {
         private long elapsed;
         public override DateTimeOffset GetUtcNow() => start.AddTicks(Interlocked.Read(ref elapsed));
@@ -54,7 +59,11 @@ public sealed class IntegrationJobWorkerTests(ApiFixture fixture) : IClassFixtur
             new IntegrationJobAccessTests.Effect(() => during(ct)).ApplyAsync(db, tenantId, payload, ct);
     }
 
-    private IHost Build(SchedulerClock clock, Func<CancellationToken, Task>? during = null, ProbeLogs? logs = null)
+    private IHost Build(SchedulerClock clock, Func<CancellationToken, Task>? during = null, ProbeLogs? logs = null) =>
+        BuildWorker(fixture, clock, during, logs);
+
+    internal static IHost BuildWorker(ApiFixture fixture, SchedulerClock clock,
+        Func<CancellationToken, Task>? during = null, ProbeLogs? logs = null, bool humanProbe = false)
     {
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         builder.Configuration["ConnectionStrings:Postgres"] = fixture.ConnectionString;
@@ -64,6 +73,7 @@ public sealed class IntegrationJobWorkerTests(ApiFixture fixture) : IClassFixtur
         services.AddSingleton<TimeProvider>(clock);
         services.AddSingleton<ITenantContext>(new Scope(null));
         services.AddSingleton<PermissionCatalog>();
+        if (humanProbe) services.AddPermissions([UserProbeAccess.Permission]);
         new DirectoryModule().RegisterServices(services, builder.Configuration);
         services.AddDbContext<IntegrationsDbContext>(o => o.UseNpgsql(fixture.ConnectionString));
         services.AddScoped<ILocalProbeEffect>(_ => new Effect(during ?? (_ => Task.CompletedTask)));
@@ -223,5 +233,97 @@ public sealed class IntegrationJobWorkerTests(ApiFixture fixture) : IClassFixtur
         await recovery.WaitForDelay(2000);
         await retry.StopAsync(Guard);
         await Verify(31, JobState.Succeeded);
+    }
+}
+
+// Separate database and permission catalog keep the ordinary API fixture unchanged.
+public sealed class IntegrationJobHumanWorkerTests(UserProbeFixture fixture) : IClassFixture<UserProbeFixture>
+{
+    [Fact]
+    public async Task Restart_rechecks_one_signed_identity_in_each_tenant_and_never_replays_terminal_jobs()
+    {
+        var revoked = new Guid(1, 0, 0, new byte[8]);
+        var retained = new Guid(2, 0, 0, new byte[8]);
+        const string permission = UserProbeAccess.Permission;
+        using var first = fixture.Client(revoked, [permission]);
+        await using var directory = fixture.DirectoryContext(revoked);
+        var subject = await directory.Memberships.Select(m => m.User.Subject).SingleAsync();
+        await using (var other = fixture.DirectoryContext(retained))
+        {
+            var profile = await other.Users.SingleAsync(u => u.Issuer == ApiFixture.Issuer && u.Subject == subject);
+            other.Tenants.Add(Tenant.Create("Other tenant", retained));
+            var actor = new DirectoryActor(retained, false, [permission]);
+            var role = Role.Create(retained, "Probe", [permission], actor);
+            other.Memberships.Add(Membership.Create(retained, profile, [role], actor));
+            await other.SaveChangesAsync();
+        }
+        using var second = fixture.IdentityClient(subject, retained, additionalClaims: [new("permission", permission)]);
+        var request = new EnqueueUserProbeCommand(Guid.NewGuid());
+        var guard = TimeSpan.FromSeconds(10);
+        await using (var setup = fixture.IntegrationsContext(retained))
+            await setup.Database.ExecuteSqlRawAsync("CREATE TABLE user_probe_effects (tenant_id uuid NOT NULL)");
+        var idle = new SchedulerClock(DateTimeOffset.UnixEpoch);
+        Guid deniedId, allowedId;
+        using (var host = BuildWorker(fixture, idle, humanProbe: true))
+        {
+            await host.StartAsync();
+            await idle.WaitForDelay(2000); // Hold the initial worker between pages while both JWTs are authenticated.
+            deniedId = await IntegrationJobAccessTests.Enqueue(fixture, first, request);
+            allowedId = await IntegrationJobAccessTests.Enqueue(fixture, second, request);
+            await host.StopAsync(guard);
+        }
+        Assert.NotEqual(deniedId, allowedId);
+        var removed = await directory.Roles.SingleAsync();
+        removed.Update(removed.Version, removed.Name, [], new DirectoryActor(revoked, false, [permission]));
+        await directory.SaveChangesAsync();
+        await Assert.ThrowsAsync<RequestAccessDeniedException>(() => IntegrationJobAccessTests.Enqueue(fixture, first, request));
+        Assert.Equal(allowedId, await IntegrationJobAccessTests.Enqueue(fixture, second, request));
+
+        async Task<DateTimeOffset> Verify(Guid tenant, Guid id, JobState expected)
+        {
+            await using var db = fixture.IntegrationsContext(tenant);
+            var job = await db.Jobs.SingleAsync();
+            Assert.Equal(id, job.Id);
+            Assert.Equal(IntegrationJob.UserProbeKind, job.Kind);
+            Assert.Equal(ApiFixture.Issuer, job.ActorIssuer);
+            Assert.Equal(subject, job.ActorSubject);
+            Assert.Equal(expected, job.State);
+            Assert.Equal(expected == JobState.Pending ? 0 : 1, job.Attempts);
+            Assert.Equal(expected == JobState.Failed ? JobFailure.Permanent : (JobFailure?)null, job.Failure);
+            var receipts = await db.JobReceipts.ToArrayAsync();
+            if (expected == JobState.Succeeded) Assert.Equal(id, Assert.Single(receipts).JobId);
+            else Assert.Empty(receipts);
+            Assert.Equal(expected == JobState.Succeeded ? 1 : 0, await db.Database.SqlQuery<int>(
+                $"SELECT count(*)::int AS \"Value\" FROM user_probe_effects WHERE tenant_id = {tenant}").SingleAsync());
+            return job.AvailableAt;
+        }
+
+        var deniedDue = await Verify(revoked, deniedId, JobState.Pending);
+        var allowedDue = await Verify(retained, allowedId, JobState.Pending);
+        var due = deniedDue > allowedDue ? deniedDue : allowedDue;
+        var calls = 0;
+        Task CountCall(CancellationToken _) { Interlocked.Increment(ref calls); return Task.CompletedTask; }
+
+        var ready = new SchedulerClock(due);
+        using (var host = BuildWorker(fixture, ready, CountCall, humanProbe: true))
+        {
+            await host.StartAsync();
+            await ready.WaitForDelay(250);
+            await host.StopAsync(guard);
+        }
+        await Verify(revoked, deniedId, JobState.Failed);
+        await Verify(retained, allowedId, JobState.Succeeded);
+        Assert.Equal(1, calls);
+
+        var resumed = new SchedulerClock(due.AddMinutes(2));
+        using var restart = BuildWorker(fixture, resumed, CountCall, humanProbe: true);
+        await restart.StartAsync();
+        var wrap = await resumed.WaitForDelay(2000);
+        wrap(); // An empty tail alone would never revisit either tenant. Scan again from the beginning.
+        await resumed.WaitForDelay(2000);
+        await restart.StopAsync(guard);
+        await Verify(revoked, deniedId, JobState.Failed);
+        await Verify(retained, allowedId, JobState.Succeeded);
+        Assert.Equal(1, calls);
     }
 }
