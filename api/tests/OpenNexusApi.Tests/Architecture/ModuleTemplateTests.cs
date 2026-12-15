@@ -82,7 +82,14 @@ public sealed class ModuleTemplateTests
         foreach (var (path, bytes) in before)
             Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
 
-        await Dotnet(root, "build", projectFile, "-c", "Release", "--disable-build-servers");
+        // Running the probe builds the generated project through its project reference.
+        // Keep the probe host and Wolverine discovery out of the API test process.
+        var probe = Directory.CreateDirectory(Path.Combine(root, "ReadProbe")).FullName;
+        foreach (var file in new[] { "ReadProbe.csproj", "Program.cs" })
+            File.Copy(Path.Combine(api, "tests", "OpenNexusApi.Tests", "Architecture", "ReadProbe", file + ".txt"),
+                Path.Combine(probe, file));
+        await Dotnet(root, "run", "--project", probe, "-c", "Release", "--disable-build-servers");
+
         var sample = Assembly.Load(await File.ReadAllBytesAsync(dll));
         const string prefix = "OpenNexus.Modules.StockItems2.Features.GetStockSummary.GetStockSummary";
         var query = sample.GetType(prefix + "Query", throwOnError: true)!;
