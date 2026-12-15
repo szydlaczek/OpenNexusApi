@@ -53,6 +53,7 @@ internal static class SearchEndpoint
 
             var page = await bus.InvokeAsync<SearchPage>(
                 new SearchQuery(input.Term, input.Limit, input.Cursor, IncludeTotal: false), deadline.Token);
+            deadline.Token.ThrowIfCancellationRequested();
             return Results.Ok(new SearchResponse(page.Items, page.NextCursor));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)

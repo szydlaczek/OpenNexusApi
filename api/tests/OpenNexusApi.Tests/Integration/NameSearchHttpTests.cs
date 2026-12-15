@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using OpenNexus.Modules.Directory.Domain;
+using OpenNexusApi.Tests.Infrastructure;
 
 namespace OpenNexusApi.Tests.Integration;
 
@@ -61,7 +63,12 @@ public sealed partial class NameSearchTests
             Assert.Equal(HttpStatusCode.BadRequest, (await other.PostAsJsonAsync(Route, next)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(Route, next with { limit = 2 })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(Route, next with { cursor = cursor[1..] })).StatusCode);
-        Assert.Contains(logs, e => e.Category == "Microsoft.AspNetCore.Hosting.Diagnostics" && e.Text.Contains(Route));
+        using var malformed = new StringContent("{\"term\":\"" + term + "\",", Encoding.UTF8, "application/json");
+        using var error = await client.PostAsync(Route, malformed);
+        Assert.Equal(HttpStatusCode.BadRequest, error.StatusCode);
+        Assert.DoesNotContain(term, await error.Content.ReadAsStringAsync());
+        Assert.Contains(logs, e => e.Category == "Microsoft.AspNetCore.Hosting.Diagnostics" && e.Text.Contains("Request starting") && e.Text.Contains(Route));
+        Assert.Contains(logs, e => e.Category == "Microsoft.AspNetCore.Hosting.Diagnostics" && e.Text.Contains("Request finished") && e.Text.Contains(Route));
         foreach (var table in new[] { "customers.customers", "contacts.contacts" })
         {
             var queries = logs.Where(e => e.Category == "Microsoft.EntityFrameworkCore.Database.Command" && e.Text.Contains(table)).ToList();
@@ -70,6 +77,38 @@ public sealed partial class NameSearchTests
         }
         foreach (var marker in new[] { term, label, cursor, client.DefaultRequestHeaders.Authorization!.Parameter! })
             Assert.DoesNotContain(true, logs.Select(e => e.Text.Contains(marker, StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task Http_cursor_is_bound_to_tenant_even_when_actor_and_grants_match()
+    {
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        using var first = fixture.Client(a, Grants);
+        await using var directory = fixture.DirectoryContext(a);
+        var subject = await directory.Memberships.Select(m => m.User.Subject).SingleAsync();
+        await using (var other = fixture.DirectoryContext(b))
+        {
+            var user = await other.Users.SingleAsync(u => u.Issuer == ApiFixture.Issuer && u.Subject == subject);
+            other.Tenants.Add(Tenant.Create("Second tenant", b));
+            var actor = new DirectoryActor(b, false, Grants);
+            var role = Role.Create(b, "Reader", Grants, actor);
+            other.Memberships.Add(Membership.Create(b, user, [role], actor));
+            await other.SaveChangesAsync();
+        }
+        using var second = fixture.IdentityClient(subject, b);
+        await Seed(first);
+        const string name = "Atlas Łódź";
+        (await second.PostAsJsonAsync("/api/customers", new { name })).EnsureSuccessStatusCode();
+        var cursor = (await Page(first, new { term = "Atlas", limit = 1 })).GetProperty("nextCursor").GetString();
+        Assert.NotNull(cursor);
+        var own = await Page(second, new { term = "Atlas", limit = 1 });
+        Assert.Equal(name, Assert.Single(own.GetProperty("items").EnumerateArray()).GetProperty("label").GetString());
+        Assert.Null(own.GetProperty("nextCursor").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await second.PostAsJsonAsync(Route, new { term = "Atlas", limit = 1, cursor })).StatusCode);
+        Assert.Single((await Page(second, new { term = " Łódź " })).GetProperty("items").EnumerateArray());
+        foreach (var term in new[] { "łódź", "Lodz" })
+            Assert.Empty((await Page(second, new { term })).GetProperty("items").EnumerateArray());
     }
 
     [Fact]
@@ -109,6 +148,11 @@ public sealed partial class NameSearchTests
             Assert.True(response.Headers.CacheControl?.NoStore);
         }
         await Page(client, new { term = new string('A', 100), limit = 50 });
+        var boundary = """{"term":"ok"}""".PadRight(8192);
+        using var exact = new StringContent(boundary, Encoding.UTF8, "application/json");
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync(Route, exact)).StatusCode);
+        using var oversized = new StringContent(boundary + " ", Encoding.UTF8, "application/json");
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await client.PostAsync(Route, oversized)).StatusCode);
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge,
             (await client.PostAsJsonAsync(Route, new { term = new string('A', 8192) })).StatusCode);
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, (await client.PostAsync(Route, new StringContent("text"))).StatusCode);
@@ -116,7 +160,10 @@ public sealed partial class NameSearchTests
         var post = doc.RootElement.GetProperty("paths").GetProperty(Route).GetProperty("post");
         Assert.Equal("SearchNames", post.GetProperty("operationId").GetString());
         var schemas = doc.RootElement.GetProperty("components").GetProperty("schemas");
-        Assert.False(schemas.GetProperty("SearchInput").GetProperty("properties").TryGetProperty("includeTotal", out _));
-        Assert.False(schemas.GetProperty("SearchResponse").GetProperty("properties").TryGetProperty("total", out _));
+        static IEnumerable<string> Fields(JsonElement schema) =>
+            schema.GetProperty("properties").EnumerateObject().Select(p => p.Name).Order();
+        Assert.Equal(["cursor", "limit", "term"], Fields(schemas.GetProperty("SearchInput")));
+        Assert.Equal(["items", "nextCursor"], Fields(schemas.GetProperty("SearchResponse")));
+        Assert.Equal(["id", "kind", "label"], Fields(schemas.GetProperty("SearchHit")));
     }
 }

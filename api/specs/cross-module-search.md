@@ -1,6 +1,6 @@
 # SEARCH-01 — Cross-module search
 
-**Partial.** The intended MVP lets a tenant member find a readable record by its label and open it through the owning API. Search coordinates a read. Each source owns visibility, matching and display. The web panel supports the first two kinds only. No new grants, migrations or infrastructure are needed.
+**Partial.** The intended MVP lets a tenant member find a readable record by its label and open it through the owning API. Search coordinates a read. Each source owns visibility, matching and display. The API for OpenNexusWeb supports the first two kinds only. The panel itself is separate work. No new grants, migrations or infrastructure are needed.
 
 ## OpenNexusWeb contract
 
@@ -10,19 +10,19 @@ Send `POST /api/search` with a signed human bearer token and `Content-Type: appl
 {"term":"Atlas","limit":20,"cursor":null}
 ```
 
-- The body is limited to 8192 bytes. Supply a case-sensitive literal substring of 2–100 characters after trimming. Limit is optional, defaults to 20 and accepts 1–50. Omit the cursor on the first request or send null. Unknown fields including `includeTotal` and `tenantId` are invalid.
-- An active human member sees Customer names with `customers.read` and Contact full names with `contacts.read`. Neither grant yields an empty page. No email, related IDs, snippets, counts or per-source diagnostics are returned.
-- A successful page has `Cache-Control: no-store`. Render labels as text. Use the exact kind `Customer` or `Contact` and UUID to open the corresponding detail API, which rechecks access. For example, a final page can look like this.
+- The body is limited to 8192 bytes. Supply a literal substring of 2–100 UTF-16 code units after trimming. Preserve case and diacritics. For example, `Łódź`, `łódź` and `Lodz` are distinct. Limit is optional, defaults to 20 and accepts 1–50. Omit the cursor on the first request or send null. Unknown fields including `includeTotal` and `tenantId` are invalid.
+- An active human member sees Customer names with `customers.read` and Contact full names with `contacts.read`. An active member with neither grant receives an empty page. No email, related IDs, snippets, counts or per-source diagnostics are returned.
+- A successful page has `Cache-Control: no-store`. Render labels as text. Use the exact kind `Customer` or `Contact` and UUID for `GET /api/customers/{id}` or `GET /api/contacts/{id}`. Both detail APIs recheck access. For example, a final page can look like this.
 
 ```json
 {"items":[{"kind":"Contact","id":"82fbc4ce-71fc-4d16-9e4f-e1c0a47569c4","label":"Atlas Jones"}],"nextCursor":null}
 ```
 
-Only a non-null `nextCursor` indicates another authorized hit. Return it unchanged as `cursor` with the same term and limit. Reset pagination when the term, limit, user or tenant changes. Cursors expire after 15 minutes and are bounded to 1024 ASCII characters. Authorization is current per request even with the same token.
+Results follow Customer then Contact order, with ascending UUIDs within each kind. Only a non-null `nextCursor` indicates another authorized hit. Return it unchanged as `cursor` with the same term and limit. Reset pagination when the term, limit, user or tenant changes. Cursors expire after 15 minutes and are bounded to 1024 ASCII characters. Authorization is current per request even with the same token.
 
-Expect 400 for validation or an unusable cursor, 401 for missing or invalid credentials, 403 for machines or inactive membership, 413 for oversized input and 415 for unsupported content type. The endpoint passes a five-second cancellation budget through body reading and query dispatch. A search timeout returns 504 without partial hits. Discard stale requests and avoid logging bodies, results, credentials or cursors.
+Expect 400 for validation or an unusable cursor, 401 for missing or invalid credentials, 403 for machines or inactive membership, 413 for oversized input and 415 for unsupported content type. After HTTP authentication the endpoint passes a five-second cooperative cancellation budget through body reading and query dispatch and checks it again before returning the page. A search timeout returns 504 without partial hits. Discard stale requests and avoid logging bodies, results, credentials or cursors.
 
-[HTTP integration tests](../tests/OpenNexusApi.Tests/Integration/NameSearchHttpTests.cs) check signed requests, log capture, OpenAPI, bounded pages, tenant isolation and revocation. [Additional tests](../tests/OpenNexusApi.Tests/Integration/NameSearchTests.cs) cover API keys and a blocked second source.
+[HTTP integration tests](../tests/OpenNexusApi.Tests/Integration/NameSearchHttpTests.cs) check signed requests, request and response diagnostics, OpenAPI, JSON size limits, tenant isolation for the same actor, diacritics and same-token revocation. [Additional tests](../tests/OpenNexusApi.Tests/Integration/NameSearchTests.cs) cover API keys and a blocked second source.
 
 ## Internal prototype
 
