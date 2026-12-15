@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Xml.Linq;
+using OpenNexus.Platform.Application;
 using OpenNexus.Platform.Core.Modules;
 
 namespace OpenNexusApi.Tests.Architecture;
@@ -16,10 +17,10 @@ public sealed class ModuleTemplateTests
         var root = Directory.CreateTempSubdirectory("opennexus-template-").FullName;
         try
         {
-            // Mirror only build settings and the two required Platform projects. Never reference the host.
+            // Mirror only build settings and the required Platform projects. Never reference the host.
             foreach (var file in new[] { "global.json", "Directory.Build.props", "Directory.Packages.props" })
                 File.Copy(Path.Combine(api.FullName, file), Path.Combine(root, file));
-            foreach (var project in new[] { "OpenNexus.Platform.Core", "OpenNexus.Platform.Domain" })
+            foreach (var project in new[] { "OpenNexus.Platform.Core", "OpenNexus.Platform.Domain", "OpenNexus.Platform.Application" })
             foreach (var file in Directory.EnumerateFiles(Path.Combine(api.FullName, "src", "Platform", project), "*", SearchOption.AllDirectories))
             {
                 var relative = Path.GetRelativePath(api.FullName, file);
@@ -52,8 +53,50 @@ public sealed class ModuleTemplateTests
             var type = Assert.Single(Assembly.Load(await File.ReadAllBytesAsync(dll)).GetExportedTypes());
             Assert.Equal(assembly + ".StockItems2Module", type.FullName);
             Assert.Equal("stockitems2", Assert.IsAssignableFrom<IModule>(Activator.CreateInstance(type)).Id);
+
+            await VerifyReadFeature(api.FullName, root, module, projectFile, dll);
         }
         finally { Directory.Delete(root, recursive: true); }
+    }
+
+    private static async Task VerifyReadFeature(string api, string root, string module, string projectFile, string dll)
+    {
+        await Dotnet(root, "new", "install", Path.Combine(api, "templates", "crm-read"));
+        await Dotnet(root, "reference", "add", "src/Platform/OpenNexus.Platform.Application/OpenNexus.Platform.Application.csproj",
+            "--project", projectFile);
+
+        var source = Path.Combine(root, "src");
+        var output = Path.Combine(module, "Features", "GetStockSummary");
+        var before = Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories)
+            .ToDictionary(path => path, File.ReadAllBytes);
+        foreach (var invalid in new[] { "9Invalid", "Bad.Name", "bad-name", "NUL", "CUSTOMERS", new string('A', 49) })
+        {
+            await Dotnet(root, "new", "crm-read", "--module", "StockItems2", "-n", invalid, "-o", output);
+            await Dotnet(root, "new", "crm-read", "--module", invalid, "-n", "GetStockSummary", "-o", output);
+            Assert.False(Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any());
+        }
+
+        await Dotnet(root, "new", "crm-read", "--module", "StockItems2", "-n", "GetStockSummary", "-o", output);
+        var added = Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories).Except(before.Keys);
+        Assert.Equal(Path.Combine(output, "GetStockSummaryQuery.cs"), Assert.Single(added));
+        foreach (var (path, bytes) in before)
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+
+        await Dotnet(root, "build", projectFile, "-c", "Release", "--disable-build-servers");
+        var sample = Assembly.Load(await File.ReadAllBytesAsync(dll));
+        const string prefix = "OpenNexus.Modules.StockItems2.Features.GetStockSummary.GetStockSummary";
+        var query = sample.GetType(prefix + "Query", throwOnError: true)!;
+        var response = sample.GetType(prefix + "Response", throwOnError: true)!;
+        var handler = sample.GetType(prefix + "Handler", throwOnError: true)!;
+        Assert.Equal(typeof(MembershipRequest<>).MakeGenericType(response), query.BaseType);
+        var request = Assert.IsAssignableFrom<IApplicationRequest>(Activator.CreateInstance(query));
+        Assert.Equal(new RequestAccess(true), request.Access);
+        var handle = handler.GetMethod("Handle", [query, typeof(CancellationToken)]);
+        Assert.NotNull(handle);
+        Assert.Equal(typeof(ValueTask<>).MakeGenericType(response), handle.ReturnType);
+        var error = Assert.Throws<TargetInvocationException>(() =>
+            handle.Invoke(Activator.CreateInstance(handler), [request, CancellationToken.None]));
+        Assert.IsType<RequestAccessDeniedException>(error.InnerException);
     }
 
     private static async Task Dotnet(string root, params string[] args)

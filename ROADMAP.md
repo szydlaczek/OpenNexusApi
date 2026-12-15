@@ -12,7 +12,7 @@ This is the shared, living plan for this repository. Read it before planning wor
 
 **SEARCH-01 is partial.** The [OpenNexusWeb endpoint](api/specs/cross-module-search.md#opennexusweb-contract) searches Customer and Contact names without totals. The [signed comparison](api/specs/cross-module-search.md#signed-navigation-comparison) covers navigation with and without exact totals. Review navigation needs, label visibility and client eligibility before expanding scope.
 
-**GEN-01 is partial.** The [local module template](api/specs/module-template.md) creates a buildable module and Domain in isolation. Registration and feature generation remain separate.
+**GEN-01 is partial.** The [local templates](api/specs/module-template.md) create an isolated module, Domain and optional read-only query with a handler that denies access. Registration and actual business reads remain separate.
 
 Directory's tenants, profiles, memberships, roles, current database permissions and access-revocation tests already exist. Do not recreate that MVP when the user asks to continue Directory work.
 
@@ -38,7 +38,7 @@ Keep this roadmap and future additions in English. Update it for each relevant i
 | 4. Audit & reliable events | Done — MVP | Append-only audit metadata, transactional source Outbox, PostgreSQL-backed Wolverine inbox/outbox, RabbitMQ, retry, deduplication and replay; Directory and Customers optimistic versions complete | Before/after values and delivery monitoring/retention are AUD-02/AUD-03 extensions |
 | 5. Sales | Done — MVP | Pipelines, stages, opportunities, values/customer/primary-contact links; additionally quotes, orders and idempotent conversion | Catalog pricing, payments, fulfillment, invoices and automation are SAL-03 extensions |
 | 6. Integrations & search | Partial | Tenant API keys; signed outbound webhooks with durable retries/replay; job enqueue, leasing and local probe cancellation; reliable events/background workers; Redis provisioned | Production job worker, broader search and application Redis caching |
-| 7. Module generators | Partial | English project skills, architecture tests and a [local module template](api/specs/module-template.md) | Feature and persistence generation, broader consistency checks |
+| 7. Module generators | Partial | English project skills, architecture tests and [module and read templates](api/specs/module-template.md) | Command and persistence generation, broader consistency checks |
 
 ## Completed implementation baseline
 
@@ -72,7 +72,7 @@ The completed API-key and webhook foundations are listed above. The queue tracks
 | INT-03 | Partial | Typed probe enqueue, tenant-scoped idempotency, leased claim and atomic test effect with a durable receipt. Local attempts have bounded retries, timeouts and durable tenant cancellation. A separate human probe checks current Directory access. AC-07 verifies local log privacy and event filtering. Single-page dispatch visits each routed tenant once. Abandoned leases retry after 5 or 10 seconds from recovery. Explicit renewal preserves the attempt deadline. Explicit dispatch resumes from a durable cursor. A test-only host runs sequential pages and rechecks human grants after restart. Production use awaits an operation-specific authorization policy and [readiness evidence](api/specs/integration-jobs.md#evidence-required-before-enabling-a-handler). No public API. |
 | SEARCH-01 | Partial | [POST /api/search](api/specs/cross-module-search.md#opennexusweb-contract) supports human Customer and Contact name navigation with independent grants and a protected cursor. Exact totals remain internal. Activities, Sales and machine access are outside the approved panel scope. |
 | CACHE-01 | Planned | [Application cache review](api/specs/application-cache.md) found no justified first entry. Revisit with a measured expensive tenant read, safe revision invalidation and an availability budget. |
-| GEN-01 | Partial | [Local crm-module v1](api/specs/module-template.md) generates an empty module and pure Domain. Feature requests and handlers, permissions, metadata, persistence and test generation remain open. |
+| GEN-01 | Partial | [Local templates](api/specs/module-template.md) generate an empty module, pure Domain and optional read-only starter. Commands, permissions, metadata, persistence and test generation remain open. |
 | GEN-02 | Partial | [Module template smoke test](api/tests/OpenNexusApi.Tests/Architecture/ModuleTemplateTests.cs) covers initial project boundaries and a compiled sample. Broader generated artifact consistency checks remain open. |
 
 ## Further extensions
@@ -127,3 +127,4 @@ These are separate from closing the original MVP gaps and require their own agre
 | 2026-12-14 | GEN-01 partial — [local module template v1](api/specs/module-template.md) | Clean Release solution and isolated StockItems2 builds. All five architecture tests passed, including CLI installation, rejected names and compiled module identity. Resume with a separately scoped feature template. |
 | 2026-12-14 | SEARCH-01 partial — [OpenNexusWeb name search contract](api/specs/cross-module-search.md#opennexusweb-contract) | Clean Release build and 42 focused tests passed, including [HTTP navigation, access, log capture and OpenAPI](api/tests/OpenNexusApi.Tests/Integration/NameSearchHttpTests.cs). Connect the panel separately in OpenNexusWeb. |
 | 2026-12-15 | Local tooling complete — [Development Swagger UI](api/specs/local-infrastructure.md#development-api-reference) | Release build and 22 focused tests passed. Chromium displayed all 88 OpenAPI operations with local assets. Staging and Production register no documentation routes. Recheck coverage when adding routes. |
+| 2026-12-15 | GEN-01 partial — [isolated read-only feature starter](api/specs/module-template.md#read-only-feature-starter) | Release solution and both StockItems2 builds passed. Five architecture tests passed, including invalid inputs, single-file generation, typed membership access and direct denial. Define operation-specific access and scoped bus tests before enabling any read. |
