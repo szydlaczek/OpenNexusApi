@@ -54,33 +54,20 @@ public sealed class ModuleTemplateTests
             Assert.Equal(assembly + ".StockItems2Module", type.FullName);
             Assert.Equal("stockitems2", Assert.IsAssignableFrom<IModule>(Activator.CreateInstance(type)).Id);
 
-            await VerifyReadFeature(api.FullName, root, module, projectFile, dll);
+            await VerifyFeatures(api.FullName, root, module, projectFile, dll);
         }
         finally { Directory.Delete(root, recursive: true); }
     }
 
-    private static async Task VerifyReadFeature(string api, string root, string module, string projectFile, string dll)
+    private static async Task VerifyFeatures(string api, string root, string module, string projectFile, string dll)
     {
-        await Dotnet(root, "new", "install", Path.Combine(api, "templates", "crm-read"));
+        await Dotnet(root, "new", "install", Path.Combine(api, "templates", "crm-read"),
+            Path.Combine(api, "templates", "crm-command"));
         await Dotnet(root, "reference", "add", "src/Platform/OpenNexus.Platform.Application/OpenNexus.Platform.Application.csproj",
             "--project", projectFile);
 
-        var source = Path.Combine(root, "src");
-        var output = Path.Combine(module, "Features", "GetStockSummary");
-        var before = Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories)
-            .ToDictionary(path => path, File.ReadAllBytes);
-        foreach (var invalid in new[] { "9Invalid", "Bad.Name", "bad-name", "NUL", "CUSTOMERS", new string('A', 49) })
-        {
-            await Dotnet(root, "new", "crm-read", "--module", "StockItems2", "-n", invalid, "-o", output);
-            await Dotnet(root, "new", "crm-read", "--module", invalid, "-n", "GetStockSummary", "-o", output);
-            Assert.False(Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any());
-        }
-
-        await Dotnet(root, "new", "crm-read", "--module", "StockItems2", "-n", "GetStockSummary", "-o", output);
-        var added = Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories).Except(before.Keys);
-        Assert.Equal(Path.Combine(output, "GetStockSummaryQuery.cs"), Assert.Single(added));
-        foreach (var (path, bytes) in before)
-            Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
+        await GenerateFeature(root, module, "crm-read", "GetStockSummary", "Query");
+        await GenerateFeature(root, module, "crm-command", "AdjustStock", "Command");
 
         // Running the probe builds the generated project through its project reference.
         // Keep the probe host and Wolverine discovery out of the API test process.
@@ -104,6 +91,26 @@ public sealed class ModuleTemplateTests
         var error = Assert.Throws<TargetInvocationException>(() =>
             handle.Invoke(Activator.CreateInstance(handler), [request, CancellationToken.None]));
         Assert.IsType<RequestAccessDeniedException>(error.InnerException);
+    }
+
+    private static async Task GenerateFeature(string root, string module, string template, string name, string suffix)
+    {
+        var source = Path.Combine(root, "src");
+        var output = Path.Combine(module, "Features", name);
+        var before = Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories)
+            .ToDictionary(path => path, File.ReadAllBytes);
+        foreach (var invalid in new[] { "9Invalid", "Bad.Name", "bad-name", "NUL", "CUSTOMERS", new string('A', 49) })
+        {
+            await Dotnet(root, "new", template, "--module", "StockItems2", "-n", invalid, "-o", output);
+            await Dotnet(root, "new", template, "--module", invalid, "-n", name, "-o", output);
+            Assert.False(Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any());
+        }
+
+        await Dotnet(root, "new", template, "--module", "StockItems2", "-n", name, "-o", output);
+        var added = Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories).Except(before.Keys);
+        Assert.Equal(Path.Combine(output, name + suffix + ".cs"), Assert.Single(added));
+        foreach (var (path, bytes) in before)
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
     }
 
     private static async Task Dotnet(string root, params string[] args)
