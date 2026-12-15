@@ -1,10 +1,12 @@
 using System.Diagnostics;
 using System.Security.Claims;
+using FluentValidation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using OpenNexus.Modules.StockItems2;
+using OpenNexus.Modules.StockItems2.Features.AdjustStock;
 using OpenNexus.Modules.StockItems2.Features.GetStockSummary;
 using OpenNexus.Platform.Application;
 using OpenNexus.Platform.Core.MultiTenancy;
@@ -19,12 +21,27 @@ await using (var app = WebApplication.CreateBuilder().Build())
         throw new InvalidOperationException("Unexpected generated endpoint.");
 }
 
+// Check the exact outcome type and denial even when middleware is absent.
+var command = new AdjustStockCommand(new AdjustStockInput());
+if (command.Access != new RequestAccess(true))
+    throw new InvalidOperationException("Unexpected command access declaration.");
+try
+{
+    ValueTask<AdjustStockOutcome> result = new AdjustStockHandler().Handle(command, CancellationToken.None);
+    await result;
+    throw new InvalidOperationException("Direct command invocation returned a result.");
+}
+catch (RequestAccessDeniedException) { }
+
 // Inline Wolverine handlers can open a nested scope. Flow only this invocation's
 // synthetic request context, as IHttpContextAccessor does in the API.
 var current = new AsyncLocal<AccessProbe?>();
 using var host = Host.CreateDefaultBuilder()
     .ConfigureServices(services =>
     {
+        // Test only the adapter's required-input rule. No business rules or grants.
+        services.AddScoped<IValidator<AdjustStockInput>, InlineValidator<AdjustStockInput>>();
+        services.AddInputValidation<AdjustStockCommand, AdjustStockInput>();
         services.AddScoped(_ => current.Value ?? throw new InvalidOperationException("Missing test context."));
         services.AddScoped<ICurrentUser>(sp => sp.GetRequiredService<AccessProbe>());
         services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<AccessProbe>());
@@ -36,19 +53,32 @@ using var host = Host.CreateDefaultBuilder()
         options.CodeGeneration.AlwaysUseServiceLocationFor<ICurrentUser>();
         options.CodeGeneration.AlwaysUseServiceLocationFor<ITenantContext>();
         options.CodeGeneration.AlwaysUseServiceLocationFor<IUserAccessService>();
+        options.CodeGeneration.AlwaysUseServiceLocationFor<IEnumerable<IValidator<AdjustStockCommand>>>();
         options.Policies.Add<ApplicationRequestPolicy>();
     }).Build();
 await host.StartAsync();
 try
 {
-    await Verify<AuthenticationRequiredException>(authenticated: false, active: false);
-    await Verify<RequestAccessDeniedException>(authenticated: true, active: false, hasTenant: false);
-    await Verify<RequestAccessDeniedException>(authenticated: true, active: false);
-    await Verify<RequestAccessDeniedException>(authenticated: true, active: true);
+    await VerifyBoth<AuthenticationRequiredException>(authenticated: false, active: false);
+    await VerifyBoth<RequestAccessDeniedException>(authenticated: true, active: false, hasTenant: false);
+    await VerifyBoth<RequestAccessDeniedException>(authenticated: true, active: false);
+    await VerifyBoth<RequestAccessDeniedException>(authenticated: true, active: true);
+    var missing = new AdjustStockCommand(Input: null!);
+    await Verify<RequestAccessDeniedException, AdjustStockOutcome>(missing, typeof(AdjustStockHandler), true, false);
+    await Verify<ValidationException, AdjustStockOutcome>(missing, typeof(AdjustStockHandler), true, true);
 }
 finally { await host.StopAsync(); }
 
-async Task Verify<TException>(bool authenticated, bool active, bool hasTenant = true) where TException : Exception
+async Task VerifyBoth<TException>(bool authenticated, bool active, bool hasTenant = true) where TException : Exception
+{
+    await Verify<TException, GetStockSummaryResponse>(new GetStockSummaryQuery(), typeof(GetStockSummaryHandler),
+        authenticated, active, hasTenant);
+    await Verify<TException, AdjustStockOutcome>(command, typeof(AdjustStockHandler),
+        authenticated, active, hasTenant);
+}
+
+async Task Verify<TException, TResponse>(IApplicationRequest<TResponse> request, Type handler,
+    bool authenticated, bool active, bool hasTenant = true) where TException : Exception
 {
     await using var scope = host.Services.CreateAsyncScope();
     var probe = new AccessProbe(hasTenant ? Guid.NewGuid() : null, active);
@@ -58,18 +88,19 @@ async Task Verify<TException>(bool authenticated, bool active, bool hasTenant = 
     var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
     try
     {
-        await bus.InvokeAsync<GetStockSummaryResponse>(new GetStockSummaryQuery());
+        await bus.InvokeAsync<TResponse>(request);
     }
     catch (TException error)
     {
         // Middleware and handler both deny with the same exception for an authenticated caller.
         var reachedHandler = new StackTrace(error).GetFrames()
-            .Any(frame => frame.GetMethod()?.DeclaringType == typeof(GetStockSummaryHandler));
-        if (reachedHandler != active || probe.Lookups != (authenticated && hasTenant ? 1 : 0))
+            .Any(frame => frame.GetMethod()?.DeclaringType == handler);
+        var expectedHandler = active && error is not ValidationException;
+        if (reachedHandler != expectedHandler || probe.Lookups != (authenticated && hasTenant ? 1 : 0))
             throw new InvalidOperationException($"Unexpected denial path for authenticated={authenticated}, tenant={hasTenant}, active={active}.", error);
         return;
     }
-    throw new InvalidOperationException("Generated read returned a result.");
+    throw new InvalidOperationException("Generated request returned a result.");
 }
 
 sealed class AccessProbe(Guid? tenant, bool active) : ICurrentUser, ITenantContext, IUserAccessService
