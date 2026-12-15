@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using OpenNexus.Modules.StockItems2;
 using OpenNexus.Modules.StockItems2.Features.AdjustStock;
+using OpenNexus.Modules.StockItems2.Features.GetStockDetails;
 using OpenNexus.Modules.StockItems2.Features.GetStockSummary;
 using OpenNexus.Platform.Application;
 using OpenNexus.Platform.Core.MultiTenancy;
@@ -63,6 +64,7 @@ try
     await VerifyBoth<RequestAccessDeniedException>(authenticated: true, active: false, hasTenant: false);
     await VerifyBoth<RequestAccessDeniedException>(authenticated: true, active: false);
     await VerifyBoth<RequestAccessDeniedException>(authenticated: true, active: true);
+    await VerifyGuardedRead();
     var missing = new AdjustStockCommand(Input: null!);
     await Verify<RequestAccessDeniedException, AdjustStockOutcome>(missing, typeof(AdjustStockHandler), true, false);
     await Verify<ValidationException, AdjustStockOutcome>(missing, typeof(AdjustStockHandler), true, true);
@@ -77,14 +79,48 @@ async Task VerifyBoth<TException>(bool authenticated, bool active, bool hasTenan
         authenticated, active, hasTenant);
 }
 
+async Task VerifyGuardedRead()
+{
+    const string permission = "stockitems2.getstockdetails";
+    const string other = "stockitems2.other";
+    var catalog = new PermissionCatalog([GetStockDetailsQuery.RequiredPermission]);
+    var query = new GetStockDetailsQuery();
+    if (!catalog.Contains(permission) || catalog.ApiKeyPermissions.Count != 0 ||
+        query.Access != new RequestAccess(true, permission, true))
+        throw new InvalidOperationException("Unexpected guarded permission declaration.");
+
+    var tenant = Guid.NewGuid();
+    var human = new ClaimsPrincipal(new ClaimsIdentity([new Claim("iss", "sample"), new Claim("sub", "member"),
+        new Claim(PlatformClaims.Permission, permission)], "test"));
+    var machine = ApiKeyPrincipal.Create(new ApiKeyIdentity(Guid.NewGuid(), tenant, 1));
+    await Check(query, human, [permission], expectHandler: false, active: false);
+    await Check(query, human, [], expectHandler: false);
+    await Check(query with { Permission = other }, human, [other], expectHandler: false);
+    await Check(query, human, [permission], expectHandler: true);
+    await Check(query, human, [], expectHandler: false); // Same principal after revocation.
+    await Check(query, machine, [permission], expectHandler: false);
+
+    Task Check(GetStockDetailsQuery message, ClaimsPrincipal actor, string[] grants, bool expectHandler, bool active = true) =>
+        ExpectDenial<RequestAccessDeniedException, GetStockDetailsResponse>(message, typeof(GetStockDetailsHandler),
+            new AccessProbe(tenant, active) { Principal = actor, Grants = new HashSet<string>(grants) },
+            expectHandler, actor == machine ? 0 : 1);
+}
+
 async Task Verify<TException, TResponse>(IApplicationRequest<TResponse> request, Type handler,
     bool authenticated, bool active, bool hasTenant = true) where TException : Exception
 {
-    await using var scope = host.Services.CreateAsyncScope();
     var probe = new AccessProbe(hasTenant ? Guid.NewGuid() : null, active);
-    current.Value = probe;
     if (authenticated)
         probe.Principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("iss", "sample"), new Claim("sub", "member")], "test"));
+    await ExpectDenial<TException, TResponse>(request, handler, probe,
+        active && typeof(TException) != typeof(ValidationException), authenticated && hasTenant ? 1 : 0);
+}
+
+async Task ExpectDenial<TException, TResponse>(IApplicationRequest<TResponse> request, Type handler,
+    AccessProbe probe, bool expectedHandler, int expectedLookups) where TException : Exception
+{
+    await using var scope = host.Services.CreateAsyncScope();
+    current.Value = probe;
     var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
     try
     {
@@ -95,9 +131,8 @@ async Task Verify<TException, TResponse>(IApplicationRequest<TResponse> request,
         // Middleware and handler both deny with the same exception for an authenticated caller.
         var reachedHandler = new StackTrace(error).GetFrames()
             .Any(frame => frame.GetMethod()?.DeclaringType == handler);
-        var expectedHandler = active && error is not ValidationException;
-        if (reachedHandler != expectedHandler || probe.Lookups != (authenticated && hasTenant ? 1 : 0))
-            throw new InvalidOperationException($"Unexpected denial path for authenticated={authenticated}, tenant={hasTenant}, active={active}.", error);
+        if (reachedHandler != expectedHandler || probe.Lookups != expectedLookups)
+            throw new InvalidOperationException($"Unexpected denial path for {handler.Name}: handler={reachedHandler}, lookups={probe.Lookups}.", error);
         return;
     }
     throw new InvalidOperationException("Generated request returned a result.");
@@ -107,12 +142,13 @@ sealed class AccessProbe(Guid? tenant, bool active) : ICurrentUser, ITenantConte
 {
     public ClaimsPrincipal Principal { get; set; } = new();
     public Guid? TenantId => tenant;
+    public IReadOnlySet<string> Grants { get; init; } = new HashSet<string>();
     public int Lookups { get; private set; }
 
     public Task<TenantAccess> GetAccessAsync(ClaimsPrincipal principal, Guid tenantId, CancellationToken cancellationToken)
     {
         if (principal != Principal || tenantId != TenantId) throw new InvalidOperationException("Wrong scope.");
         Lookups++;
-        return Task.FromResult(active ? new TenantAccess(true, false, new HashSet<string>()) : TenantAccess.Denied);
+        return Task.FromResult(new TenantAccess(active, false, Grants));
     }
 }

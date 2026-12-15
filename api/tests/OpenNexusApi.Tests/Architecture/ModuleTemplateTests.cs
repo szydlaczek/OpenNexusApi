@@ -67,6 +67,7 @@ public sealed class ModuleTemplateTests
             "--project", projectFile);
 
         await GenerateFeature(root, module, "crm-read", "GetStockSummary", "Query");
+        await GenerateFeature(root, module, "crm-read", "GetStockDetails", "Query", "--guarded");
         await GenerateFeature(root, module, "crm-command", "AdjustStock", "Command");
 
         // Running the probe builds the generated project through its project reference.
@@ -93,7 +94,7 @@ public sealed class ModuleTemplateTests
         Assert.IsType<RequestAccessDeniedException>(error.InnerException);
     }
 
-    private static async Task GenerateFeature(string root, string module, string template, string name, string suffix)
+    private static async Task GenerateFeature(string root, string module, string template, string name, string suffix, params string[] options)
     {
         var source = Path.Combine(root, "src");
         var output = Path.Combine(module, "Features", name);
@@ -101,12 +102,12 @@ public sealed class ModuleTemplateTests
             .ToDictionary(path => path, File.ReadAllBytes);
         foreach (var invalid in new[] { "9Invalid", "Bad.Name", "bad-name", "NUL", "CUSTOMERS", new string('A', 49) })
         {
-            await Dotnet(root, "new", template, "--module", "StockItems2", "-n", invalid, "-o", output);
-            await Dotnet(root, "new", template, "--module", invalid, "-n", name, "-o", output);
+            await Dotnet(root, ["new", template, "--module", "StockItems2", "-n", invalid, "-o", output, .. options]);
+            await Dotnet(root, ["new", template, "--module", invalid, "-n", name, "-o", output, .. options]);
             Assert.False(Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any());
         }
 
-        await Dotnet(root, "new", template, "--module", "StockItems2", "-n", name, "-o", output);
+        await Dotnet(root, ["new", template, "--module", "StockItems2", "-n", name, "-o", output, .. options]);
         var added = Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories).Except(before.Keys);
         Assert.Equal(Path.Combine(output, name + suffix + ".cs"), Assert.Single(added));
         foreach (var (path, bytes) in before)

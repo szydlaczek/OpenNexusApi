@@ -6,7 +6,7 @@ For a feature overview, see the [repository README](../README.md). This guide co
 
 Read and maintain the shared [development roadmap](../ROADMAP.md) for current status, priorities and remaining work. Detailed feature contracts stay in specs.
 
-Use [GEN-01](specs/module-template.md) to try `crm-module`, `crm-read` and `crm-command` in isolation. Both generated handlers deny all requests. The templates leave the host and solution untouched.
+Use [GEN-01](specs/module-template.md) to try `crm-module`, `crm-read` and `crm-command` in isolation. Use [crm-read --guarded](specs/module-template.md#guarded-read) to declare a human-only operation permission. All generated handlers deny access. The templates leave the host and solution untouched.
 
 ## Application and domain boundaries
 

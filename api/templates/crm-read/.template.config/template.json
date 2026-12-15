@@ -19,6 +19,24 @@
       "replaces": "__MODULE__",
       "description": "Name of the isolated crm-module project area."
     },
+    "guarded": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "false",
+      "description": "Require a human member with the module.operation grant. No registration or access is generated."
+    },
+    "ModuleId": {
+      "type": "generated",
+      "generator": "casing",
+      "parameters": { "source": "module", "toLower": true },
+      "replaces": "__MODULEID__"
+    },
+    "OperationId": {
+      "type": "generated",
+      "generator": "casing",
+      "parameters": { "source": "name", "toLower": true },
+      "replaces": "__OPERATIONID__"
+    },
     "ValidName": {
       "type": "generated",
       "generator": "regexMatch",
