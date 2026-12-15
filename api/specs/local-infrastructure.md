@@ -21,3 +21,9 @@ Standardowy profil uruchomienia hosta (`http`) w Visual Studio i `dotnet run` ur
 ## Granice zmiany
 
 Ta zmiana przygotowuje kontenery i konfigurację połączeń. Cache Redis oraz transport zdarzeń RabbitMQ będą integrowane w kolejnych etapach; aplikacja nadal korzysta z InProcessEventBus. Migracje bazy pozostają jawnym krokiem EF CLI, zgodnie ze specyfikacją fundamentu.
+
+## Development API reference
+
+Both local launch profiles serve a read-only [Swagger UI](http://localhost:5080/swagger). The host serves the UI assets locally and uses the existing ASP.NET Core OpenAPI document at `/openapi/v1.json`. Only Development maps the two anonymous documentation routes. Business authorization and technical route exclusions stay unchanged.
+
+Verify that every described API method and path appears in the document, that the viewer loads it without external requests, and that authorization persistence and request submission are disabled. Check that Staging and Production register no documentation endpoints.

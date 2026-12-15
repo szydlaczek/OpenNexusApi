@@ -3,7 +3,10 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using OpenNexus.Modules.Customers.Contracts;
 using OpenNexus.Modules.Customers.Domain;
 using OpenNexus.Modules.Customers.Permissions;
@@ -14,6 +17,33 @@ namespace OpenNexusApi.Tests.Integration;
 
 public sealed class CustomersApiTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
+    [Fact]
+    public async Task Swagger_browses_the_existing_document_with_all_described_API_routes()
+    {
+        using var client = fixture.Factory.CreateClient();
+        Assert.Contains("OpenNexus API", await client.GetStringAsync("/swagger"));
+        var script = await client.GetStringAsync("/swagger/index.js");
+        Assert.Contains("../openapi/v1.json", script);
+        Assert.Contains("\"persistAuthorization\":false", script);
+        Assert.Contains("\"supportedSubmitMethods\":[]", script);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/swagger/swagger-ui-bundle.js")).StatusCode);
+
+        using var document = JsonDocument.Parse(await client.GetStringAsync("/openapi/v1.json"));
+        var paths = document.RootElement.GetProperty("paths");
+        var routes = fixture.Factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText?.StartsWith("/api/", StringComparison.Ordinal) == true &&
+                        e.Metadata.GetMetadata<IExcludeFromDescriptionMetadata>()?.ExcludeFromDescription != true);
+        Assert.NotEmpty(routes);
+        foreach (var route in routes)
+        {
+            // OpenAPI drops route constraints such as {id:guid}.
+            var path = Regex.Replace(route.RoutePattern.RawText!, @":[^}]+(?=})", "").TrimEnd('/');
+            foreach (var method in route.Metadata.GetRequiredMetadata<IHttpMethodMetadata>().HttpMethods)
+                Assert.True(paths.GetProperty(path).TryGetProperty(method.ToLowerInvariant(), out _), $"{method} {path}");
+        }
+    }
+
     [Fact]
     public async Task Health_and_openapi_are_available_and_modules_are_discovered()
     {

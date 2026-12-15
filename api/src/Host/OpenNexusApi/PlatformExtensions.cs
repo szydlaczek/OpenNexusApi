@@ -7,6 +7,7 @@ using OpenNexus.Platform.MultiTenancy;
 using OpenNexus.Platform.Security;
 using OpenNexus.Platform.Application;
 using Wolverine;
+using OpenNexusApi.Development;
 using OpenNexusApi.Operations;
 
 namespace OpenNexusApi;
@@ -47,10 +48,7 @@ internal static class PlatformExtensions
         }).AllowAnonymous();
         app.MapGet("/api/modules", async (IMessageBus bus, CancellationToken ct) =>
             Results.Ok(await bus.InvokeAsync<IReadOnlyList<ModuleResponse>>(new GetModulesQuery(), ct))).RequireAuthorization();
-        if (app.Environment.IsDevelopment())
-        {
-            app.MapOpenApi().AllowAnonymous();
-        }
+        app.MapDevelopmentDocumentation();
         return app;
     }
 }

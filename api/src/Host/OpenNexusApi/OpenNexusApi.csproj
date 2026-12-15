@@ -19,6 +19,7 @@
     <ProjectReference Include="../../Modules/Sales/OpenNexus.Modules.Sales.csproj" />
     <ProjectReference Include="../../Modules/Integrations/OpenNexus.Modules.Integrations.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

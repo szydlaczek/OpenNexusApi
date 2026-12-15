@@ -1,6 +1,6 @@
 # OpenNexus development roadmap
 
-Last updated: 2026-12-14.
+Last updated: 2026-12-15.
 
 This is the shared, living plan for this repository. Read it before planning work and update it in the same change as the work it tracks. Feature specifications describe contracts and implementation details; this file records current status, remaining work and priorities. README files provide the product/setup overview.
 
@@ -126,3 +126,4 @@ These are separate from closing the original MVP gaps and require their own agre
 | 2026-12-14 | CACHE-01 planned — [candidate review](api/specs/application-cache.md) | Checked Redis provisioning, host startup, module discovery and Directory and Metadata access. Documentation only. Resume when a non-sensitive repeated read has a measured cost and an owner. |
 | 2026-12-14 | GEN-01 partial — [local module template v1](api/specs/module-template.md) | Clean Release solution and isolated StockItems2 builds. All five architecture tests passed, including CLI installation, rejected names and compiled module identity. Resume with a separately scoped feature template. |
 | 2026-12-14 | SEARCH-01 partial — [OpenNexusWeb name search contract](api/specs/cross-module-search.md#opennexusweb-contract) | Clean Release build and 42 focused tests passed, including [HTTP navigation, access, log capture and OpenAPI](api/tests/OpenNexusApi.Tests/Integration/NameSearchHttpTests.cs). Connect the panel separately in OpenNexusWeb. |
+| 2026-12-15 | Local tooling complete — [Development Swagger UI](api/specs/local-infrastructure.md#development-api-reference) | Release build and 22 focused tests passed. Chromium displayed all 88 OpenAPI operations with local assets. Staging and Production register no documentation routes. Recheck coverage when adding routes. |

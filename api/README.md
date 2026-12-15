@@ -93,6 +93,10 @@ dotnet run --project src/Host/OpenNexusApi --launch-profile http
 
 Migrations are explicit; the host does not apply them automatically. Apply Operations first, then all seven module contexts in the order above. Contacts depends on Customers; Activities depends on Customers and Contacts; Sales depends on Customers. Apply Integrations last, after Operations/Directory and existing modules; it adds restricted tenant/source references. Roll it back before its principals. Sales must be rolled back before Customers/Contacts. Reverse that dependency order when rolling these module migrations back. The new migrations add `contacts.contacts`, `activities.activities`, indexes and tenant-aware foreign keys without rewriting existing customer data. Cross-context foreign keys are deliberately maintained in module migrations rather than importing foreign EF entity mappings.
 
+### Browse the API
+
+After running `dotnet run --project src/Host/OpenNexusApi --launch-profile http` from `api/`, open [Swagger UI](http://localhost:5080/swagger) manually. Both Development profiles serve the same local viewer. Filter by tag and expand operations to inspect the existing OpenAPI document. The viewer has no sign-in or request submission controls. Use an authenticated client for protected operations. Outside Development, neither documentation route is registered.
+
 - API: `http://localhost:5080`
 - OpenAPI JSON in Development: `http://localhost:5080/openapi/v1.json`
 - Liveness: `/health/live`

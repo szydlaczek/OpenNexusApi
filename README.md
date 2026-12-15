@@ -167,11 +167,14 @@ Requirements: a .NET 10 SDK matching `global.json`, and Docker Desktop using Lin
 
 Open [OpenNexusApi.slnx](api/OpenNexusApi.slnx) in Visual Studio, set `OpenNexusApi` as the startup project, choose the **http** profile and press **F5**. Before starting the API, the profile starts PostgreSQL, Redis and RabbitMQ and waits for their health checks.
 
+Once the host starts, open [Swagger UI](http://localhost:5080/swagger) in your browser. Expand an operation to inspect its parameters, request and response schemas. The viewer is read-only. See the [CLI setup](api/README.md) for local dependencies and database setup.
+
 On Windows, the application attempts to start Docker Desktop from its default installation path if the engine is unavailable. Opening the solution alone does not start containers. The **http (bez Dockera)** profile runs only the API.
 
 | Service | Local address |
 | --- | --- |
 | API | `http://localhost:5080` |
+| Swagger UI in Development | [http://localhost:5080/swagger](http://localhost:5080/swagger) |
 | OpenAPI JSON in Development | `http://localhost:5080/openapi/v1.json` |
 | PostgreSQL | `localhost:5433`, database `opennexus` |
 | Redis | `localhost:6379` |
