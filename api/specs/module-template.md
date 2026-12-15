@@ -15,6 +15,12 @@ Install [crm-read](../templates/crm-read/.template.config/template.json) separat
 
 For this step, the scratch implementation project needs an explicit [Platform.Application](../src/Platform/OpenNexus.Platform.Application/Requests.cs) reference. The generator writes one file with a parameterless typed query, empty response and Wolverine handler. In the file name and source, `__FEATURE__` becomes the operation stem. In the namespace, `__MODULE__` becomes the module name. For example, `GetStockSummaryQuery` derives from `MembershipRequest<GetStockSummaryResponse>` and declares active tenant membership. Membership alone can include machine principals. The handler always throws `RequestAccessDeniedException`, including on direct invocation. Before allowing any read, specify actor eligibility, permission and record visibility, implement tenant scoping and test through a scoped bus. No endpoint, registration, grant, storage or post-action is generated.
 
+### Guarded read
+
+Pass `--guarded` explicitly to `crm-read` to declare a human-only permission. The key joins the lowercase module name and operation stem with a dot. For example, `StockItems2` and `GetStockDetails` produce `stockitems2.getstockdetails`. Check normalized names for collisions and review their long-term stability before any integration. The CLI accepts no permission string or machine opt-in. Without the flag the existing membership-only starter is unchanged.
+
+The query owns a [PermissionDefinition](../src/Platform/OpenNexus.Platform.Core/Security/PermissionCatalog.cs) with API keys disabled. Its access declaration requires active membership and the exact grant, even if a caller changes the inherited permission property. No permission is registered or assigned. The handler still denies every call. Review any future catalog registration separately, including its effect on Owners and role assignments.
+
 ## Command starter
 
 [crm-command](../templates/crm-command/.template.config/template.json) uses the same module and operation naming rules as `crm-read`. Choose a distinct operation stem in a fresh feature directory. Its single file defines an empty input DTO, a typed command implementing `IHasInput<TInput>`, an empty outcome and a handler that always denies execution. The input contract supports the platform [input validation adapter](../src/Platform/OpenNexus.Platform.Application/RequestValidation.cs). The template registers no validators, routes or grants and performs no writes.
@@ -23,11 +29,13 @@ Membership is insufficient to authorize a write. Before replacing the denial, de
 
 ## Isolated verification
 
-From `api`, run the architecture suite with `dotnet test tests/OpenNexusApi.Tests -c Release --filter FullyQualifiedName~Architecture`. The [template test](../tests/OpenNexusApi.Tests/Architecture/ModuleTemplateTests.cs) uses a temporary CLI home and source tree, rejects invalid names by checking output, verifies project boundaries, builds the sample and checks the compiled module type and ID. It generates both features in the same module and checks the source tree for unintended writes after each step. It checks both compiled handler signatures and verifies denial on direct invocation. The second build runs the [isolated Wolverine probe](../tests/OpenNexusApi.Tests/Architecture/ReadProbe/Program.cs.txt) through a project reference to the generated module. The test removes its temporary tree afterwards.
+From `api`, run the architecture suite with `dotnet test tests/OpenNexusApi.Tests -c Release --filter FullyQualifiedName~Architecture`. The [template test](../tests/OpenNexusApi.Tests/Architecture/ModuleTemplateTests.cs) uses a temporary CLI home and source tree, rejects invalid names by checking output, verifies project boundaries, builds the sample and checks the compiled module type and ID. It generates both read variants and the command in the same module and checks the source tree for unintended writes after each step. It checks both compiled handler signatures and verifies denial on direct invocation. The second build runs the [isolated Wolverine probe](../tests/OpenNexusApi.Tests/Architecture/ReadProbe/Program.cs.txt) through a project reference to the generated module. The test removes its temporary tree afterwards.
 
 ### GEN-02 scoped dispatch
 
 The test copies the probe into the temporary tree. Its console host pins discovery to the compiled module and uses the platform [request policy](../src/Platform/OpenNexus.Platform.Application/ApplicationRequestPolicy.cs). Each scoped bus invokes a generated query or command with its exact response type. Synthetic principals, tenant contexts and membership responses isolate the test from JWT validation and Directory. No broker, database or HTTP listener is needed. The module must map zero endpoints.
+
+For the default query and command with valid input, the expected outcomes are below.
 
 | Caller | Membership lookups | Expected denial |
 | --- | --- | --- |
@@ -35,6 +43,8 @@ The test copies the probe into the temporary tree. Its console host pins discove
 | Authenticated without a tenant | 0 | Access denied before the handler |
 | Inactive member | 1 | Access denied before the handler |
 | Active member without grants | 1 | Access denied inside the generated handler |
+
+For the guarded query, a temporary catalog must contain the expected key and no machine permissions. Inactive membership with a stale grant, a token claim alone, a substituted permission and a revoked grant must all stop before the handler. Only an active human with the exact current grant reaches handler denial. A machine principal must stop before the membership lookup even when the test provider would return the grant.
 
 A returned response always fails the test. The probe distinguishes identical access exceptions by checking for the compiled handler type in the exception stack. For commands the probe alone registers an empty input validator and `AddInputValidation`. With a null input, inactive membership must cause access denial before validation. Active membership must cause a validation error before handler execution. With a present input, the table above applies.
 
@@ -68,6 +78,10 @@ To inspect a sample manually, run these Bash commands from `api` after checkout.
   test ! -e "$feature"
   dotnet new crm-read --module StockItems2 -n GetStockSummary -o "$feature"
   test -f "$feature/GetStockSummaryQuery.cs"
+  guarded="$out/Features/GetStockDetails"
+  test ! -e "$guarded"
+  dotnet new crm-read --guarded --module StockItems2 -n GetStockDetails -o "$guarded"
+  test -f "$guarded/GetStockDetailsQuery.cs"
   action="$out/Features/AdjustStock"
   test ! -e "$action"
   dotnet new crm-command --module StockItems2 -n AdjustStock -o "$action"
