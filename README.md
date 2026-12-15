@@ -83,7 +83,7 @@ Setup and examples: [backend guide](api/README.md) and [Directory.http](api/src/
 - Mandatory expiry, optimistic versions, tenant isolation and secret-free audit/source events.
 - Rotation, revocation and sponsor/tenant access changes take effect on the next request.
 
-See the [API keys guide](api/README.md#api-keys), [specification](api/specs/api-keys.md) and [HTTP examples](api/src/Host/OpenNexusApi/ApiKeys.http). General integration jobs, search and Redis caching remain planned.
+See the [API keys guide](api/README.md#api-keys), [specification](api/specs/api-keys.md) and [HTTP examples](api/src/Host/OpenNexusApi/ApiKeys.http). Human callers can use [Customer and Contact name search](api/specs/cross-module-search.md#opennexusweb-contract).
 
 ### Outbound webhooks
 
@@ -279,7 +279,7 @@ Skills cover specifications, DDD, Wolverine, Sales, modules, entities, CRUD, per
 - Further Custom Fields features: defaults, calculated/unique values, range queries, multiple combined filters, sorting and cross-module search.
 - User invitations, organization hierarchies within a tenant and deployment-specific identity-provider setup.
 - General integration jobs, Redis application caching and specific external integration subscribers; Redis is provisioned but unused.
-- Public cross-module search beyond the [internal Customer and Contact prototype](api/specs/cross-module-search.md#internal-prototype), OpenSearch/pgvector, workflows and UI extension slots.
+- Public cross-module search beyond the [Customer and Contact panel](api/specs/cross-module-search.md#opennexusweb-contract), OpenSearch/pgvector, workflows and UI extension slots.
 - Further generators beyond the [local module template](api/specs/module-template.md), OpenSpec tooling, OpenTelemetry/Grafana, NSwag clients and Playwright UI tests.
 
 Change delivery is at least once. The initial asynchronous subscriber records an idempotent receipt; external effects need their own transactional receipt and idempotency key. Retention/archival policies and a cross-tenant operations dashboard remain deployment work. Automatic EF transaction middleware is intentionally disabled: existing business transactions include audit and source events through SaveChanges.

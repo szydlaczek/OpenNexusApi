@@ -31,7 +31,7 @@ public sealed class NameSearchFixture : ApiFixture
     }
 }
 
-public sealed class NameSearchTests(NameSearchFixture fixture, ITestOutputHelper output) : IClassFixture<NameSearchFixture>
+public sealed partial class NameSearchTests(NameSearchFixture fixture, ITestOutputHelper output) : IClassFixture<NameSearchFixture>
 {
     private static readonly string[] Grants = ["customers.read", "contacts.read", "customers.create", "contacts.create"];
 
@@ -208,6 +208,10 @@ public sealed class NameSearchTests(NameSearchFixture fixture, ITestOutputHelper
             await db.Database.ExecuteSqlRawAsync("LOCK TABLE contacts.contacts IN ACCESS EXCLUSIVE MODE");
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
                 Search(client, new("Atlas")).WaitAsync(TimeSpan.FromSeconds(20)));
+            using var timeout = await client.PostAsJsonAsync(Route, new { term = "Atlas" });
+            Assert.Equal(HttpStatusCode.GatewayTimeout, timeout.StatusCode);
+            Assert.True(timeout.Headers.CacheControl?.NoStore);
+            Assert.DoesNotContain("Atlas", await timeout.Content.ReadAsStringAsync());
         }
         (await client.PutAsJsonAsync($"/api/customers/{initial.Items[0].Id}",
             new { name = "Renamed", expectedVersion = 1 })).EnsureSuccessStatusCode();
@@ -225,6 +229,7 @@ public sealed class NameSearchTests(NameSearchFixture fixture, ITestOutputHelper
         var key = await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<IssuedApiKeyResponse>();
         using var machine = fixture.Factory.CreateClient();
         machine.DefaultRequestHeaders.Authorization = new("ApiKey", key!.Credential);
+        Assert.Equal(HttpStatusCode.Forbidden, (await machine.PostAsJsonAsync("/api/search", new { term = "Atlas" })).StatusCode);
         await Assert.ThrowsAsync<RequestAccessDeniedException>(() => Search(machine, new("Atlas")));
         await Assert.ThrowsAsync<RequestAccessDeniedException>(() => Search(machine, new("Atlas", IncludeTotal: false)));
         await Assert.ThrowsAsync<RequestAccessDeniedException>(() => Invoke(machine,

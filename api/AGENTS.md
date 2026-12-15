@@ -15,7 +15,7 @@
 - Sales obejmuje pipeline/stages, Opportunities, Quotes/Orders i atomową konwersję. Reguły, waluty, numeracja i blokady są w [specyfikacji](specs/sales.md); stosuj [crm-sales](../.agents/skills/crm-sales/SKILL.md).
 - Sales opportunities support one optional primary contact through Contacts PublicContracts. Preserve the tenant/contact/customer composite FK, nullable standalone Contacts, lookup/filter grants and restricted contact deletion/reparenting; apply the Contacts principal-index migration before Sales. See [SAL-02](specs/opportunity-contacts.md).
 - [GEN-01](specs/module-template.md) provides a local `dotnet new crm-module` scaffold only. Validate in isolation. Registration and feature generation remain separate.
-- Nie ma jeszcze frontendu, silnika rozszerzeń UI, `ISearchProvider`, publicznej wyszukiwarki ani silnika workflow. [SEARCH-01](specs/cross-module-search.md) provides an internal human-only name query over Customers and Contacts. Preserve both source grants and fresh request scopes. Zweryfikuj stan kodu przed ich wykorzystaniem.
+- Nie ma jeszcze frontendu, silnika rozszerzeń UI, `ISearchProvider` ani silnika workflow. [SEARCH-01](specs/cross-module-search.md) exposes human-only Customer and Contact name navigation at `POST /api/search`. Keep totals internal. Preserve both source grants and fresh request scopes. Zweryfikuj stan kodu przed ich wykorzystaniem.
 
 ## Architektura
 

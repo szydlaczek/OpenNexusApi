@@ -1,6 +1,28 @@
 # SEARCH-01 — Cross-module search
 
-**Partial.** The intended MVP lets a tenant member find a readable record by its label and open it through the owning API. Search coordinates a read. Each source owns visibility, matching and display. The internal prototype covers the first two kinds only. It adds no route, grant, migration or infrastructure.
+**Partial.** The intended MVP lets a tenant member find a readable record by its label and open it through the owning API. Search coordinates a read. Each source owns visibility, matching and display. The API for OpenNexusWeb supports the first two kinds only. The panel itself is separate work. No new grants, migrations or infrastructure are needed.
+
+## OpenNexusWeb contract
+
+Send `POST /api/search` with a signed human bearer token and `Content-Type: application/json`. The [endpoint](../src/Host/OpenNexusApi/SearchEndpoint.cs) is a read. Its OpenAPI operation is `SearchNames`. Keep the term and opaque cursor in the UTF-8 JSON body. URLs can appear in access logs.
+
+```json
+{"term":"Atlas","limit":20,"cursor":null}
+```
+
+- The body is limited to 8192 bytes. Supply a literal substring of 2–100 UTF-16 code units after trimming. Preserve case and diacritics. For example, `Łódź`, `łódź` and `Lodz` are distinct. Limit is optional, defaults to 20 and accepts 1–50. Omit the cursor on the first request or send null. Unknown fields including `includeTotal` and `tenantId` are invalid.
+- An active human member sees Customer names with `customers.read` and Contact full names with `contacts.read`. An active member with neither grant receives an empty page. No email, related IDs, snippets, counts or per-source diagnostics are returned.
+- A successful page has `Cache-Control: no-store`. Render labels as text. Use the exact kind `Customer` or `Contact` and UUID for `GET /api/customers/{id}` or `GET /api/contacts/{id}`. Both detail APIs recheck access. For example, a final page can look like this.
+
+```json
+{"items":[{"kind":"Contact","id":"82fbc4ce-71fc-4d16-9e4f-e1c0a47569c4","label":"Atlas Jones"}],"nextCursor":null}
+```
+
+Results follow Customer then Contact order, with ascending UUIDs within each kind. Only a non-null `nextCursor` indicates another authorized hit. Return it unchanged as `cursor` with the same term and limit. Reset pagination when the term, limit, user or tenant changes. Cursors expire after 15 minutes and are bounded to 1024 ASCII characters. Authorization is current per request even with the same token.
+
+Expect 400 for validation or an unusable cursor, 401 for missing or invalid credentials, 403 for machines or inactive membership, 413 for oversized input and 415 for unsupported content type. After HTTP authentication the endpoint passes a five-second cooperative cancellation budget through body reading and query dispatch and checks it again before returning the page. A search timeout returns 504 without partial hits. Discard stale requests and avoid logging bodies, results, credentials or cursors.
+
+[HTTP integration tests](../tests/OpenNexusApi.Tests/Integration/NameSearchHttpTests.cs) check signed requests, request and response diagnostics, OpenAPI, JSON size limits, tenant isolation for the same actor, diacritics and same-token revocation. [Additional tests](../tests/OpenNexusApi.Tests/Integration/NameSearchTests.cs) cover API keys and a blocked second source.
 
 ## Internal prototype
 
@@ -10,7 +32,7 @@ The default `IncludeTotal = true` preserves the exact-count experiment and its p
 
 The count preference does not affect order or cursor validity. Either mode can resume the other's protected position. Compare the subsequent hits and end of traversal because encryption randomizes token bytes. Both modes reauthorize every page. The handler starts a five-second cancellation budget after middleware and passes it to each needed source. Each direct source handler also caps its own database work at five seconds. Cancellation is cooperative and cleanup can take longer. No partial page is returned. ASP.NET Core Data Protection binds a 15-minute cursor to the versioned order and a digest of the caller, tenant, trimmed term and limit. Losing the key requires a fresh search.
 
-Exact counts are experimental. In one local Release run, four sequential one-hit pages over four matching rows took 111 ms including authentication and counts. The blocked second source test cancelled after five seconds. This small fixture cannot establish capacity. See the [synthetic count comparison](#synthetic-count-comparison) before deciding on a public contract. Removing the prototype requires no data rollback.
+Exact counts are experimental. In one local Release run, four sequential one-hit pages over four matching rows took 111 ms including authentication and counts. The blocked second source test cancelled after five seconds. This small fixture cannot establish capacity. See the [synthetic count comparison](#synthetic-count-comparison) for the cost of the internal comparison mode. Removing the prototype requires no data rollback.
 
 ## Current contracts and proposed scope
 
@@ -31,9 +53,7 @@ Rows below give the proposed fixed kind order. The last column is the complete a
 
 ## First slice and approval
 
-Start with a single internal query over Customer and Contact names in PostgreSQL. This exercises independent grants and a page crossing module boundaries with two sources. Prove AC-01 through AC-05 for those kinds before adding Activity and the three Sales kinds and repeating the suite. No UI, public route, ranking, fuzzy search, snippets, suggestions or cache in the first slice.
-
-Product and security owners should approve which labels can be discovered together (especially free text), whether machine clients may participate and whether callers need exact totals at their measured cost. Both internal modes require human membership. Public exposure needs a separate client contract review. Index technology can wait for measurements.
+The approved panel scope is human-only Customer and Contact name navigation. Additional record types, machine access and HTTP totals require separate decisions. UI implementation belongs to OpenNexusWeb. Ranking, fuzzy search, snippets, suggestions and caching remain out of scope.
 
 ## Proposed query and visibility
 
@@ -41,7 +61,7 @@ Product and security owners should approve which labels can be discovered togeth
 - Require both a human identity and active membership before FluentValidation, including direct bus calls. [Middleware](../src/Platform/OpenNexus.Platform.Application/ApplicationRequestMiddleware.cs) must enforce both flags. Use [RequestAccess](../src/Platform/OpenNexus.Platform.Application/Requests.cs) with both requirements because membership alone allows machines. Take tenant and actor only from verified context. Reject unauthenticated callers and deny missing or inactive membership and API keys. Never accept scope, permissions or source names from request fields, headers or a cursor.
 - Use a small BCL-only public source contract per registered kind accepting the normalized term, seek position bounded take and count preference, returning typed rows and a nullable 64-bit total. Keep Wolverine requests in implementations. Each source adapter invokes its own typed `HumanPermissionRequest` query through the bus with the grant above, even when called directly. Keep tenant filters and source record and field policy inside the owning module. No shared DbContext, foreign entities or registry of arbitrary columns.
 - For active members skip kinds without their current grant, contributing zero even to lookahead. No readable kinds yields an empty page with total zero when requested. Direct unauthorized source calls fail. Unexpected denial, unavailable Directory or source failure aborts the whole query without partial data or continuation. [Directory](../src/Modules/Directory/Services/DirectoryAccessService.cs) caches access within a request. Use a fresh scope per page. Revocation committed before the next access lookup applies even with the same JWT. An in-flight response can reflect earlier access. Reauthorize every detail read.
-- Inside each source constrain tenant, readable records and readable label fields before matching, counting, sorting, seeking or taking rows. Apply this rule to any future snippets, facets and suggestions too. Exclude a record if the label cannot be read. Metadata capabilities and existence checks cannot authorize a hit. Keep terms, labels, identities, cursors and raw errors out of logs. Use fixed failure codes and aggregate duration metrics. Require no-store for any future HTTP response.
+- Inside each source constrain tenant, readable records and readable label fields before matching, counting, sorting, seeking or taking rows. Apply this rule to any future snippets, facets and suggestions too. Exclude a record if the label cannot be read. Metadata capabilities and existence checks cannot authorize a hit. Keep terms, labels, identities, cursors and raw errors out of logs. Use fixed failure codes and aggregate duration metrics. Keep HTTP results non-cacheable.
 
 ## Bounded pages
 
@@ -108,7 +128,7 @@ SEARCH_MEASURE=full dotnet test tests/OpenNexusApi.Tests -c Release \
 
 1. The disposable fixture applies existing migrations. Only the measurement fixture uses memory-backed PostgreSQL storage. The test inserts 21 synthetic Contacts matching both terms around 90% of UUID order (prefix `e6666666`). It obtains real protected continuation tokens after the twentieth Contact, then populates both sides of that position. Deep pages skip all Customer hits while retaining their counts. This models resumption without timing traversal of earlier pages.
 2. Generate deterministic UUIDs for two tenants, first to 10,000 and then to 100,000 per table. The 21 extra Contacts remain. Common matches half the generated local labels and Rare matches one in a thousand. Every foreign label matches both and ForeignOnly. Load and analyze outside timing with a 30-second statement limit. The signed handler retains its five-second budget. SQL replay has a five-second limit per statement.
-3. For each case, capture the actual EF commands and typed parameters from both modules during a signed search. Each signed column measures fresh scopes, JWT authentication, Directory, Wolverine, source reads, result handling and cursor processing. Exact mode also includes the source transactions. There is no HTTP route. Replay the captured commands sequentially on one open connection against unchanged data, then compare with replay omitting only the two count statements. Both SQL columns include client round trips and ID reads. They exclude authorization, explicit snapshot transactions and application processing. The original baseline measured only the exact mode through the application.
+3. For each case, capture the actual EF commands and typed parameters from both modules during a signed search. Each signed column measures fresh scopes, JWT authentication, Directory, Wolverine, source reads, result handling and cursor processing. Exact mode also includes the source transactions. The measurement bypasses HTTP. Replay the captured commands sequentially on one open connection against unchanged data, then compare with replay omitting only the two count statements. Both SQL columns include client round trips and ID reads. They exclude authorization, explicit snapshot transactions and application processing. The original baseline measured only the exact mode through the application.
 4. Check expected totals, ordered page IDs and lookahead (20 hits plus at most one extra). Discard one warm-up per mode and reverse the mode order on alternate rounds. The current test reports nine-sample medians for signed exact, signed navigation, SQL with counts and SQL without counts, in that order. Without the environment flag, CI runs a 1,000-row correctness check with one measured round and no timing thresholds.
 
 The sample uses short generated labels, equal tenant sizes, warm caches, one caller and no concurrent mutations. Plans, CPU contention and data distribution can change results. The measurements do not establish production capacity, cold-storage costs or tail latency.
@@ -132,4 +152,4 @@ The same Release test now measures both modes through the scoped Wolverine entry
 
 During capture the test requires the navigation SQL sequence to match the exact mode's limited statements and contain no COUNT. The common first page reads only Customers. Deep pages read only Contacts. Both modes returned the same ordered authorized hits and continuation availability across all ten cases. Separate signed tests cross modes during traversal, revoke a grant with the original JWT and cursor, reject machines and check logs for query and cursor disclosure. An anonymous call fails before validation with no EF command logged.
 
-Navigation reduced median time in this sample, especially on common first pages. Even without counts, the larger foreign-only case took 135.73 ms to establish an empty result. Keep exact totals optional for evaluation. Public client needs, concurrent load and acceptable tail latency remain open.
+Navigation reduced median time in this sample, especially on common first pages. Even without counts, the larger foreign-only case took 135.73 ms to establish an empty result. Keep exact totals optional for evaluation. Concurrent load and acceptable tail latency remain open.
