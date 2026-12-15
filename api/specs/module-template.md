@@ -17,7 +17,24 @@ For this step, the scratch implementation project needs an explicit [Platform.Ap
 
 ## Isolated verification
 
-From `api`, run the architecture suite with `dotnet test tests/OpenNexusApi.Tests -c Release --filter FullyQualifiedName~Architecture`. The [template test](../tests/OpenNexusApi.Tests/Architecture/ModuleTemplateTests.cs) uses a temporary CLI home and source tree, rejects invalid names by checking output, verifies project boundaries, builds the sample and checks the compiled module type and ID. It then generates the read starter, checks the source tree for unintended writes, builds again and verifies the compiled access declaration, handler signature and direct denial. It does not run a host or prove middleware execution. The temporary tree is removed afterwards.
+From `api`, run the architecture suite with `dotnet test tests/OpenNexusApi.Tests -c Release --filter FullyQualifiedName~Architecture`. The [template test](../tests/OpenNexusApi.Tests/Architecture/ModuleTemplateTests.cs) uses a temporary CLI home and source tree, rejects invalid names by checking output, verifies project boundaries, builds the sample and checks the compiled module type and ID. It then generates the read starter, checks the source tree for unintended writes, builds again and verifies the compiled access declaration, handler signature and direct denial. The second build runs the [isolated Wolverine probe](../tests/OpenNexusApi.Tests/Architecture/ReadProbe/Program.cs.txt) through a project reference to the generated module. The test removes its temporary tree afterwards.
+
+### GEN-02 scoped dispatch
+
+The test copies the probe into the temporary tree. Its console host pins discovery to the compiled module and uses the platform [request policy](../src/Platform/OpenNexus.Platform.Application/ApplicationRequestPolicy.cs). Each scoped bus invokes the generated query with its exact response type. Synthetic principals, tenant contexts and membership responses isolate the test from JWT validation and Directory. No broker, database or HTTP listener is needed. The module must map zero endpoints.
+
+| Caller | Membership lookups | Expected denial |
+| --- | --- | --- |
+| Anonymous | 0 | Authentication required before the handler |
+| Authenticated without a tenant | 0 | Access denied before the handler |
+| Inactive member | 1 | Access denied before the handler |
+| Active member without grants | 1 | Access denied inside the generated handler |
+
+A returned response always fails the test. The probe distinguishes identical access exceptions by checking for the compiled handler type in the exception stack. The test covers default denial only.
+
+Before implementing a business read, document the eligible actor types, required operation permission and record visibility. Verify current membership and permission before any data read. Apply tenant and record restrictions in the source query before projection or counting. Test the allowed result, cross-tenant denial and revocation with the same identity through the scoped bus and authoritative access provider.
+
+### Manual generation
 
 To inspect a sample manually, run these Bash commands from `api` after checkout. The scratch directory contains the CLI installation and output. Discard it when finished.
 
