@@ -39,6 +39,11 @@ jobs:
         run: dotnet build OpenNexusApi.slnx --configuration Release --no-restore
       - name: Test
         run: dotnet test OpenNexusApi.slnx --configuration Release --no-build --logger trx --results-directory TestResults
+      - name: Build and smoke-test the local API image
+        run: |
+          dotnet tool restore
+          bash image/build.sh opennexus-api:ci
+          bash ci/smoke-image.sh opennexus-api:ci
       - name: Save test results
         if: always()
         uses: actions/upload-artifact@v7

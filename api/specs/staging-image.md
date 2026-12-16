@@ -1,0 +1,30 @@
+# OPS-01 • API runtime image
+
+Build the Release host separately from its Linux runtime. Verify the actual image in the existing API job on disposable infrastructure. No publishing, deployment, real identities or cluster access. The image must run as a non-root user, exclude development configuration and start the API without migrations. Require healthy live and ready probes and a 401 from anonymous GET /api/modules.
+
+## Build and verify
+
+Run on a clean Linux checkout from `api/` with the exact SDK in [global.json](../global.json), Docker, Bash, Python 3, OpenSSL, curl and GNU utilities. The existing API CI job performs these steps after tests.
+
+```bash
+dotnet restore OpenNexusApi.slnx
+dotnet build OpenNexusApi.slnx -c Release --no-restore
+dotnet tool restore
+bash image/build.sh opennexus-api:local
+bash ci/smoke-image.sh opennexus-api:local
+```
+
+The build uses the SDK on the runner and a [digest-pinned ASP.NET 10.0.16 Noble runtime](../image/Dockerfile). Review the runtime digest and SDK separately when patching. The publish step sends only assemblies, runtime manifests and the tracked non-secret base appsettings.json to Docker. Keep secrets out of project files. No SDK, developer settings, key store or migration entrypoint is needed in the image. This reproduces the build procedure, without promising byte-identical NuGet restores.
+
+The smoke test creates disposable PostgreSQL 17 and RabbitMQ 4 containers and generates SQL from the Release build with the repository EF tool. Development is used only to generate offline SQL with Compose disabled. The test applies SQL only inside its temporary database. A separate invocation of the image runs `resources setup` before the Staging host starts. Synthetic credentials, a temporary self-signed certificate, test-only trust file and ephemeral key ring are confined to this test. The API port binds to loopback. The script removes test containers, volumes, network and temporary material on exit. The tagged image remains local.
+
+The smoke test checks the process UID, runtime layout, HTTP status codes and one post-start PID 1 RSS sample in KiB. That sample excludes dependencies, load and later compilation. It cannot determine memory requests or limits. No real sign-in or end-to-end message delivery is exercised.
+
+## Staging prerequisites
+
+- Run as the image user (UID 1654) with `ASPNETCORE_ENVIRONMENT=Staging`, HTTP port 8080 and a writable temporary directory. Leave local infrastructure disabled. Require HTTPS at the trusted ingress and keep plain HTTP private. Verify proxy trust and redirection before exposure. Swagger and OpenAPI are Development-only.
+- Supply `ConnectionStrings__Postgres` and `ConnectionStrings__RabbitMq` through isolated secrets. PostgreSQL stores the application and Wolverine data. RabbitMQ carries durable changes. Redis has no active consumer here. Do not share databases, queues, vhosts or key stores with another environment.
+- Set `Authentication__Schemes__Bearer__Authority` to the trusted HTTPS issuer and `Authentication__Schemes__Bearer__Audience` to the API audience. Valid discovery and signing keys are needed for JWTs. Only configure `Directory__ProvisioningAdministrators__0__Issuer` and `Directory__ProvisioningAdministrators__0__Subject` for an explicitly approved provisioning identity. No default administrator is required for startup.
+- Set `Webhooks__KeyRingPath` to persistent, protected storage writable by UID 1654 and shared across replicas. Set `Webhooks__KeyEncryptionCertificateThumbprint` to a trusted certificate installed with its private key for that user (Linux CurrentUser/My). A thumbprint alone is insufficient. Provision trust and key material separately, retain decryption keys through rotation and verify recovery. Never reuse the disposable smoke trust configuration.
+- Before rollout, use a separate privileged operation with reviewed backups and the matching release to apply the [eight EF migration sets](../README.md#database-migrations-and-terminal-startup) in order, then invoke the same image with arguments `resources setup` for Wolverine storage and RabbitMQ topology. Use separate runtime credentials after setup. Do not run schema setup on each replica or use the smoke scripts on persistent data.
+- `/health/live` checks the running host. `/health/ready` checks PostgreSQL connectivity and pending EF migrations for Operations and the seven modules. Neither proves broker delivery, identity-provider availability or key recovery. Verify these separately before deployment.
