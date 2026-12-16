@@ -10,6 +10,8 @@ public sealed record ActivityInput(string Subject, string Kind = "Task", string 
 public sealed record UpdateActivityInput(long ExpectedVersion, ActivityInput Values);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CompleteActivityInput([property: JsonRequired] long ExpectedVersion);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ReopenActivityInput([property: JsonRequired] long ExpectedVersion);
 public sealed record ActivityResponse(Guid Id, string Subject, string Kind, string Status, string? Description, Guid? CustomerId,
     Guid? ContactId, DateTimeOffset? DueAt, DateTimeOffset? StartsAt, DateTimeOffset? EndsAt, DateTimeOffset? CompletedAt,
     long Version, JsonElement CustomFields, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)

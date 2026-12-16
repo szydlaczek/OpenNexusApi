@@ -16,6 +16,7 @@ namespace OpenNexus.Modules.Activities.Features;
 public sealed record CreateActivityCommand(ActivityInput Input) : PermissionRequest<ActivityResponse>(ActivityPermissions.Create), IHasInput<ActivityInput>;
 public sealed record UpdateActivityCommand(Guid Id, UpdateActivityInput Input) : PermissionRequest<ActivityResponse?>(ActivityPermissions.Update), IHasInput<UpdateActivityInput>;
 public sealed record CompleteActivityCommand(Guid Id, long ExpectedVersion) : PermissionRequest<ActivityResponse?>(ActivityPermissions.Update);
+public sealed record ReopenActivityCommand(Guid Id, long ExpectedVersion) : PermissionRequest<ActivityResponse?>(ActivityPermissions.Update);
 public sealed record DeleteActivityCommand(Guid Id, long ExpectedVersion) : PermissionRequest<bool>(ActivityPermissions.Delete);
 public sealed record GetActivityQuery(Guid Id) : PermissionRequest<ActivityResponse?>(ActivityPermissions.Read);
 public sealed record ListActivitiesQuery(int Page = 1, int PageSize = 20, string? Search = null, string? Kind = null,
@@ -67,6 +68,21 @@ public sealed class CompleteActivityHandler(ActivitiesDbContext db, ITenantConte
         var activity = await db.Activities.FromSqlInterpolated($"SELECT * FROM activities.activities WHERE \"Id\" = {request.Id} AND \"TenantId\" = {tenant.RequiredTenantId} FOR UPDATE").SingleOrDefaultAsync(ct);
         if (activity is null) return null;
         activity.CompleteTask(request.ExpectedVersion, clock.GetUtcNow());
+        var schema = await fields.LoadAsync(ActivitiesMetadata.EntityType, ct);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return ActivityResponse.From(activity, schema.Read(activity.CustomFields));
+    }
+}
+public sealed class ReopenActivityHandler(ActivitiesDbContext db, ITenantContext tenant, ICustomFieldService fields)
+{
+    public async Task<ActivityResponse?> Handle(ReopenActivityCommand request, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await EntitySchemaLocks.AcquireAsync(db, tenant.RequiredTenantId, ActivitiesMetadata.EntityType, false, ct);
+        var activity = await db.Activities.FromSqlInterpolated($"SELECT * FROM activities.activities WHERE \"Id\" = {request.Id} AND \"TenantId\" = {tenant.RequiredTenantId} FOR UPDATE").SingleOrDefaultAsync(ct);
+        if (activity is null) return null;
+        activity.ReopenTask(request.ExpectedVersion);
         var schema = await fields.LoadAsync(ActivitiesMetadata.EntityType, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);

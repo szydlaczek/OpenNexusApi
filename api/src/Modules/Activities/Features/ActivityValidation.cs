@@ -48,6 +48,10 @@ public sealed class CompleteActivityValidator : AbstractValidator<CompleteActivi
 {
     public CompleteActivityValidator() => RuleFor(input => input.ExpectedVersion).GreaterThan(0);
 }
+public sealed class ReopenActivityValidator : AbstractValidator<ReopenActivityCommand>
+{
+    public ReopenActivityValidator() => RuleFor(input => input.ExpectedVersion).GreaterThan(0);
+}
 public sealed class DeleteActivityValidator : AbstractValidator<DeleteActivityCommand>
 {
     public DeleteActivityValidator() => RuleFor(input => input.ExpectedVersion).GreaterThan(0);

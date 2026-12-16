@@ -30,6 +30,11 @@ public static class ActivitiesMetadata
             [ActivityPermissions.Update], "body.expectedVersion",
             AllowedRecordStatuses: Activity.TaskCompletionTransitions.Select(t => t.From).ToArray(),
             Transitions: Activity.TaskCompletionTransitions.Select(t => new OperationTransitionMetadata(t.From, t.To)).ToArray(),
+            Constraints: ["task-only"]))
+        .Append(new EntityOperationMetadata("reopen", "POST", "/api/activities/{id}/reopen",
+            [ActivityPermissions.Update], "body.expectedVersion",
+            AllowedRecordStatuses: [Activity.TaskReopenTransition.From],
+            Transitions: [new(Activity.TaskReopenTransition.From, Activity.TaskReopenTransition.To)],
             Constraints: ["task-only"])).ToArray();
     private static IReadOnlyList<ConditionalOperationPermission> ReferencePermissions =>
         [new("customer-selected", [CustomerReferences.ReadPermission]), new("contact-selected", [ContactReferences.ReadPermission])];
