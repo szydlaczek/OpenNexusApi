@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/staging-lab.yml'
       - 'api/ci/k3s-lab.sh'
+      - 'api/ci/edge/**'
       - 'api/ci/storage-probes.sh'
       - 'api/staging/first-boot.sh'
       - 'api/staging/base/**'
@@ -34,6 +35,13 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+      - name: Prepare isolated Chrome test dependencies
+        if: runner.environment == 'github-hosted'
+        run: |
+          command -v certutil
+          google-chrome --version
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.62.1
+          echo "NODE_PATH=$RUNNER_TEMP/browser/node_modules" >> "$GITHUB_ENV"
       - name: Exercise storage, policy and first boot in disposable k3s
         if: runner.environment == 'github-hosted'
         working-directory: api

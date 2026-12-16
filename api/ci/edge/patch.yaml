@@ -1,0 +1,26 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: api}
+spec:
+  template:
+    spec:
+      securityContext:
+        sysctls: [{name: net.ipv4.ip_unprivileged_port_start, value: "443"}]
+      containers:
+        - name: edge
+          image: localhost/opennexus/web:unconfigured
+          imagePullPolicy: Never
+          command: [nginx, -c, /edge/nginx.conf, -g, "daemon off;"]
+          securityContext:
+            runAsUser: 101
+            runAsGroup: 101
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tls, mountPath: /tls, readOnly: true}
+            - {name: edge, mountPath: /edge, readOnly: true}
+      volumes:
+        - name: tls
+          secret: {secretName: lab-tls, defaultMode: 288}
+        - name: edge
+          configMap: {name: edge}

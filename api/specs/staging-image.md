@@ -42,3 +42,7 @@ Keep private rendering offline and leave both Jobs suspended. Require the lab na
 ## Internal first start
 
 One entry point must default to offline validation of the approved release. Require explicit fresh target and backup, migration and setup gates for execution. Separate identity, migration, setup and runtime credentials. Verify the imported realm's issuer, API readiness and anonymous denial, and the Web shell and public settings. Never expose an edge or create a human, service account or grant.
+
+## HTTPS rehearsal
+
+On disposable k3s, require Chrome PKCE login through a dedicated IP listener, exact issuer and tenant verification, authorized API data and logout. Verify trusted discovery from the API, no-SNI certificate selection, denial of administrative and management paths, and preservation of a simulated 443 site across reload. No public exposure or staging execution.

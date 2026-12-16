@@ -10,8 +10,10 @@ export KUBECONFIG="$work/config" DOCKER_CONFIG="$work/docker" PATH="$work:$PATH"
 unset DOCKER_CONTEXT DOCKER_HOST
 mkdir "$DOCKER_CONFIG"
 creating=false
+unset WEB_LAB
 cleanup() {
     if $creating; then k3d cluster delete "$lab" || true; fi
+    if [[ -n ${WEB_LAB:-} ]]; then rm -rf "$WEB_LAB"; fi
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -29,6 +31,7 @@ chmod 700 "$work/k3d" "$work/kubectl"
 # Only the disposable rehearsal trusts its own freshly built manifest.
 bash staging/release.sh build "$work/pair"
 digest=$(sha256sum "$work/pair/release.txt" | cut -d' ' -f1)
+. ci/edge/prepare.sh
 node=rancher/k3s:v1.37.3-k3s1
 docker pull "$node" >/dev/null
 docker image inspect "$node" --format '{{range .RepoDigests}}{{println .}}{{end}}' |

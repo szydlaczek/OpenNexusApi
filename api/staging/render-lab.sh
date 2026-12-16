@@ -11,6 +11,7 @@ if [[ $# -ge 3 ]]; then
     pair=${BASH_REMATCH[1]}
 fi
 cd "$(dirname "$0")"
+edge=$PWD/../ci/edge
 umask 077
 work=$(mktemp -d /tmp/opennexus-lab.XXXXXXXXXX)
 cleanup() {
@@ -124,6 +125,10 @@ configMapGenerator:
 patches:
   - path: identity-patch.yaml
 YAML
+fi
+if [[ $1 == opennexus-lab && $# == 3 && -n ${WEB_LAB:-} ]]; then
+    [[ ${GITHUB_ACTIONS:-} == true && ${LAB_RUNNER:-} == github-hosted && $WEB_LAB =~ ^/tmp/web-staging\.[a-zA-Z0-9]+$ ]]
+    . "$edge/overlay.sh"
 fi
 KUBECONFIG=/dev/null kubectl kustomize . > "$work/private.yaml"
 echo "$work/private.yaml"
