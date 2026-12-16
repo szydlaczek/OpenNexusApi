@@ -1,0 +1,32 @@
+name: Staging data lab
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/staging-lab.yml'
+      - 'api/ci/k3s-lab.sh'
+      - 'api/staging/base/**'
+      - 'api/staging/lab/**'
+      - 'api/staging/render-lab.sh'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-lab-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  data-lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Exercise storage and network policy in disposable k3s
+        if: runner.environment == 'github-hosted'
+        working-directory: api
+        env:
+          LAB_RUNNER: ${{ runner.environment }}
+        run: timeout --kill-after=45s 10m bash ci/k3s-lab.sh
