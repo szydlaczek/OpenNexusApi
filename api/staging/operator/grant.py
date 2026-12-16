@@ -2,12 +2,14 @@
 import http.client
 import json
 from pathlib import Path
+import socket
 import ssl
 import sys
 from urllib.parse import urlencode
 
 state = Path(sys.argv[1])
-issuer = "https://127.0.0.1:18443/auth/realms/opennexus"
+domain = sys.argv[4]
+issuer = f"https://{domain}/auth/realms/opennexus"
 
 
 def read(name):
@@ -15,8 +17,10 @@ def read(name):
 
 
 def run():
-    tls = ssl.create_default_context(cafile=str(state.parent / "ca-bundle.crt"))
-    conn = http.client.HTTPSConnection("127.0.0.1", 18443, context=tls, timeout=15)
+    tls = ssl.create_default_context(cafile=str(state / "internal.crt"))
+    conn = http.client.HTTPSConnection(domain, context=tls, timeout=15)
+    # A local tunnel changes only the TCP destination, preserving Host, SNI and verification.
+    conn.sock = tls.wrap_socket(socket.create_connection(("127.0.0.1", 18443), 15), server_hostname=domain)
     conn.request("POST", "/auth/realms/opennexus/protocol/openid-connect/token",
                  urlencode(dict(grant_type="client_credentials", client_id="bootstrap", client_secret=read("secret"))),
                  {"Content-Type": "application/x-www-form-urlencoded"})

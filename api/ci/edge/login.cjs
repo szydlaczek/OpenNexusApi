@@ -3,11 +3,14 @@ const { chromium } = require('playwright');
 const { readFileSync } = require('node:fs');
 const assert = require('node:assert/strict');
 const read = name => readFileSync(process.env.WEB_LAB + '/' + name, 'utf8');
-const origin = 'https://127.0.0.1:18443';
+const origin = 'https://crm-demo.lab.test';
 const issuer = origin + '/auth/realms/opennexus';
 let phase = 'launch';
 async function login() {
-  const browser = await chromium.launch({ channel: 'chrome' });
+  const browser = await chromium.launch({
+    channel: 'chrome',
+    args: ['--host-resolver-rules=MAP crm-demo.lab.test ' + read('ipv4').trim(), '--no-proxy-server'],
+  });
   try {
     const page = await browser.newPage();
     let violations = 0;

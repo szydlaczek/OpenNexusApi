@@ -12,6 +12,7 @@ mkdir "$DOCKER_CONFIG"
 creating=false
 unset WEB_LAB
 cleanup() {
+    if [[ -n ${host_id:-} ]]; then docker rm -f "$host_id" >/dev/null || true; fi
     if $creating; then k3d cluster delete "$lab" || true; fi
     if [[ -n ${WEB_LAB:-} ]]; then rm -rf "$WEB_LAB"; fi
     rm -rf "$work"
@@ -31,6 +32,7 @@ chmod 700 "$work/k3d" "$work/kubectl"
 # Only the disposable rehearsal trusts its own freshly built manifest.
 bash staging/release.sh build "$work/pair"
 digest=$(sha256sum "$work/pair/release.txt" | cut -d' ' -f1)
+. ci/edge/delivery.sh
 node=rancher/k3s:v1.37.3-k3s1
 docker pull "$node" >/dev/null
 docker image inspect "$node" --format '{{range .RepoDigests}}{{println .}}{{end}}' |
@@ -47,14 +49,16 @@ k3d kubeconfig get "$lab" > "$KUBECONFIG"
 [[ $(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}') == https://127.0.0.1:6550 ]]
 
 docker update --cpus=2 "k3d-$lab-server-0" >/dev/null
+# k3d reports the node ready before k3s finishes installing its storage add-on.
+kubectl wait --for=create storageclass/local-path --timeout=90s
+kubectl wait --for=create deployment/local-path-provisioner -n kube-system --timeout=90s
+kubectl rollout status deployment/local-path-provisioner -n kube-system --timeout=90s
 . ci/edge/prepare.sh
-for image in api web; do
-    docker exec -i "k3d-$lab-server-0" ctr -n k8s.io images import - < "$work/pair/$image.tar"
-done
+. ci/edge/host.sh
 target=$(kubectl get namespace kube-system -o jsonpath='{.metadata.uid}')
-start=(bash staging/first-boot.sh opennexus-staging "$work/pair" "$digest" "$WEB_LAB" --execute)
-approvals=(--backup-approved --migrate --setup --create-owner)
-if "${start[@]}" 00000000-0000-0000-0000-000000000000 "${approvals[@]}" || "${start[@]}" "$target" --missing --migrate --setup --create-owner; then exit 1; fi
+start=(bash staging/first-boot.sh opennexus-staging "$work/received" "$digest" "$WEB_LAB" --execute)
+approvals=(--backup-approved --migrate --setup --create-owner --enable-crm-vhost --import-pair)
+if "${start[@]}" 00000000-0000-0000-0000-000000000000 "${approvals[@]}" || "${start[@]}" "$target" --missing --migrate --setup --create-owner --enable-crm-vhost --import-pair; then exit 1; fi
 state=$WEB_LAB/state
 [[ ! -e $state ]]
 # Simulate a crash at the migration boundary. State alone must prevent a restart.
@@ -63,6 +67,13 @@ echo starting-migrate > "$state/phase"
 if "${start[@]}" "$target" "${approvals[@]}"; then exit 1; else [[ $? == 3 ]]; fi
 [[ $(ls -A "$state") == phase ]]
 mv "$state" "$work/simulated"
+# Confirm that a mismatched certificate never creates a namespace or credentials.
+cp "$WEB_LAB/edge.crt" "$work/good.crt"
+cat "$WEB_LAB/demo.crt" > "$WEB_LAB/edge.crt"
+if "${start[@]}" "$target" "${approvals[@]}" >"$work/cert-check" 2>&1; then exit 1; fi
+grep -F 'CRM certificate and key do not match' "$work/cert-check"
+[[ ! -e $state && ! -e $WEB_LAB/host/conf.d/opennexus-staging.conf ]]
+cat "$work/good.crt" > "$WEB_LAB/edge.crt"
 "${start[@]}" "$target" "${approvals[@]}"
 k() { kubectl --context k3d-opennexus-lab -n opennexus-staging "$@"; }
 [[ $(cat "$state/phase") == complete && $(stat -c %a "$state") == 700 ]]
@@ -83,3 +94,9 @@ docker stats --no-stream --format '{{.MemUsage}}' "k3d-$lab-server-0"
 bash ci/edge/check.sh
 [[ $(k exec deployment/postgres -- psql -U postgres -d identity -XAtqc "SELECT count(*) FROM user_required_action WHERE required_action='UPDATE_PASSWORD'") == 0 ]]
 echo 'Initial password rotated'
+
+if [[ ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]]; then
+    [[ $GITHUB_ACTOR == "$GITHUB_REPOSITORY_OWNER" && $GITHUB_REF == refs/heads/main ]]
+    printf '%s\n' "$DELIVERY_KEY" > "$work/recipient.asc"
+    bash staging/delivery.sh seal "$work/received" "$digest" "$work/recipient.asc" "$DELIVERY_PIN" "$RUNNER_TEMP/opennexus-pair.gpg"
+fi
