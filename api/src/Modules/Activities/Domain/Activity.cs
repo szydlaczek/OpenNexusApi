@@ -51,6 +51,16 @@ public sealed class Activity : TenantEntity, IAggregateRoot
         Configure(subject, kind, status, description, customerId, contactId, dueAt, startsAt, endsAt, customFields);
         Version++;
     }
+    public void UpdateBasics(long expectedVersion, string subject, string? description, DateTimeOffset? dueAt)
+    {
+        EnsureVersion(expectedVersion);
+        var title = DomainRules.Text(subject, 200, "activity_subject");
+        if (description is { Length: > 4000 }) throw Invalid("Description cannot exceed 4000 characters.");
+        Subject = title;
+        Description = description?.Trim();
+        DueAt = dueAt?.ToUniversalTime();
+        Version++;
+    }
     public void CompleteTask(long expectedVersion, DateTimeOffset now)
     {
         EnsureVersion(expectedVersion);

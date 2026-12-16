@@ -34,6 +34,14 @@ internal static class ActivityEndpoints
             var result = await bus.InvokeAsync<ActivityResponse?>(new UpdateActivityCommand(id, input), ct);
             return result is null ? Results.NotFound() : Results.Ok(result);
         }).WithName("UpdateActivity").RequireAuthorization(ActivityPermissions.Update).Produces<ActivityResponse>().ProducesValidationProblem().Produces(404).Produces(409);
+        group.MapPut("/{id:guid}/basic-details", async (Guid id, UpdateActivityBasicDetailsInput input, IMessageBus bus, CancellationToken ct) =>
+        {
+            var result = await bus.InvokeAsync<ActivityResponse?>(new UpdateActivityBasicDetailsCommand(id, input), ct);
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        }).WithName("UpdateActivityBasicDetails").RequireAuthorization(ActivityPermissions.Update)
+            .WithDescription("Send only subject, description, dueAt and positive expectedVersion. All four are required. " +
+                "Use null to clear description or dueAt. Preserves kind, status, schedule start/end, links and Custom Fields.")
+            .Produces<ActivityResponse>().ProducesValidationProblem().Produces(401).Produces(403).Produces(404).Produces(409);
         group.MapPost("/{id:guid}/complete", async (Guid id, CompleteActivityInput input, IMessageBus bus, CancellationToken ct) =>
         {
             var result = await bus.InvokeAsync<ActivityResponse?>(new CompleteActivityCommand(id, input.ExpectedVersion), ct);

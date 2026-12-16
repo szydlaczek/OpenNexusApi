@@ -31,6 +31,15 @@ public sealed class UpdateActivityInputValidator : AbstractValidator<UpdateActiv
         RuleFor(input => input.Values).NotNull().SetValidator(values).OverridePropertyName(string.Empty);
     }
 }
+public sealed class UpdateActivityBasicDetailsValidator : AbstractValidator<UpdateActivityBasicDetailsInput>
+{
+    public UpdateActivityBasicDetailsValidator()
+    {
+        RuleFor(input => input.ExpectedVersion).GreaterThan(0);
+        RuleFor(input => input.Subject).NotEmpty().MaximumLength(200);
+        RuleFor(input => input.Description).MaximumLength(4000);
+    }
+}
 public sealed class ListActivitiesValidator : PagedRequestValidator<ListActivitiesQuery>
 {
     public ListActivitiesValidator()

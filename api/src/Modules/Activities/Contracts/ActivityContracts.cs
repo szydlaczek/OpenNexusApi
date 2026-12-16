@@ -9,6 +9,12 @@ public sealed record ActivityInput(string Subject, string Kind = "Task", string 
     DateTimeOffset? EndsAt = null, JsonElement? CustomFields = null);
 public sealed record UpdateActivityInput(long ExpectedVersion, ActivityInput Values);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record UpdateActivityBasicDetailsInput(
+    [property: JsonRequired] string Subject,
+    [property: JsonRequired] string? Description,
+    [property: JsonRequired] DateTimeOffset? DueAt,
+    [property: JsonRequired] long ExpectedVersion);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CompleteActivityInput([property: JsonRequired] long ExpectedVersion);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ReopenActivityInput([property: JsonRequired] long ExpectedVersion);

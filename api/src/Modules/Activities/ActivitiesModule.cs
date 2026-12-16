@@ -28,6 +28,8 @@ public sealed class ActivitiesModule : IModule
         services.AddScoped<IValidator<UpdateActivityInput>, UpdateActivityInputValidator>();
         services.AddInputValidation<CreateActivityCommand, ActivityInput>();
         services.AddInputValidation<UpdateActivityCommand, UpdateActivityInput>();
+        services.AddScoped<IValidator<UpdateActivityBasicDetailsInput>, UpdateActivityBasicDetailsValidator>();
+        services.AddInputValidation<UpdateActivityBasicDetailsCommand, UpdateActivityBasicDetailsInput>();
         services.AddScoped<IValidator<ListActivitiesQuery>, ListActivitiesValidator>();
         services.AddScoped<IValidator<CompleteActivityCommand>, CompleteActivityValidator>();
         services.AddScoped<IValidator<ReopenActivityCommand>, ReopenActivityValidator>();

@@ -36,7 +36,7 @@ public sealed class EntityCapabilitiesTests(ApiFixture fixture) : IClassFixture<
     [Theory]
     [InlineData("customers.customer", "customers.read", 6)]
     [InlineData("contacts.contact", "contacts.read", 6)]
-    [InlineData("activities.activity", "activities.read", 8)]
+    [InlineData("activities.activity", "activities.read", 9)]
     [InlineData("sales.opportunity", "sales.opportunities.read", 6)]
     [InlineData("sales.quote", "sales.quotes.read", 7)]
     [InlineData("sales.order", "sales.orders.read", 6)]
@@ -65,6 +65,11 @@ public sealed class EntityCapabilitiesTests(ApiFixture fixture) : IClassFixture<
         }
         if (type == "activities.activity")
         {
+            var basic = Operation(operations, "update-basic-details");
+            Assert.Equal(ActivityPermissions.Update, Assert.Single(basic.RequiredPermissions));
+            Assert.Empty(basic.ConditionalPermissions);
+            Assert.Empty(basic.Transitions);
+            Assert.Equal(Operation(operations, "update").AllowedRecordStatuses, basic.AllowedRecordStatuses);
             var complete = Operation(operations, "complete");
             Assert.Equal(ActivityPermissions.Update, Assert.Single(complete.RequiredPermissions));
             Assert.Empty(complete.ConditionalPermissions);
@@ -273,7 +278,7 @@ public sealed class EntityCapabilitiesTests(ApiFixture fixture) : IClassFixture<
             Assert.All(response.Operations.SelectMany(o => o.ConditionalPermissions), c => Assert.True(c.IsGranted));
             count += response.Operations.Count;
         }
-        Assert.Equal(39, count);
+        Assert.Equal(40, count);
     }
 
     [Fact]
