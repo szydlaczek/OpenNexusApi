@@ -8,6 +8,20 @@ namespace OpenNexusApi.Tests.Unit;
 public sealed class ContactsActivitiesDomainTests
 {
     [Fact]
+    public void Reopen_checks_the_completed_task_version_and_cannot_repeat()
+    {
+        var task = Activity.Create(Guid.NewGuid(), "Task");
+        task.CompleteTask(1, DateTimeOffset.UnixEpoch);
+        Assert.Equal("activity_version_conflict", Assert.Throws<DomainException>(() => task.ReopenTask(1)).Code);
+        Assert.Equal(DateTimeOffset.UnixEpoch, task.CompletedAt);
+        task.ReopenTask(2);
+        Assert.Equal("activity_not_reopenable", Assert.Throws<DomainException>(() => task.ReopenTask(3)).Code);
+        Assert.Equal(ActivityStatus.Planned, task.Status);
+        Assert.Null(task.CompletedAt);
+        Assert.Equal(3, task.Version);
+    }
+
+    [Fact]
     public void Completing_a_task_checks_version_before_state_and_uses_supplied_utc_instant()
     {
         var task = Activity.Create(Guid.NewGuid(), "Task");

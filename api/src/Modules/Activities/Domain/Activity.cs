@@ -17,6 +17,8 @@ public sealed class Activity : TenantEntity, IAggregateRoot
     });
     public static IReadOnlyList<StatusTransition> TaskCompletionTransitions { get; } = Array.AsReadOnly(
         StatusTransitions.Where(t => t.To == nameof(ActivityStatus.Completed)).ToArray());
+    public static StatusTransition TaskReopenTransition { get; } = StatusTransitions.Single(t =>
+        t.From == nameof(ActivityStatus.Completed) && t.To == nameof(ActivityStatus.Planned));
     private JsonDocument _customFields = JsonDocument.Parse("{}");
     public string Subject { get; private set; } = string.Empty;
     public string? Description { get; private set; }
@@ -56,6 +58,15 @@ public sealed class Activity : TenantEntity, IAggregateRoot
             throw new DomainException("activity_not_completable", "Only a Planned or InProgress task can be completed.");
         Status = ActivityStatus.Completed;
         CompletedAt = now.ToUniversalTime();
+        Version++;
+    }
+    public void ReopenTask(long expectedVersion)
+    {
+        EnsureVersion(expectedVersion);
+        if (Kind != ActivityKind.Task || Status.ToString() != TaskReopenTransition.From)
+            throw new DomainException("activity_not_reopenable", "Only a Completed task can be reopened.");
+        Status = ActivityStatus.Planned;
+        CompletedAt = null;
         Version++;
     }
     public void EnsureVersion(long expectedVersion)
