@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Xml.Linq;
 using OpenNexus.Platform.Application;
 using OpenNexus.Platform.Core.Modules;
+using OpenNexus.Platform.Core.Security;
 
 namespace OpenNexusApi.Tests.Architecture;
 
@@ -66,9 +67,9 @@ public sealed class ModuleTemplateTests
         await Dotnet(root, "reference", "add", "src/Platform/OpenNexus.Platform.Application/OpenNexus.Platform.Application.csproj",
             "--project", projectFile);
 
-        await GenerateFeature(root, module, "crm-read", "GetStockSummary", "Query");
-        await GenerateFeature(root, module, "crm-read", "GetStockDetails", "Query", "--guarded");
-        await GenerateFeature(root, module, "crm-command", "AdjustStock", "Command");
+        await GenerateFeatures(root, module, "crm-read", ["GetStockSummary"], "Query");
+        await GenerateFeatures(root, module, "crm-read", ["GetStockDetails", "ListStockBins"], "Query", "--guarded");
+        await GenerateFeatures(root, module, "crm-command", ["AdjustStock"], "Command");
 
         // Running the probe builds the generated project through its project reference.
         // Keep the probe host and Wolverine discovery out of the API test process.
@@ -79,37 +80,67 @@ public sealed class ModuleTemplateTests
         await Dotnet(root, "run", "--project", probe, "-c", "Release", "--disable-build-servers");
 
         var sample = Assembly.Load(await File.ReadAllBytesAsync(dll));
-        const string prefix = "OpenNexus.Modules.StockItems2.Features.GetStockSummary.GetStockSummary";
+        var summary = VerifyQuery(sample, "GetStockSummary", typeof(MembershipRequest<>));
+        Assert.Equal(new RequestAccess(true), summary.Request.Access);
+        var error = Assert.Throws<TargetInvocationException>(() =>
+            summary.Handle.Invoke(Activator.CreateInstance(summary.Handle.DeclaringType!), [summary.Request, CancellationToken.None]));
+        Assert.IsType<RequestAccessDeniedException>(error.InnerException);
+
+        var details = VerifyGuardedQuery(sample, "GetStockDetails", "stockitems2.getstockdetails");
+        var bins = VerifyGuardedQuery(sample, "ListStockBins", "stockitems2.liststockbins");
+        var catalog = new PermissionCatalog([details, bins]);
+        Assert.Equal(new[] { details.Name, bins.Name }, catalog.All);
+        Assert.Empty(catalog.ApiKeyPermissions);
+    }
+
+    private static PermissionDefinition VerifyGuardedQuery(Assembly sample, string name, string key)
+    {
+        var (request, _) = VerifyQuery(sample, name, typeof(HumanPermissionRequest<>));
+        var property = request.GetType().GetProperty("RequiredPermission", BindingFlags.Public | BindingFlags.Static);
+        Assert.NotNull(property);
+        var definition = Assert.IsType<PermissionDefinition>(property.GetValue(null));
+        Assert.Equal(key, definition.Name);
+        Assert.Equal(new RequestAccess(true, key, true), request.Access);
+        return definition;
+    }
+
+    private static (IApplicationRequest Request, MethodInfo Handle) VerifyQuery(Assembly sample, string name, Type baseType)
+    {
+        var prefix = $"OpenNexus.Modules.StockItems2.Features.{name}.{name}";
         var query = sample.GetType(prefix + "Query", throwOnError: true)!;
         var response = sample.GetType(prefix + "Response", throwOnError: true)!;
         var handler = sample.GetType(prefix + "Handler", throwOnError: true)!;
-        Assert.Equal(typeof(MembershipRequest<>).MakeGenericType(response), query.BaseType);
+        Assert.Equal(baseType.MakeGenericType(response), query.BaseType);
         var request = Assert.IsAssignableFrom<IApplicationRequest>(Activator.CreateInstance(query));
-        Assert.Equal(new RequestAccess(true), request.Access);
-        var handle = handler.GetMethod("Handle", [query, typeof(CancellationToken)]);
+        var handle = handler.GetMethod("Handle", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
         Assert.NotNull(handle);
+        Assert.Equal(new[] { query, typeof(CancellationToken) }, handle.GetParameters().Select(p => p.ParameterType));
         Assert.Equal(typeof(ValueTask<>).MakeGenericType(response), handle.ReturnType);
-        var error = Assert.Throws<TargetInvocationException>(() =>
-            handle.Invoke(Activator.CreateInstance(handler), [request, CancellationToken.None]));
-        Assert.IsType<RequestAccessDeniedException>(error.InnerException);
+        return (request, handle);
     }
 
-    private static async Task GenerateFeature(string root, string module, string template, string name, string suffix, params string[] options)
+    private static async Task GenerateFeatures(string root, string module, string template, string[] names, string suffix, params string[] options)
     {
         var source = Path.Combine(root, "src");
-        var output = Path.Combine(module, "Features", name);
+        var invalidOutput = Path.Combine(module, "Features", names[0]);
         var before = Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories)
             .ToDictionary(path => path, File.ReadAllBytes);
         foreach (var invalid in new[] { "9Invalid", "Bad.Name", "bad-name", "NUL", "CUSTOMERS", new string('A', 49) })
         {
-            await Dotnet(root, ["new", template, "--module", "StockItems2", "-n", invalid, "-o", output, .. options]);
-            await Dotnet(root, ["new", template, "--module", invalid, "-n", name, "-o", output, .. options]);
-            Assert.False(Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any());
+            await Dotnet(root, ["new", template, "--module", "StockItems2", "-n", invalid, "-o", invalidOutput, .. options]);
+            await Dotnet(root, ["new", template, "--module", invalid, "-n", names[0], "-o", invalidOutput, .. options]);
+            Assert.False(Directory.Exists(invalidOutput) && Directory.EnumerateFileSystemEntries(invalidOutput).Any());
         }
 
-        await Dotnet(root, ["new", template, "--module", "StockItems2", "-n", name, "-o", output, .. options]);
-        var added = Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories).Except(before.Keys);
-        Assert.Equal(Path.Combine(output, name + suffix + ".cs"), Assert.Single(added));
+        foreach (var name in names)
+        {
+            var output = Path.Combine(module, "Features", name);
+            await Dotnet(root, ["new", template, "--module", "StockItems2", "-n", name, "-o", output, .. options]);
+            var added = Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories).Except(before.Keys);
+            var file = Assert.Single(added);
+            Assert.Equal(Path.Combine(output, name + suffix + ".cs"), file);
+            before.Add(file, await File.ReadAllBytesAsync(file));
+        }
         foreach (var (path, bytes) in before)
             Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
     }
