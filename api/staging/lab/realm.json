@@ -1,0 +1,17 @@
+{
+  "realm": "opennexus",
+  "enabled": true,
+  "registrationAllowed": false,
+  "clients": [{
+    "clientId": "web",
+    "publicClient": true,
+    "standardFlowEnabled": true,
+    "implicitFlowEnabled": false,
+    "directAccessGrantsEnabled": false,
+    "attributes": {"pkce.code.challenge.method": "S256"},
+    "protocolMappers": [{
+      "name": "api", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+      "config": {"included.custom.audience": "opennexus-api", "access.token.claim": "true"}
+    }]
+  }]
+}

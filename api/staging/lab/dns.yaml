@@ -4,7 +4,7 @@ metadata: {name: lab-coredns}
 spec:
   podSelector:
     matchExpressions:
-      - {key: app, operator: In, values: [migrate, setup, api]}
+      - {key: app, operator: In, values: [migrate, setup, api, identity]}
   policyTypes: [Egress]
   egress:
     - to:
