@@ -34,3 +34,7 @@ See the [inactive Kustomize base and release gates](../staging/README.md) for of
 ## Offline release acceptance
 
 Build only the reviewed API/Web commit pair from fresh public source trees. Bind both image tags to the pair and record image IDs, archive hashes and the SQL package from the API revision. Verification must require a separately trusted manifest digest and reject mismatched revisions, changed files and mixed releases before import. Test the package without publishing, connecting to a cluster or starting workloads.
+
+## First boot rehearsal
+
+Keep private rendering offline and leave both Jobs suspended. Require the lab namespace and approved release digest. On a fresh disposable cluster only, require explicit lab approvals, the storage and network checks, a successful migration with eight EF histories, then setup with observable Wolverine and RabbitMQ resources. Fail closed on existing state or failed checks. Do not publish the fixture or enable application replicas.

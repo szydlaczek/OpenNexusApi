@@ -72,7 +72,21 @@ The only extra egress is UDP/TCP 53 from migrate, setup and api to pods labelled
 
 [Staging data lab](../../.github/workflows/staging-lab.yml) runs on relevant pull requests on a fresh GitHub-hosted Ubuntu runner. [The script](../ci/k3s-lab.sh) checks Linux amd64 binaries against pinned SHA-256 values from [k3d releases](https://github.com/k3d-io/k3d/releases/tag/v5.9.0) and [Kubernetes](https://dl.k8s.io/release/v1.37.3/bin/linux/amd64/kubectl.sha256) and checks the Rancher k3s image digest. It creates one 4 GiB node with a loopback API, a private kubeconfig and only the opennexus-lab fixture. The data image tags follow the overlay and can change. The runner discards the cluster and temporary files on exit.
 
-The check requires the original bound RWO volumes, PostgreSQL row, RabbitMQ vhost and private data file modes after changing both pod UIDs. It checks pod fsGroup and records volume root ownership separately because local-path behavior cannot certify a different storage driver. A setup client must resolve and connect to both services. An unrelated client must fail on the same numeric service addresses. This covers same-namespace ingress only. Cross-namespace probes, durable messages, key ring, migrations, setup execution and target cluster verification remain separate gates.
+The check requires the original bound RWO volumes, PostgreSQL row, RabbitMQ vhost and private data file modes after changing both pod UIDs. It checks pod fsGroup and records volume root ownership separately because local-path behavior cannot certify a different storage driver. A setup client must resolve and connect to both services. An unrelated client must fail on the same numeric service addresses. This covers same-namespace ingress only. Cross-namespace probes, durable messages across restarts, key ring recovery and target cluster verification remain separate gates.
+
+### Offline first boot rehearsal
+
+From api/ with the release tools, kubectl and OpenSSL, use the approved absolute package directory and independently trusted digest. Only the explicit disposable namespace is accepted.
+
+```bash
+fixture=$(bash staging/render-lab.sh opennexus-lab "$release" "$approved_digest")
+```
+
+This optional package mode verifies the release before generating 30 objects, including immutable generated ConfigMaps and Secrets, with both Jobs suspended. It writes private.yaml and a sibling first.sql in a new private directory. Never print, commit or transfer these files. Delete both after the lab. Rendering never contacts a cluster. The one-day certificate, placeholder authority, shared migration/setup role and broker bootstrap user are lab-only.
+
+The GitHub lab builds its own test pair and imports the verified API archive directly into the disposable node. Only there do explicit lab flags permit first boot. Require a fresh namespace, successful storage and policy checks and creation of a new role and database. Any collision stops execution. Resume migrate once, check completion and eight EF histories, then resume setup once and check the Wolverine outgoing table and durable queue. No API, Web or identity replicas start. Destroy the entire lab on failure.
+
+For staging, require separate operator approval of the exact SQL digest, target and backup before migration, then separate setup approval after history verification. The lab flags never authorize either operation on a real system. Prepare independent credentials, trust, image provenance and storage as described above. No staging execution command is included.
 
 **Recovery.** Stop writers and keep Jobs suspended. Preserve volumes, credentials, certificate and key ring together. Check storage ownership and migration history before replay. Restore a matched, tested snapshot for incompatible schema changes or lost data. Roll back only to compatible application images. Never reset a broker or initialize over an existing database to repair a permission failure.
 
