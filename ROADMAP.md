@@ -89,7 +89,7 @@ These are separate from closing the original MVP gaps and require their own agre
 | AUD-03 | Planned | Operational monitoring, delivery alerts, retention/archival and privileged inspection of failed deliveries; preserve the distinction between Queued and Received. |
 | SAL-03 | Planned | Product/catalog pricing, payments, fulfillment, invoices, FX, public quote acceptance and deliberate opportunity/document automation. Current supplied-tax arithmetic is not an invoicing/tax-determination engine. |
 | UI-01 | Planned | Angular frontend, shared forms/tables and dashboards consuming the API and metadata. |
-| OPS-01 | Planned | Deployment pipeline, telemetry, generated API clients and deployment-specific identity-provider setup. |
+| OPS-01 | Partial | [API runtime image and isolated CI smoke test](api/specs/staging-image.md). Remaining work includes the deployment pipeline, telemetry, generated API clients and deployment-specific identity-provider setup. |
 
 ## Recent updates
 

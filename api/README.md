@@ -607,6 +607,8 @@ Delivery is **at least once**. New integration subscribers need a separate subsc
 
 ## Production configuration
 
+See the [staging runtime image and isolated smoke test](specs/staging-image.md) for the build, dependencies and separate setup operations.
+
 Configure the database, trusted identity provider and audience using environment variables or your deployment's secret store:
 
 ```text
