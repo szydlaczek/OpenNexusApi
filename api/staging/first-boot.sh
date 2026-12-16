@@ -101,7 +101,19 @@ END $$;
 SQL
 for app in identity api web; do
     k scale deployment/"$app" --current-replicas=0 --replicas=1
-    k rollout status deployment/"$app" --timeout=180s
+    if ! k rollout status deployment/"$app" --timeout=180s; then
+        k get pods
+        k logs deployment/"$app" --tail=150 2>/dev/null | awk '
+            /Permission denied|AccessDenied/ {print "FILE_ACCESS"}
+            /OutOfMemory/ {print "MEMORY"}
+            /password authentication failed/ {print "DATABASE_AUTH"}
+            /permission denied for/ {print "DATABASE_ACCESS"}
+            /RabbitMQ/ {print "BROKER"}
+            /Npgsql|JDBC/ {print "DATABASE"}
+            /import.*realm/ {print "REALM_IMPORT"}
+        ' | sort -u
+        exit 1
+    fi
 done
 
 # Loopback through the API server. No public Service or external issuer call.

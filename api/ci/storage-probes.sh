@@ -34,6 +34,8 @@ k exec deployment/broker -- rabbitmqctl -q list_vhosts name | grep -Fx lab-probe
 echo 'PostgreSQL row, RabbitMQ vhost and file ownership verified after replacement'
 
 # Same image for both probes. The setup label has DNS and data access.
+pg=$(k get deployment postgres -o jsonpath='{.spec.template.spec.containers[0].image}')
+[[ $pg == postgres:17-alpine ]]
 for label in setup blocked; do
     k create -f - <<EOF_POD
 apiVersion: v1
