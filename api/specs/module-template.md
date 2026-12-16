@@ -1,4 +1,4 @@
-# GEN-01 — Local module, query, command and metadata templates
+# GEN-01 — Local module and feature templates
 
 **Partial.** The repository-local [crm-module template](../templates/crm-module/.template.config/template.json) creates the smallest buildable module for an isolated copy of the API source layout. Its identity is `OpenNexus.Templates.Module.v1`. It inherits [shared build settings](../Directory.Build.props) and needs the repository SDK. No package is published.
 
@@ -27,6 +27,21 @@ Pass `--guarded` explicitly to `crm-read` to declare a human-only permission. Th
 
 The query owns a [PermissionDefinition](../src/Platform/OpenNexus.Platform.Core/Security/PermissionCatalog.cs) with API keys disabled. Its access declaration requires active membership and the exact grant, even if a caller changes the inherited permission property. No permission is registered or assigned. The handler still denies every call. Review any future catalog registration separately, including its effect on Owners and role assignments.
 
+## Read denial test starter
+
+[crm-read-test](../templates/crm-read-test/.template.config/template.json) emits one xUnit Fact for an existing `crm-read` starter. Supply the module name, the query stem used with `-n` (without `Query`) and the exact kind, `membership` or `guarded`. Use a fresh directory in an existing isolated xUnit project that references the sample module. The template cannot inspect the project. Compilation resolves the query, response and handler. Use the same name rules as the query starter. Check the output file even if the SDK reports success. The test checks the selected request base and expects the handler to throw `RequestAccessDeniedException` on direct invocation.
+
+```bash
+# From api/, with a temporary CLI home and an existing scratch test project
+dotnet new install "$PWD/templates/crm-read-test"
+cd "$scratch"
+dotnet new crm-read-test --module StockItems2 --query GetStockSummary --kind membership -o tests/Unit/StockItems2/GetStockSummary
+test -f tests/Unit/StockItems2/GetStockSummary/GetStockSummaryQueryTests.cs
+dotnet test tests/Sample.Tests.csproj -c Release --filter FullyQualifiedName~GetStockSummaryQueryTests
+```
+
+For a query created with `crm-read --guarded`, pass `--kind guarded`. The template adds no project, references or packages and runs no commands. A normal return must fail the assertion. Replace this starter with operation-specific tests before enabling reads. Direct invocation does not verify middleware, membership or grants.
+
 ## Command starter
 
 [crm-command](../templates/crm-command/.template.config/template.json) uses the same module and operation naming rules as `crm-read`. Choose a distinct operation stem in a fresh feature directory. Its single file defines an empty input DTO, a typed command implementing `IHasInput<TInput>`, an empty outcome and a handler that always denies execution. The input contract supports the platform [input validation adapter](../src/Platform/OpenNexus.Platform.Application/RequestValidation.cs). The template registers no validators, routes or grants and performs no writes.
@@ -35,7 +50,7 @@ Membership is insufficient to authorize a write. Before replacing the denial, de
 
 ## Isolated verification
 
-From `api`, run the architecture suite with `dotnet test tests/OpenNexusApi.Tests -c Release --filter FullyQualifiedName~Architecture`. The [template test](../tests/OpenNexusApi.Tests/Architecture/ModuleTemplateTests.cs) uses a temporary CLI home and source tree, rejects invalid names by checking output, verifies project boundaries, builds the sample and checks the compiled module type and ID. It generates both read variants, the command and the metadata factory in the same module and checks the source tree for unintended writes after each step. It checks the compiled handler signatures and verifies direct denial for the default query and command. The second build runs the [isolated Wolverine probe](../tests/OpenNexusApi.Tests/Architecture/ReadProbe/Program.cs.txt) through a project reference to the generated module. The test removes its temporary tree afterwards.
+From `api`, run the architecture suite with `dotnet test tests/OpenNexusApi.Tests -c Release --filter FullyQualifiedName~Architecture`. The [template test](../tests/OpenNexusApi.Tests/Architecture/ModuleTemplateTests.cs) uses a temporary CLI home and source tree, rejects invalid names by checking output, verifies project boundaries, builds the sample and checks the compiled module type and ID. It generates both read variants, the command and the metadata factory in the same module and checks the source tree for unintended writes after each step. It checks the compiled handler signatures and verifies direct denial for the default query and command. The second build runs the [isolated Wolverine probe](../tests/OpenNexusApi.Tests/Architecture/ReadProbe/Program.cs.txt) through a project reference to the generated module. The test also copies the repository xUnit project settings into scratch, keeping only the test SDK, xUnit, its adapter and the generated module reference. It checks one file per invocation and both named passing results in the TRX report. The test removes its temporary tree afterwards.
 
 The probe supplies `GetStockDetailsQuery.RequiredPermission` to `StockItemMetadata.Create` in memory. The temporary registry must find `stockitems2.stockitem` with the correct module, label and permission and no fields or operations. An empty catalog must reject it. The generated module must add no services or routes.
 
@@ -106,4 +121,4 @@ To inspect a sample manually, run these Bash commands from `api` after checkout.
 )
 ```
 
-Authorization, metadata registration, persistence and test generation remain separate GEN-01 work. Broader consistency checks across generated artifacts remain with GEN-02.
+Authorization, metadata registration, persistence and further test generation remain separate GEN-01 work. Broader consistency checks across generated artifacts remain with GEN-02.
