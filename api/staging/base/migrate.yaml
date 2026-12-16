@@ -1,0 +1,44 @@
+apiVersion: batch/v1
+kind: Job
+metadata: {name: migrate}
+spec:
+  suspend: true
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  template:
+    metadata: {labels: {app: migrate}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: migrate
+          image: localhost/opennexus/postgres:unconfigured
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: {name: migration-database, key: password}
+            - name: EXPECTED_SQL_SHA256
+              valueFrom:
+                configMapKeyRef: {name: release-settings, key: sql-sha256}
+          workingDir: /package
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              sha256sum -c SHA256SUMS
+              test "$(sha256sum migrate.sql | cut -d' ' -f1)" = "$EXPECTED_SQL_SHA256"
+              exec psql -X -w -v ON_ERROR_STOP=1 -h postgres -U migrator -d opennexus -f migrate.sql
+          volumeMounts:
+            - {name: sql, mountPath: /package, readOnly: true}
+      volumes:
+        - name: sql
+          configMap: {name: reviewed-sql}
