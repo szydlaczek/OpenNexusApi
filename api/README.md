@@ -351,6 +351,7 @@ Both modules use the same JWT/API-key/Directory access model and Wolverine middl
 | GET | `/api/activities`, `/api/activities/{id}` | `activities.read` |
 | POST | `/api/activities` | `activities.create` |
 | PUT | `/api/activities/{id}` | `activities.update` |
+| POST | `/api/activities/{id}/complete` (Task only, Planned or InProgress, body `{"expectedVersion":1}`) | `activities.update` |
 | DELETE | `/api/activities/{id}?expectedVersion=1` | `activities.delete` |
 
 Contact creation takes `firstName` and `lastName` (required, up to 100 characters), optional `email` (320), `phone` (50), `jobTitle` (100), `customerId`, `isActive` (default true) and `customFields`. Search matches the full name or email using case-sensitive substrings. Lists also accept `customerId` and `isActive`.

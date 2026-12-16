@@ -36,6 +36,103 @@ public sealed class ContactsActivitiesApiTests(ApiFixture fixture) : IClassFixtu
         ? new ContactInput(text, "Example", CustomFields: fields) : new ActivityInput(text, CustomFields: fields);
 
     [Fact]
+    public async Task Complete_contract_has_only_required_expected_version()
+    {
+        using var client = fixture.Client(Guid.NewGuid(), All);
+        var api = await client.GetFromJsonAsync<JsonElement>("/openapi/v1.json");
+        var action = api.GetProperty("paths").GetProperty("/api/activities/{id}/complete").GetProperty("post");
+        var schema = action.GetProperty("requestBody").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+        var dto = api.GetProperty("components").GetProperty("schemas").GetProperty(schema.GetProperty("$ref").GetString()!.Split('/').Last());
+        Assert.Equal("expectedVersion", Assert.Single(dto.GetProperty("properties").EnumerateObject()).Name);
+        Assert.Equal("expectedVersion", Assert.Single(dto.GetProperty("required").EnumerateArray()).GetString());
+        foreach (var status in new[] { "200", "400", "401", "403", "404", "409" })
+            Assert.True(action.GetProperty("responses").TryGetProperty(status, out _));
+    }
+
+    [Theory]
+    [InlineData("Planned")]
+    [InlineData("InProgress")]
+    public async Task Concurrent_completion_preserves_target_schedule_and_redacted_fields_once(string status)
+    {
+        var tenant = Guid.NewGuid();
+        using var admin = fixture.Client(tenant, All);
+        using var editor = fixture.Client(tenant, [ActivityPermissions.Update]);
+        var fields = Json("""{"visible":"saved","secret":"hidden","legacy":{"x":1}}""");
+        var due = DateTimeOffset.UnixEpoch;
+        var input = new ActivityInput("Keep", Status: status, Description: "Details", CustomerId: await Customer(admin),
+            DueAt: due, StartsAt: due, EndsAt: due.AddHours(1), CustomFields: fields);
+        var id = (await Create(admin, "activities", input)).GetProperty("id").GetGuid();
+        foreach (var field in new[]
+        {
+            new CreateFieldInput("activities.activity", "visible", "Text", new("Visible")),
+            new CreateFieldInput("activities.activity", "secret", "Text", new("Secret", ReadPermission: ActivityPermissions.Delete))
+        }) Assert.Equal(HttpStatusCode.Created, (await admin.PostAsJsonAsync("/api/custom-field-definitions", field)).StatusCode);
+
+        var path = $"/api/activities/{id}";
+        Task<HttpResponseMessage> Complete(long version) => editor.PostAsJsonAsync(path + "/complete", new CompleteActivityInput(version));
+        var start = DateTimeOffset.UtcNow;
+        var results = await Task.WhenAll(Complete(1), Complete(1));
+        var winner = Assert.Single(results, r => r.StatusCode == HttpStatusCode.OK);
+        Assert.Single(results, r => r.StatusCode == HttpStatusCode.Conflict);
+        var response = (await winner.Content.ReadFromJsonAsync<ActivityResponse>())!;
+        Assert.InRange(response.CompletedAt!.Value, start, DateTimeOffset.UtcNow);
+        Assert.Equal(TimeSpan.Zero, response.CompletedAt.Value.Offset);
+        Assert.Equal("saved", response.CustomFields.GetProperty("visible").GetString());
+        Assert.False(response.CustomFields.TryGetProperty("secret", out _));
+        Assert.Equal(HttpStatusCode.Conflict, (await Complete(1)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Complete(2)).StatusCode);
+        var stored = (await admin.GetFromJsonAsync<ActivityResponse>(path))!;
+        Assert.Equal(("Completed", 2L), (stored.Status, stored.Version));
+        Assert.Equal(response.CompletedAt.Value, stored.CompletedAt!.Value, TimeSpan.FromMicroseconds(1));
+        Assert.Equal(input, new ActivityInput(stored.Subject, stored.Kind, status, stored.Description, stored.CustomerId,
+            stored.ContactId, stored.DueAt, stored.StartsAt, stored.EndsAt, fields));
+        Assert.True(JsonElement.DeepEquals(fields, stored.CustomFields));
+        await using var db = fixture.OperationsContext();
+        var audit = Assert.Single(await db.Audit.Where(e => e.EntityId == id && e.Operation == "Updated").ToArrayAsync());
+        Assert.Single(await db.Outbox.Where(e => e.EventId == audit.Id).ToArrayAsync());
+    }
+
+    [Fact]
+    public async Task Completion_rejects_unauthorized_invalid_and_ineligible_requests_without_updates()
+    {
+        var tenant = Guid.NewGuid();
+        using var admin = fixture.Client(tenant, All);
+        using var reader = fixture.Client(tenant, [ActivityPermissions.Read]);
+        using var foreign = fixture.Client(Guid.NewGuid(), [ActivityPermissions.Update]);
+        using var anonymous = fixture.Factory.CreateClient();
+        var id = (await Create(admin, "activities", new ActivityInput("Keep"))).GetProperty("id").GetGuid();
+        var path = $"/api/activities/{id}/complete";
+        var body = new CompleteActivityInput(1);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync(path, body)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync(path, body)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await foreign.PostAsJsonAsync(path, body)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsJsonAsync($"/api/activities/{Guid.NewGuid()}/complete", body)).StatusCode);
+        await InScope(reader, async bus => await Assert.ThrowsAsync<RequestAccessDeniedException>(() =>
+            bus.InvokeAsync<ActivityResponse?>(new CompleteActivityCommand(id, 1))));
+        foreach (var member in new[] { "subject", "kind", "status", "completedAt", "customerId", "contactId", "customFields", "values" })
+            Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(path,
+                new Dictionary<string, object?> { ["expectedVersion"] = 1, [member] = null })).StatusCode);
+        foreach (var invalid in new object[] { new { }, new CompleteActivityInput(0), new { expectedVersion = 1, customFields = new { } } })
+            Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(path, invalid)).StatusCode);
+        var unchanged = new List<Guid> { id };
+        foreach (var kind in new[] { "Call", "Note", "Meeting" })
+        {
+            var other = (await Create(admin, "activities", new ActivityInput("Keep", kind))).GetProperty("id").GetGuid();
+            unchanged.Add(other);
+            Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync($"/api/activities/{other}/complete", body)).StatusCode);
+        }
+        await using var db = fixture.OperationsContext();
+        Assert.False(await db.Audit.AnyAsync(e => unchanged.Contains(e.EntityId) && e.Operation == "Updated"));
+        var url = $"/api/activities/{id}";
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync(url, new UpdateActivityInput(1, new("Keep", Status: "Cancelled")))).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync(path, new CompleteActivityInput(2))).StatusCode);
+        var stored = (await admin.GetFromJsonAsync<ActivityResponse>(url))!;
+        Assert.Equal(("Cancelled", 2L), (stored.Status, stored.Version));
+        Assert.Null(stored.CompletedAt);
+        Assert.Single(await db.Audit.Where(e => e.EntityId == id && e.Operation == "Updated").ToArrayAsync());
+    }
+
+    [Fact]
     public async Task Both_modules_and_metadata_are_discovered_and_readiness_checks_all_contexts()
     {
         using var client = fixture.Client(Guid.NewGuid(), All);

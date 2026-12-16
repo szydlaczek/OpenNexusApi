@@ -44,6 +44,10 @@ public sealed class ListActivitiesValidator : PagedRequestValidator<ListActiviti
         RuleFor(input => input.CustomValue).NotEmpty().MaximumLength(4098).When(input => input.CustomField is not null);
     }
 }
+public sealed class CompleteActivityValidator : AbstractValidator<CompleteActivityCommand>
+{
+    public CompleteActivityValidator() => RuleFor(input => input.ExpectedVersion).GreaterThan(0);
+}
 public sealed class DeleteActivityValidator : AbstractValidator<DeleteActivityCommand>
 {
     public DeleteActivityValidator() => RuleFor(input => input.ExpectedVersion).GreaterThan(0);

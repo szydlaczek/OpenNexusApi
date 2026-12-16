@@ -15,6 +15,8 @@ public sealed class Activity : TenantEntity, IAggregateRoot
         new("InProgress", "Planned"), new("InProgress", "Completed"), new("InProgress", "Cancelled"),
         new("Completed", "Planned"), new("Cancelled", "Planned")
     });
+    public static IReadOnlyList<StatusTransition> TaskCompletionTransitions { get; } = Array.AsReadOnly(
+        StatusTransitions.Where(t => t.To == nameof(ActivityStatus.Completed)).ToArray());
     private JsonDocument _customFields = JsonDocument.Parse("{}");
     public string Subject { get; private set; } = string.Empty;
     public string? Description { get; private set; }
@@ -45,6 +47,15 @@ public sealed class Activity : TenantEntity, IAggregateRoot
     {
         EnsureVersion(expectedVersion);
         Configure(subject, kind, status, description, customerId, contactId, dueAt, startsAt, endsAt, customFields);
+        Version++;
+    }
+    public void CompleteTask(long expectedVersion, DateTimeOffset now)
+    {
+        EnsureVersion(expectedVersion);
+        if (Kind != ActivityKind.Task || !TaskCompletionTransitions.Any(t => t.From == Status.ToString()))
+            throw new DomainException("activity_not_completable", "Only a Planned or InProgress task can be completed.");
+        Status = ActivityStatus.Completed;
+        CompletedAt = now.ToUniversalTime();
         Version++;
     }
     public void EnsureVersion(long expectedVersion)

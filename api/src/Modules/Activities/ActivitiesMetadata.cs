@@ -26,7 +26,11 @@ public static class ActivitiesMetadata
             "update" => operation with { AllowedRecordStatuses = Enum.GetNames<ActivityStatus>(), ConditionalPermissions = ReferencePermissions,
                 Transitions = Activity.StatusTransitions.Select(t => new OperationTransitionMetadata(t.From, t.To)).ToArray() },
             _ => operation
-        }).ToArray();
+        }).Append(new EntityOperationMetadata("complete", "POST", "/api/activities/{id}/complete",
+            [ActivityPermissions.Update], "body.expectedVersion",
+            AllowedRecordStatuses: Activity.TaskCompletionTransitions.Select(t => t.From).ToArray(),
+            Transitions: Activity.TaskCompletionTransitions.Select(t => new OperationTransitionMetadata(t.From, t.To)).ToArray(),
+            Constraints: ["task-only"])).ToArray();
     private static IReadOnlyList<ConditionalOperationPermission> ReferencePermissions =>
         [new("customer-selected", [CustomerReferences.ReadPermission]), new("contact-selected", [ContactReferences.ReadPermission])];
 }
