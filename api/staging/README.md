@@ -109,10 +109,10 @@ bash "$trusted_tools/api/staging/release.sh" verify "$PWD" "$approved_digest"
 # Manual local imports only after verification
 sudo k3s ctr -n k8s.io images import api.tar
 sudo k3s ctr -n k8s.io images import web.tar
-sudo k3s crictl images --no-trunc
+sudo ctr --address /run/k3s/containerd/containerd.sock -n k8s.io images list
 ```
 
-Match both exact tags and full CRI image IDs to the image lines (config SHA-256, distinct from registry manifest digests). For this offline path use those unique local tags with Never in the private overlay, including the same API for setup. Do not retag. Use the verified sql directory and the sql/migrate.sql hash in release.txt for the separate migration gate above. Review target backup and schema compatibility before any rollback. CI checks packaging and tampering only on PRs changing the script, discards the files and never imports or uploads them.
+Match both exact tags and the config digests inside their containerd manifests to the image lines (config SHA-256, distinct from registry manifest digests). For this offline path use those unique local tags with Never in the private overlay, including the same API for setup. Do not retag. Use the verified sql directory and the sql/migrate.sql hash in release.txt for the separate migration gate above. Review target backup and schema compatibility before any rollback. CI checks packaging and tampering only on PRs changing the script, discards the files and never imports or uploads them.
 
 
 ### Internal first start

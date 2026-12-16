@@ -52,13 +52,14 @@ if $rehearsal; then storage=$inputs; fi
 [[ $(df -Pk "$inputs" | awk 'END {print $4}') -ge 1048576 ]]
 echo "Resource and storage checks passed"
 bash staging/release.sh verify "$2" "$3"
-if $rehearsal; then
-    images=$(docker exec k3d-opennexus-lab-server-0 k3s crictl images -o json)
-else
-    images=$(k3s crictl images -o json)
-fi
+ctr_cmd=(ctr --address /run/k3s/containerd/containerd.sock --namespace k8s.io)
+if $rehearsal; then ctr_cmd=(docker exec k3d-opennexus-lab-server-0 ctr -n k8s.io); fi
+inventory=$("${ctr_cmd[@]}" images list)
 while read -r kind tag id; do
     [[ $kind == image ]] || continue
-    jq -e --arg tag "$tag" --arg id "$id" 'any(.images[]; .id==$id and (.repoTags|index($tag)!=null))' <<<"$images" >/dev/null || { echo "Missing or mismatched imported image: $tag"; exit 1; }
+    manifest=$(awk -v tag="$tag" '$1==tag {print $3}' <<<"$inventory")
+    [[ $manifest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Missing imported tag: $tag"; exit 1; }
+    "${ctr_cmd[@]}" content get "$manifest" | jq -e --arg id "$id" '.config.digest==$id' >/dev/null ||
+        { echo "Mismatched image config: $tag"; exit 1; }
 done < "$2/release.txt"
-echo 'Fresh target, capacity, local-path, reserved listener and release IDs checked'
+echo 'Fresh target, capacity, local-path, free port and release IDs checked'
