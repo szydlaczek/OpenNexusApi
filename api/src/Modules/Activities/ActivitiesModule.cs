@@ -29,6 +29,7 @@ public sealed class ActivitiesModule : IModule
         services.AddInputValidation<CreateActivityCommand, ActivityInput>();
         services.AddInputValidation<UpdateActivityCommand, UpdateActivityInput>();
         services.AddScoped<IValidator<ListActivitiesQuery>, ListActivitiesValidator>();
+        services.AddScoped<IValidator<CompleteActivityCommand>, CompleteActivityValidator>();
         services.AddScoped<IValidator<DeleteActivityCommand>, DeleteActivityValidator>();
         services.AddScoped<ActivityReferencesGuard>();
         services.AddPermissions(ActivityPermissions.All, allowApiKey: true);

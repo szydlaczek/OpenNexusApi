@@ -8,6 +8,20 @@ namespace OpenNexusApi.Tests.Unit;
 public sealed class ContactsActivitiesDomainTests
 {
     [Fact]
+    public void Completing_a_task_checks_version_before_state_and_uses_supplied_utc_instant()
+    {
+        var task = Activity.Create(Guid.NewGuid(), "Task");
+        var now = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.FromHours(2));
+        task.CompleteTask(1, now);
+        Assert.Equal("activity_version_conflict", Assert.Throws<DomainException>(() => task.CompleteTask(1, now.AddDays(1))).Code);
+        Assert.Equal("activity_not_completable", Assert.Throws<DomainException>(() => task.CompleteTask(2, now.AddDays(1))).Code);
+        Assert.NotNull(task.CompletedAt);
+        Assert.Equal(now.ToUniversalTime(), task.CompletedAt);
+        Assert.Equal(TimeSpan.Zero, task.CompletedAt.Value.Offset);
+        Assert.Equal(2, task.Version);
+    }
+
+    [Fact]
     public void Contact_basic_edits_are_atomic_and_preserve_the_link_and_document()
     {
         using var fields = JsonDocument.Parse("""{"legacy":{"count":3}}""");

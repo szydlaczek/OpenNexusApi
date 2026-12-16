@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Text.Json;
 using OpenNexus.Modules.Activities.Domain;
 
@@ -7,6 +8,8 @@ public sealed record ActivityInput(string Subject, string Kind = "Task", string 
     Guid? CustomerId = null, Guid? ContactId = null, DateTimeOffset? DueAt = null, DateTimeOffset? StartsAt = null,
     DateTimeOffset? EndsAt = null, JsonElement? CustomFields = null);
 public sealed record UpdateActivityInput(long ExpectedVersion, ActivityInput Values);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record CompleteActivityInput([property: JsonRequired] long ExpectedVersion);
 public sealed record ActivityResponse(Guid Id, string Subject, string Kind, string Status, string? Description, Guid? CustomerId,
     Guid? ContactId, DateTimeOffset? DueAt, DateTimeOffset? StartsAt, DateTimeOffset? EndsAt, DateTimeOffset? CompletedAt,
     long Version, JsonElement CustomFields, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)

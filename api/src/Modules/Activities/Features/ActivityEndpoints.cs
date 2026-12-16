@@ -33,6 +33,13 @@ internal static class ActivityEndpoints
             var result = await bus.InvokeAsync<ActivityResponse?>(new UpdateActivityCommand(id, input), ct);
             return result is null ? Results.NotFound() : Results.Ok(result);
         }).WithName("UpdateActivity").RequireAuthorization(ActivityPermissions.Update).Produces<ActivityResponse>().ProducesValidationProblem().Produces(404).Produces(409);
+        group.MapPost("/{id:guid}/complete", async (Guid id, CompleteActivityInput input, IMessageBus bus, CancellationToken ct) =>
+        {
+            var result = await bus.InvokeAsync<ActivityResponse?>(new CompleteActivityCommand(id, input.ExpectedVersion), ct);
+            return result is null ? Results.NotFound() : Results.Ok(result);
+        }).WithName("CompleteActivityTask").RequireAuthorization(ActivityPermissions.Update)
+            .WithDescription("Complete a Planned or InProgress Task. Supply only a positive expectedVersion. A stale version, another kind or a terminal status returns 409.")
+            .Produces<ActivityResponse>().ProducesValidationProblem().Produces(401).Produces(403).Produces(404).Produces(409);
         group.MapDelete("/{id:guid}", async (Guid id, long expectedVersion, IMessageBus bus, CancellationToken ct) =>
             await bus.InvokeAsync<bool>(new DeleteActivityCommand(id, expectedVersion), ct) ? Results.NoContent() : Results.NotFound())
             .WithName("DeleteActivity").RequireAuthorization(ActivityPermissions.Delete).Produces(204).Produces(404).Produces(409);
