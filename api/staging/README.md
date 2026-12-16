@@ -66,7 +66,7 @@ kubeconform -strict -summary -kubernetes-version 1.34.3 "$fixture"
 
 The renderer accepts only this namespace and runs offline with no kubeconfig. Expect 23 valid objects including two temporary Secrets. Treat the mode-0600 output as sensitive. Never print, commit or upload it. Delete it after the exercise. Reuse the same file during a restart because generating a new password does not rotate an initialized volume. The overlay starts only PostgreSQL and RabbitMQ. Both images must be preloaded under the tested tags. No pulls are enabled. API, Web and identity remain at zero. The migration and setup Jobs stay suspended pending the separate inputs and approvals above.
 
-The only extra egress is UDP/TCP 53 from migrate, setup and api to pods labelled k8s-app=kube-dns in kube-system. On a separate authorized disposable cluster, verify those labels and resolver topology first. Require explicit disposable context and opennexus-lab namespace for every live operation. Check that an allowed client resolves postgres and broker, a pod without the client label cannot connect, and another namespace cannot reach them. Check ownership before and after replacing each pod. Confirm the same PVC identity, preserved database marker, durable queue and ring before moving to the next gate. A failed check blocks rollout.
+The only extra egress is UDP/TCP 53 from migrate, setup, identity and api to pods labelled k8s-app=kube-dns in kube-system. On a separate authorized disposable cluster, verify those labels and resolver topology first. Require explicit disposable context and opennexus-lab namespace for every live operation. Check that an allowed client resolves postgres and broker, a pod without the client label cannot connect, and another namespace cannot reach them. Check ownership before and after replacing each pod. Confirm the same PVC identity, preserved database marker, durable queue and ring before moving to the next gate. A failed check blocks rollout.
 
 ### Disposable k3s check
 
@@ -82,9 +82,9 @@ From api/ with the release tools, kubectl and OpenSSL, use the approved absolute
 fixture=$(bash staging/render-lab.sh opennexus-lab "$release" "$approved_digest")
 ```
 
-This optional package mode verifies the release before generating 30 objects, including immutable generated ConfigMaps and Secrets, with both Jobs suspended. It writes private.yaml and a sibling first.sql in a new private directory. Never print, commit or transfer these files. Delete both after the lab. Rendering never contacts a cluster. The one-day certificate, placeholder authority, shared migration/setup role and broker bootstrap user are lab-only.
+This optional package mode verifies the release before generating 34 objects, including immutable generated ConfigMaps and Secrets, with both Jobs suspended. It writes private.yaml and a sibling first.sql in a new private directory. Never print, commit or transfer these files. Delete both after the lab. Rendering never contacts a cluster. The one-day certificate and placeholder authority are lab-only. Treat all sibling password files as sensitive and remove the entire temporary directory.
 
-The GitHub lab builds its own test pair and imports the verified API archive directly into the disposable node. Only there do explicit lab flags permit first boot. Require a fresh namespace, successful storage and policy checks and creation of a new role and database. Any collision stops execution. Resume migrate once, check completion and eight EF histories, then resume setup once and check the Wolverine outgoing table and durable queue. No API, Web or identity replicas start. Destroy the entire lab on failure.
+The GitHub lab builds its own test pair and imports the verified API archive directly into the disposable node. Only there do explicit lab flags permit first boot. Require a fresh namespace, successful storage and policy checks and creation of a new role and database. Any collision stops execution. Resume migrate once, check completion and eight EF histories, then resume setup once and check the Wolverine outgoing table and durable queue. The internal first start then brings up identity, API and Web. Destroy the entire lab on failure.
 
 For staging, require separate operator approval of the exact SQL digest, target and backup before migration, then separate setup approval after history verification. The lab flags never authorize either operation on a real system. Prepare independent credentials, trust, image provenance and storage as described above. No staging execution command is included.
 
@@ -113,3 +113,18 @@ sudo k3s crictl images --no-trunc
 ```
 
 Match both exact tags and full CRI image IDs to the image lines (config SHA-256, distinct from registry manifest digests). For this offline path use those unique local tags with Never in the private overlay, including the same API for setup. Do not retag. Use the verified sql directory and the sql/migrate.sql hash in release.txt for the separate migration gate above. Review target backup and schema compatibility before any rollback. CI checks packaging and tampering only on PRs changing the script, discards the files and never imports or uploads them.
+
+
+### Internal first start
+
+[First boot](first-boot.sh) consumes a prebuilt release. From api/ on a trusted Linux amd64 workstation with the release verification tools, kubectl, OpenSSL and curl, the offline preflight is one command:
+
+```bash
+bash staging/first-boot.sh opennexus-staging "$release" "$approved_digest" "$private_inputs"
+```
+
+Supply a private absolute directory with origin (HTTPS IPv4 and a dedicated port from 1024 to 65535), edge.crt (public leaf), ca-bundle.crt (approved roots and required intermediates) and webhook.pfx (mode 0600, passwordless, private key). Keep the edge private key outside these inputs. The command checks the package, IP SAN, chain and webhook key match, renders inactive resources locally and discards temporary files. No kubeconfig, build, cluster call or listener modification. Staging execution is locked.
+
+The GitHub lab invokes the same entry point with its own disposable context and explicit approvals. It exercises newly generated credentials, isolated databases, a dedicated broker vhost, separate setup and runtime users, migration and setup, then production-mode Keycloak with an empty opennexus realm and a public PKCE client. Loopback port forwards verify discovery issuer, API health and anonymous denial, Web settings and shell. These checks bypass the edge. They cannot validate browser authentication, tenant issuance or the target machine's capacity.
+
+Before enabling staging writes, review pinned infrastructure images, private credential retention and restore, actual single-node resources, storage, namespace ownership and least-privilege runtime grants. Keep destructive storage probes lab-only. Require an independently identified cluster, a tested backup and explicit migration and setup approval. Reserve a separate free listener and verify default certificate selection without SNI as well as existing named SNI sites before and after any future edge change. Keep 80/443 untouched. Route only reviewed paths, exclude management endpoints and test exact issuer reachability, tenant claims, login and recovery before exposure.

@@ -38,3 +38,7 @@ Build only the reviewed API/Web commit pair from fresh public source trees. Bind
 ## First boot rehearsal
 
 Keep private rendering offline and leave both Jobs suspended. Require the lab namespace and approved release digest. On a fresh disposable cluster only, require explicit lab approvals, the storage and network checks, a successful migration with eight EF histories, then setup with observable Wolverine and RabbitMQ resources. Fail closed on existing state or failed checks. Do not publish the fixture or enable application replicas.
+
+## Internal first start
+
+One entry point must default to offline validation of the approved release. Require explicit fresh target and backup, migration and setup gates for execution. Separate identity, migration, setup and runtime credentials. Verify the imported realm's issuer, API readiness and anonymous denial, and the Web shell and public settings. Never expose an edge or create a human, service account or grant.

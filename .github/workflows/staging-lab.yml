@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/staging-lab.yml'
       - 'api/ci/k3s-lab.sh'
+      - 'api/ci/storage-probes.sh'
+      - 'api/staging/first-boot.sh'
       - 'api/staging/base/**'
       - 'api/staging/lab/**'
       - 'api/staging/render-lab.sh'
