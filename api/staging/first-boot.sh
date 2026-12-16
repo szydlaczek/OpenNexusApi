@@ -16,7 +16,7 @@ if [[ $lab == opennexus-staging ]]; then
     echo 'Offline staging render passed. Listener and cluster not contacted.'
     exit 0
 fi
-[[ $# == 3 || $# == 8 ]] || exit 2
+[[ $# == 3 || ( $# == 8 && -n ${WEB_LAB:-} ) ]] || exit 2
 fixture=$(bash staging/render-lab.sh "$lab" "$2" "$3")
 [[ $fixture =~ ^/tmp/opennexus-lab\.[a-zA-Z0-9]+/private.yaml$ ]]
 private=$(dirname "$fixture")
@@ -132,14 +132,14 @@ check() (
     get() { curl -q --noproxy '*' -fsS --max-time 10 "http://127.0.0.1:$port/$1"; }
     case "$app" in
         identity)
-            get auth/realms/opennexus/.well-known/openid-configuration |
-                jq -e '.issuer == "https://opennexus.invalid/auth/realms/opennexus"' >/dev/null ;;
+            get auth/realms/web/.well-known/openid-configuration |
+                jq -e '.issuer == "https://127.0.0.1:18443/auth/realms/web"' >/dev/null ;;
         api)
             get health/live >/dev/null
             get health/ready >/dev/null
             [[ $(curl -q --noproxy '*' -sS --max-time 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/api/modules") == 401 ]] ;;
         web)
-            get staging.json | jq -e '. == {enabled:true,realm:"opennexus",clientId:"web"}' >/dev/null
+            get staging.json | jq -e '. == {enabled:true,realm:"web",clientId:"web"}' >/dev/null
             get '' | grep 'main-.*\.js' >/dev/null ;;
     esac
     echo "$app private HTTP checks passed"
@@ -148,3 +148,5 @@ for app in identity api web; do
     : > "$private/port"
     check "$app"
 done
+
+bash ci/edge/check.sh
