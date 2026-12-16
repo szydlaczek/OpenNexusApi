@@ -29,7 +29,22 @@ Content-Type: application/json
 GET {{host}}/api/contacts?search=Ada%20Lovelace&isActive=true&page=1&pageSize=20
 Authorization: Bearer {{token}}
 
-### Update requires the latest version and complete values
+### Basic edit preserves the customer link and Custom Fields. Use the latest version.
+PUT {{host}}/api/contacts/{{contactId}}/basic-details
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "firstName": "Ada",
+  "lastName": "Lovelace",
+  "email": "ada@example.com",
+  "phone": null,
+  "jobTitle": "Principal engineer",
+  "isActive": true,
+  "expectedVersion": {{version}}
+}
+
+### Full update requires the latest version and complete values
 PUT {{host}}/api/contacts/{{contactId}}
 Authorization: Bearer {{token}}
 Content-Type: application/json

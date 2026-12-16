@@ -36,7 +36,7 @@ Example requests: [OpenNexusApi.http](api/src/Host/OpenNexusApi/OpenNexusApi.htt
 
 ### Contacts and Activities
 
-- Contacts store people, email/phone, job title, active state and an optional customer link.
+- Contacts store people, email/phone, job title, active state and an optional customer link. [Basic edits](api/specs/contacts-activities.md#contact-basic-details) preserve that link and all Custom Fields.
 - Activities support tasks, notes, calls and meetings with status, due/start/end times and an optional customer or contact target.
 - Activity completion timestamps are server-owned; terminal activities can reopen to Planned.
 - Both modules provide CRUD, paginated search, filters, versioned updates/deletes and separate operation permissions.

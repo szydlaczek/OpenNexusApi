@@ -48,6 +48,120 @@ public sealed class ContactsActivitiesApiTests(ApiFixture fixture) : IClassFixtu
         var openapi = await client.GetStringAsync("/openapi/v1.json");
         Assert.Contains("/api/contacts", openapi);
         Assert.Contains("/api/activities", openapi);
+        using var document = JsonDocument.Parse(openapi);
+        var route = document.RootElement.GetProperty("paths").GetProperty("/api/contacts/{id}/basic-details").GetProperty("put");
+        Assert.True(route.GetProperty("responses").TryGetProperty("409", out _));
+        var schema = route.GetProperty("requestBody").GetProperty("content").GetProperty("application/json").GetProperty("schema");
+        var name = schema.GetProperty("$ref").GetString()!.Split('/').Last();
+        var dto = document.RootElement.GetProperty("components").GetProperty("schemas").GetProperty(name);
+        Assert.Equal(new[] { "email", "expectedVersion", "firstName", "isActive", "jobTitle", "lastName", "phone" },
+            dto.GetProperty("properties").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { "expectedVersion", "firstName", "isActive", "lastName" },
+            dto.GetProperty("required").EnumerateArray().Select(p => p.GetString()).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Basic_contact_edit_preserves_link_and_all_fields_but_redacts_the_response()
+    {
+        var tenant = Guid.NewGuid();
+        using var admin = fixture.Client(tenant, All);
+        var customer = await Customer(admin);
+        var fields = Json("""{"visible":"saved","secret":"hidden","legacy":{"x":1}}""");
+        var record = await Create(admin, "contacts", new ContactInput("Old", "Name", CustomerId: customer, CustomFields: fields));
+        var id = record.GetProperty("id").GetGuid();
+        foreach (var field in new[]
+        {
+            new CreateFieldInput("contacts.contact", "visible", "Text", new("Visible")),
+            new CreateFieldInput("contacts.contact", "secret", "Text", new("Secret", ReadPermission: ContactPermissions.Delete))
+        }) Assert.Equal(HttpStatusCode.Created, (await admin.PostAsJsonAsync("/api/custom-field-definitions", field)).StatusCode);
+
+        using var editor = fixture.Client(tenant, [ContactPermissions.Update]);
+        var path = $"/api/contacts/{id}";
+        var input = new UpdateContactBasicDetailsInput("New", "Person", false, 1, "new@example.com", "123", "Lead");
+        var response = await editor.PutAsJsonAsync(path + "/basic-details", input);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var saved = (await response.Content.ReadFromJsonAsync<ContactResponse>())!;
+        Assert.Equal(("New", "Person", false, "new@example.com", "123", "Lead"),
+            (saved.FirstName, saved.LastName, saved.IsActive, saved.Email, saved.Phone, saved.JobTitle));
+        Assert.Equal(customer, saved.CustomerId);
+        Assert.Equal(record.GetProperty("createdAt").GetDateTimeOffset(), saved.CreatedAt, TimeSpan.FromMicroseconds(1));
+        Assert.Equal(2, saved.Version);
+        Assert.Equal("saved", saved.CustomFields.GetProperty("visible").GetString());
+        Assert.False(saved.CustomFields.TryGetProperty("secret", out _));
+        Assert.True(JsonElement.DeepEquals(fields, (await admin.GetFromJsonAsync<ContactResponse>(path))!.CustomFields));
+
+        // A complete replacement still checks the submitted link and replaces writable fields.
+        var full = new UpdateContactInput(2, new ContactInput("Full", "Edit", CustomerId: customer));
+        Assert.Equal(HttpStatusCode.Forbidden, (await editor.PutAsJsonAsync(path, full)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync(path, full)).StatusCode);
+        var replaced = (await admin.GetFromJsonAsync<ContactResponse>(path))!;
+        Assert.False(replaced.CustomFields.TryGetProperty("visible", out _));
+        Assert.Equal(1, replaced.CustomFields.GetProperty("legacy").GetProperty("x").GetInt32());
+    }
+
+    [Fact]
+    public async Task Basic_contact_edit_rejects_extra_fields_and_unauthorized_or_invalid_updates_without_writes()
+    {
+        var tenant = Guid.NewGuid();
+        using var admin = fixture.Client(tenant, All);
+        var id = (await Create(admin, "contacts", Input("contacts"))).GetProperty("id").GetGuid();
+        var path = $"/api/contacts/{id}/basic-details";
+        var input = new UpdateContactBasicDetailsInput("Other", "Name", true, 1);
+        using var anonymous = fixture.Factory.CreateClient();
+        using var reader = fixture.Client(tenant, [ContactPermissions.Read]);
+        using var foreign = fixture.Client(Guid.NewGuid(), [ContactPermissions.Update]);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PutAsJsonAsync(path, input)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.PutAsJsonAsync(path, input)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await foreign.PutAsJsonAsync(path, input)).StatusCode);
+        foreach (var invalid in new object[]
+        {
+            input with { ExpectedVersion = 0 }, input with { FirstName = "" }, input with { Email = "bad" },
+            new { firstName = "Other", lastName = "Name", isActive = true },
+            new { firstName = "Other", lastName = "Name", expectedVersion = 1 },
+            new { firstName = "Other", lastName = "Name", isActive = true, expectedVersion = 1, customFields = (object?)null },
+            new { firstName = "Other", lastName = "Name", isActive = true, expectedVersion = 1, customFields = new { } },
+            new { firstName = "Other", lastName = "Name", isActive = true, expectedVersion = 1, customerId = (Guid?)null },
+            new { firstName = "Other", lastName = "Name", isActive = true, expectedVersion = 1, customerId = Guid.NewGuid() },
+            new { firstName = "Other", lastName = "Name", isActive = true, expectedVersion = 1, tenantId = tenant }
+        }) Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(path, invalid)).StatusCode);
+
+        await InScope(admin, async bus =>
+        {
+            var invalid = new UpdateContactInput(1, new ContactInput("Other", "Name", CustomFields: Json("{}")));
+            await Assert.ThrowsAsync<ValidationException>(() =>
+                bus.InvokeAsync<ContactResponse?>(new UpdateContactCommand(id, invalid, BasicDetailsOnly: true)));
+        });
+        await using var db = fixture.ContactsContext(tenant);
+        Assert.Equal(1, (await db.Contacts.SingleAsync(c => c.Id == id)).Version);
+        await using var operations = fixture.OperationsContext();
+        Assert.Single(await operations.Audit.Where(a => a.EntityId == id).ToArrayAsync());
+    }
+
+    [Fact]
+    public async Task Basic_and_full_contact_edits_commit_only_the_winner_and_its_evidence()
+    {
+        using var admin = fixture.Client(Guid.NewGuid(), All);
+        var customer = await Customer(admin);
+        var created = await Create(admin, "contacts", new ContactInput("Old", "Name", CustomerId: customer, CustomFields: Json("""{"value":"old"}""")));
+        var id = created.GetProperty("id").GetGuid();
+        var path = $"/api/contacts/{id}";
+        var basic = new UpdateContactBasicDetailsInput("Basic", "Edit", false, 1);
+        var full = new UpdateContactInput(1, new ContactInput("Full", "Edit", CustomFields: Json("""{"value":"new"}""")));
+        var results = await Task.WhenAll(admin.PutAsJsonAsync(path, full), admin.PutAsJsonAsync(path + "/basic-details", basic));
+        var winner = Assert.Single(results, r => r.StatusCode == HttpStatusCode.OK);
+        Assert.Single(results, r => r.StatusCode == HttpStatusCode.Conflict);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PutAsJsonAsync(path + "/basic-details", basic)).StatusCode);
+        var stored = (await admin.GetFromJsonAsync<ContactResponse>(path))!;
+        Assert.Equal(2, stored.Version);
+        Assert.Equal((await winner.Content.ReadFromJsonAsync<ContactResponse>())!.FirstName, stored.FirstName);
+        var basicWon = results[1].IsSuccessStatusCode;
+        Assert.Equal(basicWon ? "Basic" : "Full", stored.FirstName);
+        Assert.Equal(basicWon ? customer : (Guid?)null, stored.CustomerId);
+        Assert.Equal(basicWon ? "old" : "new", stored.CustomFields.GetProperty("value").GetString());
+        await using var db = fixture.OperationsContext();
+        var audit = await db.Audit.Where(e => e.EntityId == id && e.Operation == "Updated").Select(e => e.Id).ToArrayAsync();
+        Assert.Single(audit);
+        Assert.Single(await db.Outbox.Where(e => audit.Contains(e.EventId)).ToArrayAsync());
     }
 
     [Theory]
