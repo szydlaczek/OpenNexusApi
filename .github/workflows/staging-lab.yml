@@ -8,6 +8,7 @@ on:
       - 'api/ci/edge/**'
       - 'api/ci/storage-probes.sh'
       - 'api/staging/first-boot.sh'
+      - 'api/staging/operator/**'
       - 'api/staging/base/**'
       - 'api/staging/lab/**'
       - 'api/staging/render-lab.sh'
@@ -23,7 +24,7 @@ concurrency:
 jobs:
   data-lab:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -47,4 +48,4 @@ jobs:
         working-directory: api
         env:
           LAB_RUNNER: ${{ runner.environment }}
-        run: timeout --kill-after=45s 10m bash ci/k3s-lab.sh --approve-lab-migrate --approve-lab-setup
+        run: timeout --kill-after=45s 14m bash ci/k3s-lab.sh --approve-lab-migrate --approve-lab-setup

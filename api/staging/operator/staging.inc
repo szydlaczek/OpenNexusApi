@@ -21,7 +21,7 @@ server {
         set $api_auth $http_authorization;
         proxy_pass http://127.0.0.1:8080/api/;
     }
-    location ~ ^/auth/(resources/|realms/web/(\.well-known/openid-configuration$|login-actions/|protocol/openid-connect/(auth|token|certs|logout|login-status-iframe\.html(/init)?|3p-cookies/step[12]\.html)$)) {
+    location ~ ^/auth/(resources/|realms/opennexus/(\.well-known/openid-configuration$|login-actions/|protocol/openid-connect/(auth|token|certs|logout|login-status-iframe\.html(/init)?|3p-cookies/step[12]\.html)$)) {
         set $auth_cookie $http_cookie;
         proxy_pass http://identity:8080;
     }

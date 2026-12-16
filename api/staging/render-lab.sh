@@ -2,7 +2,7 @@
 # Offline only. Produce a private first-boot data fixture, never apply it.
 set -euo pipefail
 [[ ( ( $# == 1 || $# == 3 ) && $1 == opennexus-lab ) ||
-   ( $# == 4 && $1 == opennexus-staging && $4 == /* ) ]] || exit 2
+   ( ( $# == 4 || ( $# == 5 && $5 == --operator ) ) && $1 == opennexus-staging && $4 == /* ) ]] || exit 2
 if [[ $# -ge 3 ]]; then
     release=$2
     bash "$(dirname "$0")/release.sh" verify "$release" "$3" >&2
@@ -11,7 +11,7 @@ if [[ $# -ge 3 ]]; then
     pair=${BASH_REMATCH[1]}
 fi
 cd "$(dirname "$0")"
-edge=$PWD/../ci/edge
+operator=$PWD/operator
 umask 077
 work=$(mktemp -d /tmp/opennexus-lab.XXXXXXXXXX)
 cleanup() {
@@ -126,9 +126,6 @@ patches:
   - path: identity-patch.yaml
 YAML
 fi
-if [[ $1 == opennexus-lab && $# == 3 && -n ${WEB_LAB:-} ]]; then
-    [[ ${GITHUB_ACTIONS:-} == true && ${LAB_RUNNER:-} == github-hosted && $WEB_LAB =~ ^/tmp/web-staging\.[a-zA-Z0-9]+$ ]]
-    . "$edge/overlay.sh"
-fi
+if [[ $# == 5 ]]; then . "$operator/overlay.sh"; fi
 KUBECONFIG=/dev/null kubectl kustomize . > "$work/private.yaml"
 echo "$work/private.yaml"

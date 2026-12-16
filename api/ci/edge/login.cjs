@@ -1,10 +1,10 @@
-// The Web #44 realm and Directory fixture, through real nginx instead of its Node proxy.
+// Use the real operator identity and require first-login password rotation.
 const { chromium } = require('playwright');
 const { readFileSync } = require('node:fs');
 const assert = require('node:assert/strict');
 const read = name => readFileSync(process.env.WEB_LAB + '/' + name, 'utf8');
 const origin = 'https://127.0.0.1:18443';
-const issuer = origin + '/auth/realms/web';
+const issuer = origin + '/auth/realms/opennexus';
 let phase = 'launch';
 async function login() {
   const browser = await chromium.launch({ channel: 'chrome' });
@@ -30,22 +30,27 @@ async function login() {
     assert.equal(params.get('redirect_uri'), origin + '/callback');
     assert.equal(params.get('code_challenge_method'), 'S256');
     assert.equal(params.get('client_id'), 'web');
-    await page.locator('#username').fill('dev');
-    await page.locator('#password').fill(read('password').trim());
+    await page.locator('#username').fill(read('owner').trim());
+    await page.locator('#password').fill(read('state/password').trim());
+    phase = 'password rotation';
+    await page.locator('#kc-login').click();
+    const rotated = require('node:crypto').randomBytes(32).toString('hex');
+    await page.locator('#password-new').fill(rotated);
+    await page.locator('#password-confirm').fill(rotated);
     phase = 'callback';
     const [api] = await Promise.all([
       page.waitForResponse(r => r.url().startsWith(origin + '/api/customers?')),
-      page.locator('#kc-login').click(),
+      page.locator('#kc-passwd-update-form #kc-submit').click(),
     ]);
     phase = 'tenant';
     assert.equal(api.status(), 200);
     const token = await api.request().headerValue('authorization');
     assert.ok(token.startsWith('Bearer '));
     const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url'));
-    const realm = JSON.parse(read('web-realm.json'));
+    const realm = JSON.parse(read('state/realm.json'));
     assert.equal(claims.iss, issuer);
     assert.ok([].concat(claims.aud).includes('opennexus-api'));
-    assert.equal(claims.sub, realm.users.find(user => user.username === 'dev').id);
+    assert.equal(claims.sub, read('state/owner').trim());
     assert.equal(claims.tenant_id, realm.clients[0].protocolMappers[1].config['claim.value']);
     assert.deepEqual((await api.json()).items, []);
     phase = 'logout';

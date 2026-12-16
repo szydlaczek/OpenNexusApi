@@ -4,8 +4,6 @@ metadata: {name: api}
 spec:
   template:
     spec:
-      securityContext:
-        sysctls: [{name: net.ipv4.ip_unprivileged_port_start, value: "443"}]
       containers:
         - name: edge
           image: localhost/opennexus/web:unconfigured
@@ -21,6 +19,6 @@ spec:
             - {name: edge, mountPath: /edge, readOnly: true}
       volumes:
         - name: tls
-          secret: {secretName: lab-tls, defaultMode: 288}
+          secret: {secretName: edge-tls, defaultMode: 288}
         - name: edge
           configMap: {name: edge}
