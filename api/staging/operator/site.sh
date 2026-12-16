@@ -102,7 +102,15 @@ NGINX
     result=$("${ng[@]}" -t 2>&1) || { echo "New nginx site configuration rejected" >&2; exit 1; }
     [[ $result != *'[warn]'* ]] || { echo "New nginx site generated warnings" >&2; exit 1; }
     "${ng[@]}" -s reload
-    "${tls[@]}" --retry 5 --retry-delay 1 --retry-all-errors --resolve "$domain:443:$address" \
+    # Reload is asynchronous. Wait for the exact new leaf before requesting discovery.
+    expected=$(openssl x509 -in "$inputs/edge.crt" -noout -fingerprint -sha256)
+    for attempt in {1..6}; do
+        if served=$(timeout 5 openssl s_client -connect "$address:443" -servername "$domain" </dev/null 2>/dev/null |
+            openssl x509 -noout -fingerprint -sha256) && [[ $served == "$expected" ]]; then break; fi
+        sleep 1
+    done
+    [[ $served == "$expected" ]] || { echo 'CRM certificate activation failed' >&2; exit 1; }
+    "${tls[@]}" --resolve "$domain:443:$address" \
         -f "https://$domain/auth/realms/opennexus/.well-known/openid-configuration" |
         jq -e --arg issuer "https://$domain/auth/realms/opennexus" '.issuer==$issuer' >/dev/null
     now=$(fingerprints)
