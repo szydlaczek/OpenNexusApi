@@ -85,9 +85,17 @@ public sealed class SalesApiTests(ApiFixture fixture) : IClassFixture<ApiFixture
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/sales/opportunities/{opportunity.Id}/status", new StatusInput(2, "Open"))).StatusCode);
     }
     [Fact]
+    public void Opportunity_status_command_formats_as_its_type_name()
+    {
+        var command = new OpportunityStatusCommand(Guid.NewGuid(), new StatusInput(2, "Lost", "Competitor"));
+        Assert.Equal(nameof(OpportunityStatusCommand), command.ToString());
+    }
+
+    [Fact]
     public async Task Opportunity_lifecycle_filters_and_stale_writes_are_enforced()
     {
-        using var client = fixture.Client(Guid.NewGuid(), All);
+        var tenant = Guid.NewGuid();
+        using var client = fixture.Client(tenant, All);
         var pipeline = await CreatePipeline(client);
         var input = OpportunityValues(pipeline);
         var opportunity = await CreateOpportunity(client, input);
@@ -95,9 +103,19 @@ public sealed class SalesApiTests(ApiFixture fixture) : IClassFixture<ApiFixture
             new UpdateOpportunityInput(1, input with { StageId = pipeline.Stages[1].Id })), HttpStatusCode.OK);
         Assert.Equal(70, moved.Probability);
         Assert.Equal(HttpStatusCode.Conflict, (await client.PutAsJsonAsync($"/api/sales/opportunities/{opportunity.Id}", new UpdateOpportunityInput(1, input))).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/sales/opportunities/{opportunity.Id}/status", new StatusInput(2, "Lost"))).StatusCode);
-        var lost = await Read<OpportunityResponse>(await client.PostAsJsonAsync($"/api/sales/opportunities/{opportunity.Id}/status",
-            new StatusInput(2, "Lost", "Competitor")), HttpStatusCode.OK);
+        var path = $"/api/sales/opportunities/{opportunity.Id}";
+        var status = path + "/status";
+        var loss = new StatusInput(2, "Lost", "Competitor");
+        using var anonymous = fixture.Factory.CreateClient();
+        using var reader = fixture.Client(tenant, [SalesPermissions.OpportunitiesRead]);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync(status, loss)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync(status, loss)).StatusCode);
+        foreach (var reason in new[] { null, " ", new string('x', 1001) })
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(status, loss with { Reason = reason })).StatusCode);
+        var lost = await Read<OpportunityResponse>(await client.PostAsJsonAsync(status, loss), HttpStatusCode.OK);
+        Assert.Equal(("Lost", 3L, loss.Reason), (lost.Status, lost.Version, lost.LostReason));
+        var stored = await Read<OpportunityResponse>(await reader.GetAsync(path), HttpStatusCode.OK);
+        Assert.Equal(loss.Reason, stored.LostReason);
         Assert.NotNull(lost.ClosedAt);
         Assert.Equal(HttpStatusCode.Conflict, (await client.DeleteAsync($"/api/sales/opportunities/{opportunity.Id}?expectedVersion=3")).StatusCode);
         var reopened = await Read<OpportunityResponse>(await client.PostAsJsonAsync($"/api/sales/opportunities/{opportunity.Id}/status", new StatusInput(3, "Open")), HttpStatusCode.OK);

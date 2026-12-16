@@ -16,7 +16,10 @@ namespace OpenNexus.Modules.Sales.Features.Opportunities;
 
 public sealed record CreateOpportunityCommand(OpportunityInput Input) : PermissionRequest<OpportunityResponse>(SalesPermissions.OpportunitiesCreate), IHasInput<OpportunityInput>;
 public sealed record UpdateOpportunityCommand(Guid Id, UpdateOpportunityInput Input) : PermissionRequest<OpportunityResponse?>(SalesPermissions.OpportunitiesUpdate), IHasInput<UpdateOpportunityInput>;
-public sealed record OpportunityStatusCommand(Guid Id, StatusInput Input) : PermissionRequest<OpportunityResponse?>(SalesPermissions.OpportunitiesUpdate), IHasInput<StatusInput>;
+public sealed record OpportunityStatusCommand(Guid Id, StatusInput Input) : PermissionRequest<OpportunityResponse?>(SalesPermissions.OpportunitiesUpdate), IHasInput<StatusInput>
+{
+    public override string ToString() => nameof(OpportunityStatusCommand);
+}
 public sealed record DeleteOpportunityCommand(Guid Id, long ExpectedVersion) : PermissionRequest<bool>(SalesPermissions.OpportunitiesDelete);
 public sealed record GetOpportunityQuery(Guid Id) : PermissionRequest<OpportunityResponse?>(SalesPermissions.OpportunitiesRead);
 public sealed record ListOpportunitiesQuery(int Page = 1, int PageSize = 20, string? Search = null, Guid? PipelineId = null,
