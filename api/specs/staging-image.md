@@ -4,7 +4,7 @@ Build the Release host separately from its Linux runtime. Verify the actual imag
 
 ## Build and verify
 
-Run on a clean Linux checkout from `api/` with the exact SDK in [global.json](../global.json), Docker, Bash, Python 3, OpenSSL, curl and GNU utilities. The existing API CI job performs these steps after tests.
+Run on a clean Linux checkout from `api/` with a .NET SDK satisfying [global.json](../global.json) (10.0.115 with latestPatch), Docker, Bash, OpenSSL, curl and GNU utilities. The existing API CI job performs these steps after tests.
 
 ```bash
 dotnet restore OpenNexusApi.slnx

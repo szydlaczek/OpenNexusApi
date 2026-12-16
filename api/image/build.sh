@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-tag=${1:?Supply a local image tag}
-sdk=$(python3 -c 'import json; print(json.load(open("global.json"))["sdk"]["version"])')
+# Resolve the SDK from api/global.json, including its latestPatch policy.
+dotnet --version
 [[ $(dotnet --version) == "$sdk" ]] || { echo "Use .NET SDK $sdk" >&2; exit 1; }
 
 work=$(mktemp -d)
