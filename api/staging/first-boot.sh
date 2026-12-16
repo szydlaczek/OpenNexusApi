@@ -71,7 +71,7 @@ run_job() {
     ' | sort -u
     return 1
 }
-app_sql() { k exec deployment/postgres -- psql -XAtq -U migrator -d opennexus -v ON_ERROR_STOP=1 -c "$1"; }
+app_sql() { k exec deployment/postgres -- psql -XAtq -U "$1" -d opennexus -v ON_ERROR_STOP=1 -c "$2"; }
 broker() { k exec deployment/broker -- rabbitmqctl -q "$@"; }
 broker add_vhost opennexus
 for role in setup runtime; do
@@ -80,10 +80,10 @@ done
 broker set_permissions -p opennexus setup '.*' '.*' '.*'
 broker set_permissions -p opennexus runtime '^$' '.*' '.*'
 run_job migrate
-[[ $(app_sql "SELECT count(*) FROM information_schema.tables WHERE table_name='__EFMigrationsHistory'") == 8 ]]
+[[ $(app_sql migrator "SELECT count(*) FROM information_schema.tables WHERE table_name='__EFMigrationsHistory'") == 8 ]]
 echo 'Eight EF histories verified'
 run_job setup
-[[ $(app_sql "SELECT to_regclass('wolverine.wolverine_outgoing_envelopes') IS NOT NULL") == t ]]
+[[ $(app_sql setup "SELECT to_regclass('wolverine.wolverine_outgoing_envelopes') IS NOT NULL") == t ]]
 k exec deployment/broker -- rabbitmqctl -q list_queues -p opennexus name durable | awk '$1=="opennexus.changes.v1" && $2=="true" {found=1} END {exit !found}'
 echo 'Wolverine storage and durable RabbitMQ queue verified'
 
