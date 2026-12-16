@@ -1,6 +1,6 @@
 # OpenNexus development roadmap
 
-Last updated: 2026-12-15.
+Last updated: 2026-12-16.
 
 This is the shared, living plan for this repository. Read it before planning work and update it in the same change as the work it tracks. Feature specifications describe contracts and implementation details; this file records current status, remaining work and priorities. README files provide the product/setup overview.
 
@@ -73,7 +73,7 @@ The completed API-key and webhook foundations are listed above. The queue tracks
 | SEARCH-01 | Partial | [POST /api/search](api/specs/cross-module-search.md#opennexusweb-contract) supports human Customer and Contact name navigation with independent grants and a protected cursor. Exact totals remain internal. Activities, Sales and machine access are outside the approved panel scope. |
 | CACHE-01 | Planned | [Application cache review](api/specs/application-cache.md) found no justified first entry. Revisit with a measured expensive tenant read, safe revision invalidation and an availability budget. |
 | GEN-01 | Partial | [Local templates](api/specs/module-template.md) generate an empty module, pure Domain and optional query and command starters, including a human-only read declaration. Permission registration, metadata, persistence and test generation remain open. |
-| GEN-02 | Partial | [Module template smoke test](api/tests/OpenNexusApi.Tests/Architecture/ModuleTemplateTests.cs) covers project boundaries and [scoped Wolverine denial](api/specs/module-template.md#gen-02-scoped-dispatch) in the generated sample. Broader generated artifact consistency checks remain open. |
+| GEN-02 | Partial | [Module template smoke test](api/tests/OpenNexusApi.Tests/Architecture/ModuleTemplateTests.cs) covers project boundaries, [two guarded queries](api/specs/module-template.md#gen-02-guarded-query-consistency) and [scoped Wolverine denial](api/specs/module-template.md#gen-02-scoped-dispatch) in the generated sample. Broader generated artifact consistency checks remain open. |
 
 ## Further extensions
 
@@ -131,3 +131,4 @@ These are separate from closing the original MVP gaps and require their own agre
 | 2026-12-15 | GEN-02 partial — [scoped bus verification for crm-read](api/specs/module-template.md#gen-02-scoped-dispatch) | Release build and five architecture tests passed. The generated handler denied the active member. Middleware stopped anonymous, missing-tenant and inactive callers. Resume with consistency checks for future generated artifacts. |
 | 2026-12-15 | GEN-01 partial — [isolated command starter](api/specs/module-template.md#command-starter) | Release solution and combined StockItems2 builds passed. The shared probe checks authorization before input validation and default denial. Specify operation-specific permissions, domain rules and transaction guarantees before enabling writes. |
 | 2026-12-15 | GEN-01 partial — [opt-in human-only read permission](api/specs/module-template.md#guarded-read) | Release build and five architecture tests passed. The isolated catalog and scoped bus distinguish membership, exact grants, revocation and machine exclusion. Review permission registration and record access separately. |
+| 2026-12-16 | GEN-02 partial — [two guarded operations in one module](api/specs/module-template.md#gen-02-guarded-query-consistency) | Five Release architecture tests passed. One sample build verified both file paths, compiled query contracts and distinct human-only keys in a shared temporary catalog. |

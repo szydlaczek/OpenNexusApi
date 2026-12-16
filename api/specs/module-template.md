@@ -29,7 +29,11 @@ Membership is insufficient to authorize a write. Before replacing the denial, de
 
 ## Isolated verification
 
-From `api`, run the architecture suite with `dotnet test tests/OpenNexusApi.Tests -c Release --filter FullyQualifiedName~Architecture`. The [template test](../tests/OpenNexusApi.Tests/Architecture/ModuleTemplateTests.cs) uses a temporary CLI home and source tree, rejects invalid names by checking output, verifies project boundaries, builds the sample and checks the compiled module type and ID. It generates both read variants and the command in the same module and checks the source tree for unintended writes after each step. It checks both compiled handler signatures and verifies denial on direct invocation. The second build runs the [isolated Wolverine probe](../tests/OpenNexusApi.Tests/Architecture/ReadProbe/Program.cs.txt) through a project reference to the generated module. The test removes its temporary tree afterwards.
+From `api`, run the architecture suite with `dotnet test tests/OpenNexusApi.Tests -c Release --filter FullyQualifiedName~Architecture`. The [template test](../tests/OpenNexusApi.Tests/Architecture/ModuleTemplateTests.cs) uses a temporary CLI home and source tree, rejects invalid names by checking output, verifies project boundaries, builds the sample and checks the compiled module type and ID. It generates both read variants and the command in the same module and checks the source tree for unintended writes after each step. It checks the compiled handler signatures and verifies direct denial for the default query and command. The second build runs the [isolated Wolverine probe](../tests/OpenNexusApi.Tests/Architecture/ReadProbe/Program.cs.txt) through a project reference to the generated module. The test removes its temporary tree afterwards.
+
+### GEN-02 guarded query consistency
+
+One sample build includes two `crm-read --guarded` operations, `GetStockDetails` and `ListStockBins`. The architecture test checks each file path, namespace, query and response type, and the exact `Handle(query, CancellationToken)` signature returning `ValueTask<TResponse>`. Both permission definitions and access declarations must match their respective keys, `stockitems2.getstockdetails` and `stockitems2.liststockbins`. One temporary catalog must accept both distinct keys with no API-key eligibility. Only `GetStockDetails` runs through the guarded denial cases below.
 
 ### GEN-02 scoped dispatch
 
