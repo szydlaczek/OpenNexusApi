@@ -32,7 +32,12 @@ jobs:
         with:
           global-json-file: api/global.json
       - name: Check Docker for Testcontainers
-        run: docker info
+        run: |
+          # All images are public. Isolate CLI and Testcontainers from runner registry credentials.
+          config=$(mktemp -d)
+          echo '{"auths":{}}' > "$config/config.json"
+          echo "DOCKER_CONFIG=$config" >> "$GITHUB_ENV"
+          DOCKER_CONFIG="$config" docker info
       - name: Restore
         run: dotnet restore OpenNexusApi.slnx
       - name: Build
