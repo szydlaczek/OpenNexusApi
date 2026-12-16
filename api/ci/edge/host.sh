@@ -7,7 +7,6 @@ docker inspect "$node_name" -f '{{range .NetworkSettings.Networks}}{{.IPAddress}
 tag=$(awk '$1=="image" && $2 ~ /opennexus\/web:/ {print $2}' "$work/pair/release.txt")
 host_id=$(docker run -d --name crm-lab-host --network "container:$node_name" \
     --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp \
-    -v "$WEB_LAB/host:$WEB_LAB/host:ro" -v "$WEB_LAB/host/public:$WEB_LAB/state:ro" \
-    -v "$WEB_LAB/edge.crt:$WEB_LAB/edge.crt:ro" -v "$WEB_LAB/edge.key:$WEB_LAB/edge.key:ro" \
+    -v "$WEB_LAB/host:$WEB_LAB/host:ro" -v "$WEB_LAB/host/public:$WEB_LAB/inputs/state:ro" \
     --entrypoint nginx "$tag" -c "$WEB_LAB/host/nginx.conf" -g 'daemon off;')
 docker exec "$host_id" nginx -t -c "$WEB_LAB/host/nginx.conf"

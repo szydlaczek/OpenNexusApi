@@ -6,12 +6,15 @@ ng=(nginx)
 if $rehearsal; then
     domain=crm-demo.lab.test
     www=www.lab.test
-    sites=$inputs/host/conf.d
-    ng=(docker exec crm-lab-host nginx -c "$inputs/host/nginx.conf")
+    sites=$WEB_LAB/host/conf.d
+    ng=(docker exec crm-lab-host nginx -c "$WEB_LAB/host/nginx.conf")
 fi
 site=$sites/opennexus-staging.conf
-address=$(cat "$inputs/ipv4")
-tls=(curl -q --noproxy '*' -sS --max-time 12 --cacert "$inputs/ca-bundle.crt")
+certs=$inputs/certs
+if $rehearsal; then certs=$WEB_LAB/host/certs; fi
+http_client() {
+    tls=(curl -q --noproxy '*' -sS --max-time 12 --cacert "$1")
+}
 fingerprints() {
     # Default sites may not have an IP SAN. Compare the presented leaf without sending credentials.
     timeout 15 openssl s_client -noservername -connect "$address:443" </dev/null 2>/dev/null |
@@ -28,8 +31,18 @@ read_config() (
     "${ng[@]}" -T 2>"$log" || { echo 'Cannot validate nginx configuration' >&2; exit 1; }
     if grep -Fq '[warn]' "$log"; then echo 'Resolve nginx warnings first' >&2; exit 1; fi
 )
+validate_pair() {
+    openssl x509 -in "$1" -checkend 604800 -noout
+    openssl x509 -in "$1" -pubkey -noout | cmp - <(openssl pkey -in "$2" -passin pass: -pubout) || {
+        echo 'CRM certificate and key do not match' >&2
+        exit 1
+    }
+    openssl verify -purpose sslserver -verify_hostname "$domain" -CAfile "$3" \
+        -untrusted "$1" "$1"
+}
 check_site() {
-    [[ $inputs =~ ^/[a-zA-Z0-9._/-]+$ && $(cat "$inputs/origin") == "https://$domain" ]]
+    http_client "$3"
+    [[ $inputs =~ ^/[a-zA-Z0-9._/-]+$ ]]
     [[ -d $sites && ! -L $sites && ! -e $site && ! -L $site ]]
     python3 - "$domain" "$address" "$rehearsal" <<'PY'
 import ipaddress, socket, sys
@@ -42,13 +55,7 @@ if lab != 'true':
 with socket.socket() as sock:
     sock.bind(('127.0.0.1',18443))
 PY
-    openssl x509 -in "$inputs/edge.crt" -checkend 604800 -noout
-    openssl x509 -in "$inputs/edge.crt" -pubkey -noout | cmp - <(openssl pkey -in "$inputs/edge.key" -passin pass: -pubout) || {
-        echo 'CRM certificate and key do not match' >&2
-        exit 1
-    }
-    openssl verify -purpose sslserver -verify_hostname "$domain" -CAfile "$inputs/ca-bundle.crt" \
-        -untrusted "$inputs/edge.crt" "$inputs/edge.crt"
+    validate_pair "$@"
     config=$(read_config)
     [[ $config == *"$sites/*.conf"* && $config == *"$www"* && $config != *"$domain"* &&
        $config != *'conflicting server name'* && $config != *'duplicate default server'* ]]
@@ -61,7 +68,10 @@ PY
 activate_site() (
     upstream=$(k get service api -o jsonpath='{.spec.clusterIP}')
     [[ $upstream =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
-    if $rehearsal; then cp "$private/internal.crt" "$inputs/host/public/"; fi
+    if $rehearsal; then cp "$private/internal.crt" "$WEB_LAB/host/public/"; fi
+    mkdir -m 700 "$certs"
+    stage_pair "$inputs/edge.crt" "$inputs/edge.key" "$inputs/ca-bundle.crt"
+    ln -s "$version" "$certs/current"
     # Limit the new host to the verified TLS Service. The inner edge owns path and header policy.
     tmp=$(mktemp "$sites/.opennexus.XXXXXXXX")
     rollback() {
@@ -76,8 +86,8 @@ activate_site() (
 server {
     listen 443 ssl;
     server_name $domain;
-    ssl_certificate $inputs/edge.crt;
-    ssl_certificate_key $inputs/edge.key;
+    ssl_certificate $certs/current/edge.crt;
+    ssl_certificate_key $certs/current/edge.key;
     access_log off;
     error_log /dev/null crit;
     if (\$ssl_server_name != "$domain") { return 421; }
@@ -99,11 +109,25 @@ NGINX
     unset config
     echo "Verified unchanged nginx inputs before activation"
     ln -T "$tmp" "$site"
+    reload_site
+    sha256sum "$site" > "$private/site.sha256"
+    trap - EXIT
+    rm "$tmp"
+    echo 'CRM SNI active. Existing www response, www leaf and default leaf unchanged'
+)
+stage_pair() {
+    version=$(mktemp -d "$certs/tls.XXXXXXXX")
+    version=${version##*/}
+    install -m 600 "$1" "$certs/$version/edge.crt"
+    install -m 600 "$2" "$certs/$version/edge.key"
+    validate_pair "$certs/$version/edge.crt" "$certs/$version/edge.key" "$3"
+}
+reload_site() {
     result=$("${ng[@]}" -t 2>&1) || { echo "New nginx site configuration rejected" >&2; exit 1; }
     [[ $result != *'[warn]'* ]] || { echo "New nginx site generated warnings" >&2; exit 1; }
     "${ng[@]}" -s reload
     # Reload is asynchronous. Wait for the exact new leaf before requesting discovery.
-    expected=$(openssl x509 -in "$inputs/edge.crt" -noout -fingerprint -sha256)
+    expected=$(openssl x509 -in "$certs/current/edge.crt" -noout -fingerprint -sha256)
     for attempt in {1..6}; do
         if served=$(timeout 5 openssl s_client -connect "$address:443" -servername "$domain" </dev/null 2>/dev/null |
             openssl x509 -noout -fingerprint -sha256) && [[ $served == "$expected" ]]; then break; fi
@@ -115,7 +139,36 @@ NGINX
         jq -e --arg issuer "https://$domain/auth/realms/opennexus" '.issuer==$issuer' >/dev/null
     now=$(fingerprints)
     [[ $previous == "$now" ]] || { echo "Existing TLS or www response changed" >&2; exit 1; }
+}
+
+renew_site() (
+    [[ $(cat "$private/phase") == complete && -f $site && ! -L $site ]]
+    sha256sum --quiet -c "$private/site.sha256"
+    exec 8<"$certs"
+    flock -n 8
+    http_client "$3"
+    previous=$(fingerprints)
+    old=$(readlink "$certs/current")
+    [[ $old =~ ^tls[.][a-zA-Z0-9]{8}$ ]]
+    validate_pair "$@"
+    if cmp -s "$1" "$certs/current/edge.crt"; then
+        echo 'Already using this certificate'
+        exit 0
+    fi
+    stage_pair "$@"
+    switch_pair() {
+        ln -s "$1" "$certs/link.$$"
+        mv -Tf "$certs/link.$$" "$certs/current"
+    }
+    restore() {
+        echo 'Restoring prior CRM certificate' >&2
+        switch_pair "$old"
+        reload_site
+        echo 'Verified prior CRM certificate and sites' >&2
+    }
+    trap restore EXIT
+    switch_pair "$version"
+    reload_site
     trap - EXIT
-    rm "$tmp"
-    echo 'CRM SNI active. Existing www response, www leaf and default leaf unchanged'
+    echo 'Verified renewed CRM certificate and sites'
 )

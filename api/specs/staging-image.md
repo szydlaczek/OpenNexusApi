@@ -54,3 +54,7 @@ Use one entry point for named staging and its disposable rehearsal. Check the ap
 ## Named staging edge
 
 Only the approved HTTPS DNS origin may create a staging identity. Verify the same issuer from the API and browser. Install one exclusive named server on the existing IPv4 TLS listener only after preflight and successful internal startup. Preserve the existing www response and default certificate, reject mismatched SNI and Host, and fail closed on conflicts or invalid certificates. Exercise encrypted delivery and login on synthetic inputs without contacting public infrastructure.
+
+## Operator wrapper
+
+Default to read-only host diagnostics. Keep the 3 GiB available-memory floor. Require a verified local k3s identity, fresh target, approved release digest and explicit operator consent before creating private inputs. Derive the origin from the fixed domain, require its single public IPv4 on this node, validate the supplied certificate and generate local webhook protection. Reuse first boot. Exercise renewal with a failed reload, rollback, subsequent successful rotation and Chrome login on the disposable node. No live issuance or changes to existing sites.
