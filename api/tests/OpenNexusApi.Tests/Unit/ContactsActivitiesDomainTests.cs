@@ -8,6 +8,20 @@ namespace OpenNexusApi.Tests.Unit;
 public sealed class ContactsActivitiesDomainTests
 {
     [Fact]
+    public void Invalid_or_stale_basic_edits_cannot_partially_change_activity_content()
+    {
+        var due = DateTimeOffset.UnixEpoch;
+        var activity = Activity.Create(Guid.NewGuid(), "Original", description: "Keep", dueAt: due);
+        Assert.Throws<DomainException>(() => activity.UpdateBasics(1, "Edited", new string('x', 4001), null));
+        Assert.Throws<DomainException>(() => activity.UpdateBasics(1, " ", null, null));
+        Assert.Throws<DomainException>(() => activity.UpdateBasics(2, "Stale", null, null));
+        Assert.Equal("Original", activity.Subject);
+        Assert.Equal("Keep", activity.Description);
+        Assert.Equal(due, activity.DueAt);
+        Assert.Equal(1, activity.Version);
+    }
+
+    [Fact]
     public void Reopen_checks_the_completed_task_version_and_cannot_repeat()
     {
         var task = Activity.Create(Guid.NewGuid(), "Task");

@@ -352,6 +352,7 @@ Both modules use the same JWT/API-key/Directory access model and Wolverine middl
 | POST | [`/api/activities/search`](specs/contacts-activities.md#global-activity-list-by-json) (global list, filters in JSON only) | `activities.read` |
 | POST | `/api/activities` | `activities.create` |
 | PUT | `/api/activities/{id}` | `activities.update` |
+| PUT | [`/api/activities/{id}/basic-details`](specs/contacts-activities.md#activity-basic-details) (send subject, description, dueAt and expectedVersion) | `activities.update` |
 | POST | `/api/activities/{id}/complete` (Task only, Planned or InProgress, body `{"expectedVersion":1}`) | `activities.update` |
 | POST | `/api/activities/{id}/reopen` (Completed Task to Planned only, body `{"expectedVersion":2}`) | `activities.update` |
 | DELETE | `/api/activities/{id}?expectedVersion=1` | `activities.delete` |

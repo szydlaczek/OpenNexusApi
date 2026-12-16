@@ -27,6 +27,8 @@ public static class ActivitiesMetadata
                 Transitions = Activity.StatusTransitions.Select(t => new OperationTransitionMetadata(t.From, t.To)).ToArray() },
             _ => operation
         }).Append(new EntityOperationMetadata("search", "POST", "/api/activities/search", [ActivityPermissions.Read]))
+        .Append(new EntityOperationMetadata("update-basic-details", "PUT", "/api/activities/{id}/basic-details",
+            [ActivityPermissions.Update], "body.expectedVersion", AllowedRecordStatuses: Enum.GetNames<ActivityStatus>()))
         .Append(new EntityOperationMetadata("complete", "POST", "/api/activities/{id}/complete",
             [ActivityPermissions.Update], "body.expectedVersion",
             AllowedRecordStatuses: Activity.TaskCompletionTransitions.Select(t => t.From).ToArray(),

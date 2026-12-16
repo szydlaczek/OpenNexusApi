@@ -28,7 +28,7 @@ using OpenNexusApi.Tests.Infrastructure;
 
 namespace OpenNexusApi.Tests.Integration;
 
-public sealed class ContactsActivitiesApiTests(ApiFixture fixture) : IClassFixture<ApiFixture>
+public sealed partial class ContactsActivitiesApiTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
     private static IEnumerable<string> All => CustomerPermissions.All.Concat(ContactPermissions.All).Concat(ActivityPermissions.All).Concat(MetadataPermissions.All);
     private static string PathFor(string module) => "/api/" + module;
