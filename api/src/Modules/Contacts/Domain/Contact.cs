@@ -32,6 +32,13 @@ public sealed class Contact : TenantEntity, IAggregateRoot
         Configure(firstName, lastName, email, phone, jobTitle, customerId, isActive, customFields);
         Version++;
     }
+    public void UpdateBasics(long expectedVersion, string firstName, string lastName, string? email, string? phone,
+        string? jobTitle, bool isActive)
+    {
+        EnsureVersion(expectedVersion);
+        ConfigureBasics(firstName, lastName, email, phone, jobTitle, isActive);
+        Version++;
+    }
     public void EnsureVersion(long expectedVersion)
     {
         if (expectedVersion != Version) throw new DomainException("contact_version_conflict", "The contact has changed. Reload it before editing.");
@@ -39,22 +46,26 @@ public sealed class Contact : TenantEntity, IAggregateRoot
     private void Configure(string firstName, string lastName, string? email, string? phone, string? jobTitle,
         Guid? customerId, bool isActive, JsonElement? customFields)
     {
+        if (customerId is { } id) DomainRules.Identifier(id, "customer_id");
+        if (customFields is { } fields && (fields.ValueKind != JsonValueKind.Object || fields.GetRawText().Length > 16384))
+            throw new DomainException("invalid_custom_fields", "CustomFields must be an object up to 16384 characters.", DomainFailure.InvalidValue);
+        var json = JsonDocument.Parse(customFields?.GetRawText() ?? "{}");
+        ConfigureBasics(firstName, lastName, email, phone, jobTitle, isActive);
+        CustomerId = customerId;
+        _customFields = json;
+    }
+    private void ConfigureBasics(string firstName, string lastName, string? email, string? phone, string? jobTitle, bool isActive)
+    {
         var first = DomainRules.Text(firstName, 100, "first_name");
         var last = DomainRules.Text(lastName, 100, "last_name");
         if (email is { Length: > 320 } || !string.IsNullOrEmpty(email) && !email.Contains('@') ||
             phone is { Length: > 50 } || jobTitle is { Length: > 100 })
             throw new DomainException("invalid_contact_details", "Contact email, phone or job title is invalid.", DomainFailure.InvalidValue);
-        if (customerId is { } id) DomainRules.Identifier(id, "customer_id");
-        if (customFields is { } fields && (fields.ValueKind != JsonValueKind.Object || fields.GetRawText().Length > 16384))
-            throw new DomainException("invalid_custom_fields", "CustomFields must be an object up to 16384 characters.", DomainFailure.InvalidValue);
-        var json = JsonDocument.Parse(customFields?.GetRawText() ?? "{}");
         FirstName = first;
         LastName = last;
         Email = email?.Trim();
         Phone = phone?.Trim();
         JobTitle = jobTitle?.Trim();
-        CustomerId = customerId;
         IsActive = isActive;
-        _customFields = json;
     }
 }

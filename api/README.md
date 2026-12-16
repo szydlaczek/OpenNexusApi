@@ -346,6 +346,7 @@ Both modules use the same JWT/API-key/Directory access model and Wolverine middl
 | GET | `/api/contacts`, `/api/contacts/{id}` | `contacts.read` |
 | POST | `/api/contacts` | `contacts.create` |
 | PUT | `/api/contacts/{id}` | `contacts.update` |
+| PUT | `/api/contacts/{id}/basic-details` | `contacts.update` |
 | DELETE | `/api/contacts/{id}?expectedVersion=1` | `contacts.delete` |
 | GET | `/api/activities`, `/api/activities/{id}` | `activities.read` |
 | POST | `/api/activities` | `activities.create` |
@@ -358,9 +359,15 @@ Activity creation takes `subject` (required, up to 200 characters), `kind` (`Tas
 
 Submitting a customer link requires `customers.read`; submitting a contact link requires `contacts.read`, alongside the operation permission. This also applies to a complete PUT payload retaining a link. Unknown and foreign-tenant targets return a generic 400 validation error. Composite `(TenantId, Id)` foreign keys independently protect the database. Deleting a referenced customer/contact returns 409. Remove its links or delete the referencing records first; no activity history is cascade-deleted.
 
+### Contact basic details
+
+Use `PUT /api/contacts/{id}/basic-details` with a flat body containing `firstName`, `lastName`, `isActive` and the observed `expectedVersion`. Send `email`, `phone` and `jobTitle` to keep or replace them. Null or missing optional values clear them. Unknown properties, including `customerId` and `customFields` even when null, return 400. The customer link and stored Custom Fields stay intact. The response uses the existing field visibility rules.
+
+Check `update-basic-details` in `GET /api/metadata/entities/contacts.contact/operations`. Reload on 409 and never fall back to the full PUT.
+
 ### Versioned edits and lifecycle
 
-Responses include `version` (initially 1), `createdAt`, `updatedAt` and redacted `customFields`. PUT replaces record input values and requires the current version:
+Responses include `version` (initially 1), `createdAt`, `updatedAt` and redacted `customFields`. Full PUT replaces record input values and requires the current version:
 
 ```json
 {

@@ -16,6 +16,8 @@ public static class ContactsMetadata
          new("updatedAt", "Updated at", "DateTime", true, true, Format: "date-time")], Operations);
     private static IReadOnlyList<EntityOperationMetadata> Operations => EntityOperationDefinitions.Crud("/api/contacts",
         ContactPermissions.Read, ContactPermissions.Create, ContactPermissions.Update, ContactPermissions.Delete)
+        .Append(new EntityOperationMetadata("update-basic-details", "PUT", "/api/contacts/{id}/basic-details",
+            [ContactPermissions.Update], "body.expectedVersion"))
         .Select(operation => operation.Key switch
         {
             "create" or "update" => operation with { ConditionalPermissions = [new("customer-selected", [CustomerReferences.ReadPermission])] },

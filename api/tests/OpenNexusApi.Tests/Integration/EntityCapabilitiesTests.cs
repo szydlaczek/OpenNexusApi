@@ -35,7 +35,7 @@ public sealed class EntityCapabilitiesTests(ApiFixture fixture) : IClassFixture<
 
     [Theory]
     [InlineData("customers.customer", "customers.read", 6)]
-    [InlineData("contacts.contact", "contacts.read", 5)]
+    [InlineData("contacts.contact", "contacts.read", 6)]
     [InlineData("activities.activity", "activities.read", 5)]
     [InlineData("sales.opportunity", "sales.opportunities.read", 6)]
     [InlineData("sales.quote", "sales.quotes.read", 7)]
@@ -102,7 +102,12 @@ public sealed class EntityCapabilitiesTests(ApiFixture fixture) : IClassFixture<
     public async Task Conditional_customer_permission_does_not_deny_unlinked_contact_creation()
     {
         using var client = fixture.Client(Guid.NewGuid(), [ContactPermissions.Read, ContactPermissions.Create]);
-        var create = Operation(await Operations(client, "contacts.contact"), "create");
+        var operations = await Operations(client, "contacts.contact");
+        var basic = Operation(operations, "update-basic-details");
+        Assert.Equal("/api/contacts/{id}/basic-details", basic.Route);
+        Assert.Equal(ContactPermissions.Update, Assert.Single(basic.RequiredPermissions));
+        Assert.Empty(basic.ConditionalPermissions);
+        var create = Operation(operations, "create");
         Assert.True(create.IsGranted);
         Assert.False(Assert.Single(create.ConditionalPermissions).IsGranted);
         await Read<ContactResponse>(await client.PostAsJsonAsync("/api/contacts", new ContactInput("Unlinked", "Contact")), HttpStatusCode.Created);
@@ -251,7 +256,7 @@ public sealed class EntityCapabilitiesTests(ApiFixture fixture) : IClassFixture<
             Assert.All(response.Operations.SelectMany(o => o.ConditionalPermissions), c => Assert.True(c.IsGranted));
             count += response.Operations.Count;
         }
-        Assert.Equal(35, count);
+        Assert.Equal(36, count);
     }
 
     [Fact]

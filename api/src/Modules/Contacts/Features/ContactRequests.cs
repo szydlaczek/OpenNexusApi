@@ -1,4 +1,6 @@
 using System.Text.Json;
+using FluentValidation;
+using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
 using OpenNexus.Modules.Contacts.Contracts;
 using OpenNexus.Modules.Contacts.Domain;
@@ -14,7 +16,7 @@ using OpenNexus.Platform.Persistence;
 namespace OpenNexus.Modules.Contacts.Features;
 
 public sealed record CreateContactCommand(ContactInput Input) : PermissionRequest<ContactResponse>(ContactPermissions.Create), IHasInput<ContactInput>;
-public sealed record UpdateContactCommand(Guid Id, UpdateContactInput Input) : PermissionRequest<ContactResponse?>(ContactPermissions.Update), IHasInput<UpdateContactInput>;
+public sealed record UpdateContactCommand(Guid Id, UpdateContactInput Input, bool BasicDetailsOnly = false) : PermissionRequest<ContactResponse?>(ContactPermissions.Update), IHasInput<UpdateContactInput>;
 public sealed record DeleteContactCommand(Guid Id, long ExpectedVersion) : PermissionRequest<bool>(ContactPermissions.Delete);
 public sealed record GetContactQuery(Guid Id) : PermissionRequest<ContactResponse?>(ContactPermissions.Read);
 public sealed record ListContactsQuery(int Page = 1, int PageSize = 20, string? Search = null, Guid? CustomerId = null,
@@ -48,10 +50,16 @@ public sealed class UpdateContactHandler(ContactsDbContext db, ITenantContext te
         if (contact is null) return null;
         contact.EnsureVersion(request.Input.ExpectedVersion);
         var input = request.Input.Values;
+        if (request.BasicDetailsOnly && (input.CustomerId is not null || input.CustomFields is not null))
+            throw new ValidationException([new ValidationFailure(nameof(input), "Basic edits cannot include customerId or customFields.")]);
         await references.EnsureAsync(input.CustomerId, ct);
         var schema = await fields.LoadAsync(ContactsMetadata.EntityType, ct);
-        contact.Update(request.Input.ExpectedVersion, input.FirstName, input.LastName, input.Email, input.Phone, input.JobTitle,
-            input.CustomerId, input.IsActive, schema.PrepareWrite(input.CustomFields, contact.CustomFields));
+        if (request.BasicDetailsOnly)
+            contact.UpdateBasics(request.Input.ExpectedVersion, input.FirstName, input.LastName, input.Email, input.Phone,
+                input.JobTitle, input.IsActive);
+        else
+            contact.Update(request.Input.ExpectedVersion, input.FirstName, input.LastName, input.Email, input.Phone, input.JobTitle,
+                input.CustomerId, input.IsActive, schema.PrepareWrite(input.CustomFields, contact.CustomFields));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return ContactResponse.From(contact, schema.Read(contact.CustomFields));

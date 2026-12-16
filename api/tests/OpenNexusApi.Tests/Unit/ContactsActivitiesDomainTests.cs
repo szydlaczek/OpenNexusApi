@@ -8,6 +8,24 @@ namespace OpenNexusApi.Tests.Unit;
 public sealed class ContactsActivitiesDomainTests
 {
     [Fact]
+    public void Contact_basic_edits_are_atomic_and_preserve_the_link_and_document()
+    {
+        using var fields = JsonDocument.Parse("""{"legacy":{"count":3}}""");
+        var customer = Guid.NewGuid();
+        var contact = Contact.Create(Guid.NewGuid(), "Old", "Name", "old@example.com", "123", "Title", customer, true, fields.RootElement);
+        Assert.Throws<DomainException>(() => contact.UpdateBasics(1, "Invalid", "Edit", "bad", null, null, false));
+        Assert.Equal(("Old", true, 1L), (contact.FirstName, contact.IsActive, contact.Version));
+        contact.UpdateBasics(1, " New ", " Person ", null, null, null, false);
+        Assert.Throws<DomainException>(() => contact.UpdateBasics(1, "Stale", "Edit", null, null, null, true));
+        Assert.Equal(("New", "Person", false, 2L), (contact.FirstName, contact.LastName, contact.IsActive, contact.Version));
+        Assert.Null(contact.Email);
+        Assert.Null(contact.Phone);
+        Assert.Null(contact.JobTitle);
+        Assert.Equal(customer, contact.CustomerId);
+        Assert.True(JsonElement.DeepEquals(fields.RootElement, contact.CustomFields));
+    }
+
+    [Fact]
     public void Contact_changes_are_atomic_and_versions_protect_edits()
     {
         using var fields = JsonDocument.Parse("{\"source\":\"web\"}");

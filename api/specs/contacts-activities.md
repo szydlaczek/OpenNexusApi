@@ -16,8 +16,16 @@ Assumptions: customer and contact links are optional; an activity has at most on
 - GET/POST `/api/contacts`; GET/PUT/DELETE `/api/contacts/{id}`.
 - GET/POST `/api/activities`; GET/PUT/DELETE `/api/activities/{id}`.
 - Lists use `page` (1-based), `pageSize` (1-100), stable sorting and total count. Contacts support `search`, `customerId` and `isActive`. Activities support `search`, `kind`, `status`, `customerId`, `contactId` and `dueBefore` (inclusive). Both accept the existing `customField`/JSON-scalar `customValue` filter pair.
-- POST accepts the module input DTO and returns 201 with Location. PUT accepts `{ "expectedVersion": 1, "values": { ...complete input... } }` and returns 200. DELETE requires `?expectedVersion=1` and returns 204. Unknown/foreign record IDs return 404; stale versions and referenced-record deletion conflicts return 409. Input errors return 400, unauthenticated access 401, missing permission 403.
+- POST accepts the module input DTO and returns 201 with Location. Full PUT accepts `{ "expectedVersion": 1, "values": { ...complete input... } }` and returns 200. DELETE requires `?expectedVersion=1` and returns 204. Unknown/foreign record IDs return 404; stale versions and referenced-record deletion conflicts return 409. Input errors return 400, unauthenticated access 401, missing permission 403.
 - Responses include `version`, audit timestamps and redacted Custom Fields. Activity `completedAt` is server-owned. Input never controls IDs, TenantId, audit values or completion time.
+
+## Contact basic details
+
+`PUT /api/contacts/{id}/basic-details` requires `contacts.update`. The flat body requires `firstName`, `lastName`, `isActive` and a positive `expectedVersion`. Omitted or null `email`, `phone` and `jobTitle` clear those values. Reject unknown members with 400, including `customerId`, `customFields` (even null), `tenantId` and the full PUT wrapper. Apply the existing contact validation rules.
+
+Lock the schema and tenant row in the full update order and verify the version under lock. Never assign the customer link or rewrite stored Custom Fields, including hidden and legacy values. No customer selection occurs, so this route requires no customer lookup grant. Return the existing redacted ContactResponse with the next version. Keep the audit and source Outbox in the same transaction. Reject unauthenticated or unauthorized edits with 401 or 403, missing or foreign records with 404 and stale edits with 409. A race with full PUT at the same version must commit exactly one update.
+
+Discover `update-basic-details` in contact operation metadata. Never substitute full PUT. Its nested body, link authorization and writable-field replacement semantics remain unchanged.
 
 ## Domain and consistency
 
