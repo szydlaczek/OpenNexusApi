@@ -102,59 +102,39 @@ cat "$release/release.txt"
 
 Require successful completion. Discard incomplete output. Record the printed SHA-256 of release.txt in an independent trusted approval channel together with the reviewed pair. Transfer only release.txt, api.tar, web.tar and sql/{revision,migrate.sql,SHA256SUMS}. Keep the directory private and immutable. Builds can differ in bytes. The digest authenticates this particular build only when obtained independently. A checksum beside the files alone cannot establish origin.
 
-On the single amd64 node, use the same trusted verifier with the approved digest. Stop on any error, unexpected file, existing conflicting tag or image ID mismatch. Only after separate import approval, from the verified directory:
+### Encrypted handoff
+
+After review and merge, the repository owner can explicitly dispatch the staging lab workflow on main. Supply the reviewed full main SHA, the uppercase 40-hex primary fingerprint verified directly by the recipient and the release_ciphertext approval. Set STAGING_PUBLIC_KEY to that single ASCII-armored **public** encryption key in repository variables beforehand. Keep the private key on the recipient machine. A PR only rehearses the round trip with an ephemeral key. The manual run seals the same verified six files exercised on k3s after all checks. Approving upload means accepting that the encrypted artifact may be downloaded by anyone with repository read access. Retention is one day. No credentials or operator inputs belong in this package.
+
+On the recipient machine, obtain the encrypted file from that successful authenticated Actions run. Verify repository, revision, pair pins and workflow. Use the ciphertext SHA-256 printed for opennexus-pair.gpg and the release.txt SHA-256 from that run, independently of the downloaded files. Use trusted scripts from the reviewed revision. Discard incomplete output on failure.
 
 ```bash
-bash "$trusted_tools/api/staging/release.sh" verify "$PWD" "$approved_digest"
-# Manual local imports only after verification
-sudo k3s ctr -n k8s.io images import api.tar
-sudo k3s ctr -n k8s.io images import web.tar
-sudo ctr --address /run/k3s/containerd/containerd.sock -n k8s.io images list
+bash staging/delivery.sh open /secure/opennexus-pair.gpg "$cipher_sha" "$digest" /secure/pair
 ```
 
-Match both exact tags and the config digests inside their containerd manifests to the image lines (config SHA-256, distinct from registry manifest digests). For this offline path use those unique local tags with Never in the private overlay, including the same API for setup. Do not retag. Use the verified sql directory and the sql/migrate.sql hash in release.txt for the separate migration gate above. Review target backup and schema compatibility before any rollback. CI checks packaging and tampering only on PRs changing the script, discards the files and never imports or uploads them.
+If receiving elsewhere, stage the verified private directory and reviewed tools through authenticated private transport to the node. No build, repository token or recipient private key is required there. First boot rechecks the manifest and both containerd config IDs, rejects conflicting tags and imports absent images only with approval.
 
+### Named HTTPS first start
 
-### Internal first start
+The sole operator origin is https://crm-demo.avero-ui.org and the permanent issuer is https://crm-demo.avero-ui.org/auth/realms/opennexus. Keycloak, the UI, API and Directory must agree before first use. Identity binds issuer and subject. Inside the API pod a host alias routes this name to a TLS sidecar with a private one-year certificate explicitly trusted by the API and host proxy. Keep the public private key on the node. Plan coordinated internal certificate and trust rotation before expiry.
 
-[First boot](first-boot.sh) consumes a prebuilt release. From api/ on a trusted Linux amd64 workstation with the release verification tools, kubectl, OpenSSL and curl, the offline preflight is one command:
+Prepare a fresh single-node Linux amd64 k3s with local-path, working policy enforcement, encrypted Secrets and protected backups. Require Bash, GNU tools, Python 3, jq, kubectl, ctr, OpenSSL, curl, tar and nginx. Check MemAvailable in /proc/meminfo repeatedly at normal peak alongside node pressure, storage and existing workloads. **2.2 GiB fails** the 3145728 KiB gate before import or provisioning. Increase capacity or use a separate node. Two CPUs, 12 GiB free at /var/lib/rancher/k3s/storage and 1 GiB free for state are also minimum checks. Allow additional space for images and backups. The lab limits node CPU and does not establish memory fit. Pinned dependencies need official registry access if absent.
+
+Prepare a trusted root-owned 0700 /secure/inputs with these files.
+
+- origin containing https://crm-demo.avero-ui.org, ipv4 containing the single approved public IPv4 address, owner containing the chosen lowercase username.
+- Static kubeconfig (0600) with default context on https://127.0.0.1:6443. Verify the kube-system namespace UID independently.
+- edge.crt containing the supplied DNS certificate chain with at least seven days remaining, matching unencrypted edge.key (0600), ca-bundle.crt with approved trust roots for both sites and webhook, and passwordless webhook.pfx with its private key (0600).
+
+Confirm public DNS separately. Local resolution must return only the approved address. Require local access to that address on 443, a stable www.avero-ui.org response, explicit listen 443 ssl default_server, an existing /etc/nginx/conf.d/*.conf include and no conflicting hosts. Freeze configuration edits and verify nginx -T matches the active configuration. Reserve loopback 18443 for the temporary provisioner tunnel. Review the supplied certificate renewal process before approval. For rotation validate hostname, chain, lifetime and key match offline, preserve the last working pair, test nginx configuration and gracefully reload with served leaf and existing site checks. No ACME, port 80 changes or automatic renewal here.
+
+From api/ the four positional arguments alone perform an offline package and render preview. After reviewing the target, backup, SQL, setup, owner, imports and proxy, the single root invocation is
 
 ```bash
-bash staging/first-boot.sh opennexus-staging "$release" "$approved_digest" "$private_inputs"
+bash staging/first-boot.sh opennexus-staging /secure/pair "$digest" /secure/inputs --execute "$cluster_uid" --backup-approved --migrate --setup --create-owner --enable-crm-vhost --import-pair
 ```
 
-Supply a private absolute directory with origin (HTTPS IPv4 and a dedicated port from 1024 to 65535), edge.crt (public leaf), ca-bundle.crt (approved roots and required intermediates) and webhook.pfx (mode 0600, passwordless, private key). Keep the edge private key outside these inputs. The command checks the package, IP SAN, chain and webhook key match, renders inactive resources locally and discards temporary files. No kubeconfig, build, cluster call or listener modification. This preview cannot execute Jobs.
-
-The GitHub lab invokes the same entry point with its own disposable context and explicit approvals. It exercises newly generated credentials, isolated databases, a dedicated broker vhost, separate setup and runtime users, migration and setup, then production-mode Keycloak with an empty opennexus realm and a public PKCE client. Loopback port forwards verify discovery issuer, API health and anonymous denial, Web settings and shell. These checks bypass the edge. They cannot validate browser authentication, tenant issuance or the target machine's capacity.
-
-Before enabling staging writes, review pinned infrastructure images, private credential retention and restore, actual single-node resources, storage, namespace ownership and least-privilege runtime grants. Keep destructive storage probes lab-only. Require an independently identified cluster, a tested backup and explicit migration and setup approval. Reserve a separate free listener and verify default certificate selection without SNI as well as existing named SNI sites before and after any future edge change. Keep 80/443 untouched. Route only reviewed paths, exclude management endpoints and test exact issuer reachability, tenant claims, login and recovery before exposure.
-
-### IP HTTPS and login
-
-The [CI-only edge](../ci/edge/check.sh) uses the release Web image as a loopback nginx sidecar in the API pod. A disposable CA is trusted in the API and an isolated Chrome profile. Only that pod can reach Web and Keycloak through the lab policies. nginx rebuilds upstream headers, sends cookies only to the allowlisted login routes and forwards bearer credentials only to the API. Keycloak accepts forwarded headers inside this restricted lab only. Never copy its proxy trust or synthetic provisioning subject to staging.
-
-The operator now generates one private realm with a tenant claim and a forced first-login password change. The temporary provisioner uses the edge token endpoint. Chrome exercises the actual UI and the signed tenant request must return Customers 200. The API must retrieve discovery and signing keys at the identical HTTPS issuer. The test checks the default IP certificate without SNI, refuses a different Host and private paths, and checks a simulated named 443 site before reload and after logout. Port forwards are loopback only. This does not establish external IP routing, firewall state, certificate availability or existing proxy compatibility.
-
-**Pending owner bootstrap inputs.** Build the pair once on a trusted builder. Transfer the release directory and reviewed tooling privately in one authenticated file transfer. Obtain the approved manifest digest and tooling revision independently. There is no downloadable CI artifact. Verify before importing locally, including image IDs, and never build on the VPS. Require an explicit cluster identity and new namespace, approved pinned dependencies, capacity and storage checks under co-tenancy (2 CPUs, 3.7 GiB), private inputs above, retained credentials, tenant issuer/subject mapping, tested backup, and migration/setup approval. Do not enable public traffic until those gates and the edge are integrated. On interruption preserve the matched bundle, secrets and volumes. Inspect Job outcomes and all histories before any recovery. Never rerun fresh initialization over existing state. Restore a matched snapshot on inconsistency.
-
-**Proposed public edge, subject to approval.** Reserve a free dedicated high port, excluding 30080 and existing listeners. Verify the IP SAN, private key match, chain, no-SNI default and existing named and default sites before opening the firewall. Keep administration private. Confirm the exact issuer from the API network and browser. Use a separate edge instance with explicit trusted upstreams. Do not modify existing 443.
-
-[Let's Encrypt](https://letsencrypt.org/2026/03/11/shorter-certs-certbot/) supports IP certificates with Certbot 5.4+ webroot, the IP address option and shortlived profile (about six days). [HTTP-01 requires port 80](https://letsencrypt.org/docs/challenge-types/). Obtain separate approval to serve only the ACME challenge directory on the IP's existing HTTP listener, without changing other paths or virtual hosts. If unavailable, stop. Schedule renewal checks at least twice daily. On successful issuance use a [deploy hook](https://eff-certbot.readthedocs.io/en/stable/using.html#renewing-certificates) to validate and atomically switch the certificate pair, test config and [reload](https://nginx.org/en/docs/control.html) only the new edge. Verify the served fingerprint and chain, retain the last valid pair on failure and alert on failed renewal or approaching expiry. No ACME request or live listener change is included.
-
-
-### Operator candidate for internal staging
-
-This path creates a fresh **private loopback** instance only. It does not claim a public address or configure the host proxy. Its issuer is fixed to https://127.0.0.1:18443/auth/realms/opennexus. Do not use it for a future public issuer without first designing the permanent address and identity migration. Changing the issuer breaks existing identity bindings.
-
-On a trusted builder from api/, use `bash staging/release.sh build /secure/pair`. Independently retain the printed digest and approved tooling revision. Verify with `bash staging/release.sh verify /secure/pair "$digest"`. Transfer the reviewed tooling and verified files privately. Use the offline import gate above. No package is uploaded by GitHub.
-
-On a dedicated, reviewed single-node Linux k3s installation, reserve a root-owned 0700 directory /secure/inputs. Provide a trusted static 0600 kubeconfig for default context on local 6443, origin containing https://127.0.0.1:18443, owner containing the chosen lowercase username, the verified CA bundle, webhook.pfx and edge.crt as above, and matching unencrypted edge.key mode 0600. Use a privately trusted loopback certificate with at least one day remaining. Never pass credentials as arguments. Obtain the kube-system UID independently. Require at least 2 CPUs, 3 GiB available RAM, 12 GiB available at the default local-path storage and 1 GiB for state. These conservative floors may reject a shared 3.7 GiB host. Confirm actual headroom, storage ownership and encryption of Kubernetes Secrets and backups first. Images for PostgreSQL, RabbitMQ and Keycloak are selected by immutable index digest and require access to their official registries if absent.
-
-Only after reviewing the target, backup, SQL, setup and owner, the single internal invocation from api/ as root is
-
-```bash
-bash staging/first-boot.sh opennexus-staging /secure/pair "$digest" /secure/inputs --execute "$cluster_uid" --backup-approved --migrate --setup --create-owner
-```
+After initialization the script exclusively adds opennexus-staging.conf, checks syntax and gracefully reloads nginx. It verifies discovery, www status/body and leaf and default no-SNI leaf. A failed activation attempts to remove only its own drop-in and reload the prior configuration. Inspect the active proxy after any failure. The lab uses synthetic DNS mappings and SNI on the simulated node, rejects a mismatched certificate, exercises Chrome login and tenant access and checks private routes. Live DNS, host compatibility and certificate issuance require separate verification.
 
 An exclusive state directory and fresh namespace creation guard the first run. Never delete either to retry. Inspect state/phase, state/target, Job outcomes and migration histories after interruption. Keep all state and inputs offline under restricted ownership, including the initial owner password (state/password), private manifest, globals, SQL dumps and key archive. Deliver that one-use password privately. A separate provisioner pod expires after 180 seconds and has no Service. It assigns the human Owner using exact issuer and generated subject, disables its own membership and exits. Normal API instances never get the provisioning grant. The bootstrap OAuth client remains unprivileged after handoff. Preserve and secure its credential as well.
 

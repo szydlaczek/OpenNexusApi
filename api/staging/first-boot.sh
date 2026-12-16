@@ -2,13 +2,13 @@
 # Offline by default. A verified package is input, never built on this host.
 set -euo pipefail
 umask 077
-[[ $# == 3 || $# == 4 || $# == 10 ]] || exit 2
+[[ $# == 3 || $# == 4 || $# == 12 ]] || exit 2
 lab=$1
 [[ $lab == opennexus-lab || $lab == opennexus-staging ]] || exit 2
 for tool in kubectl openssl jq sha256sum tar curl cmp; do command -v "$tool" >/dev/null; done
 [[ $(uname -sm) == "Linux x86_64" ]]
 cd "$(dirname "$0")/.."
-if [[ $# -lt 10 ]]; then
+if [[ $# -lt 12 ]]; then
     fixture=$(bash staging/render-lab.sh "$@")
     [[ $fixture =~ ^/tmp/opennexus-lab\.[a-zA-Z0-9]+/private.yaml$ ]]
     rm -rf "$(dirname "$fixture")"
@@ -20,6 +20,7 @@ fixture=$(bash staging/render-lab.sh "$lab" "$2" "$3" "$inputs" --operator)
 [[ $fixture =~ ^/tmp/opennexus-lab\.[a-zA-Z0-9]+/private.yaml$ ]]
 scratch=$(dirname "$fixture")
 trap 'rm -rf "$scratch"' EXIT
+import_pair "$2"
 mkdir -m 700 "$private"
 echo reserved > "$private/phase"
 cp -R "$scratch/." "$private/"
@@ -135,7 +136,7 @@ check() (
     case "$app" in
         identity)
             get auth/realms/opennexus/.well-known/openid-configuration |
-                jq -e '.issuer == "https://127.0.0.1:18443/auth/realms/opennexus"' >/dev/null ;;
+                jq -e --arg issuer "https://$domain/auth/realms/opennexus" '.issuer == $issuer' >/dev/null ;;
         api)
             get health/live >/dev/null
             get health/ready >/dev/null
@@ -153,3 +154,6 @@ done
 
 directory_check deployment/api denial
 . staging/operator/backup.sh
+activate_site
+echo complete > "$private/phase"
+sync -f "$private"

@@ -8,10 +8,15 @@ jq --arg login "$login" --arg tenant "$(cat "$work/tenant")" --arg owner "$(cat 
    --rawfile secret "$work/secret" -f "$operator/realm.jq" opennexus-realm.json > "$work/realm.json"
 cp "$work/realm.json" opennexus-realm.json
 cp "$operator"/{patch.yaml,staging.inc,nginx.conf,routes.yaml} .
-cp "$4/edge.crt" ip.crt
-cp "$4/edge.key" ip.key
+# Keep the public listener key outside Kubernetes. API and provisioner resolve
+# their exact issuer to the pod-local TLS proxy, including during first boot.
+openssl req -x509 -newkey rsa:3072 -nodes -days 365 -subj "/CN=$domain" \
+    -addext "subjectAltName=DNS:$domain" -keyout internal.key -out internal.crt 2>/dev/null
+cp internal.crt "$work/internal.crt"
+cat internal.crt >> ca-bundle.crt
+sed -i "s/CRM_HOST/$domain/g" staging.inc patch.yaml
 sed -i '/^resources:/a\  - routes.yaml
-/^secretGenerator:/a\  - name: edge-tls\n    files: [ip.crt,ip.key]\n  - name: initial-realm\n    files: [opennexus-realm.json]
+/^secretGenerator:/a\  - name: edge-tls\n    files: [internal.crt,internal.key]\n  - name: initial-realm\n    files: [opennexus-realm.json]
 /^configMapGenerator:/a\  - name: edge\n    files: [nginx.conf,staging.inc]
 /^  - name: identity-settings/,+2{ /files: \[opennexus-realm.json\]/d; }
 ' kustomization.yaml
@@ -34,6 +39,13 @@ sed -i '/namespace.yaml/d' ../base/kustomization.yaml
 sed -i 's/values: \[api,/values: [provision, api,/' ../base/network.yaml
 sed -i 's/values: \[migrate,/values: [provision, migrate,/' dns.yaml
 sed -i 's/{matchLabels: {app: api}}/{matchExpressions: [{key: app, operator: In, values: [api, provision]}]}/g' routes.yaml
-if [[ ${GITHUB_ACTIONS:-} == true && ${LAB_RUNNER:-} == github-hosted && $4 == "${WEB_LAB:-}" ]]; then
-    . "$operator/../../ci/edge/overlay.sh"
-fi
+cat >> kustomization.yaml <<'YAML'
+  - target: {kind: Service, name: api}
+    patch: |-
+      - op: add
+        path: /spec/ports/-
+        value: {name: edge, port: 443, targetPort: 443}
+      - op: add
+        path: /spec/ports/0/name
+        value: internal
+YAML

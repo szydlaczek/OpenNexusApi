@@ -36,14 +36,14 @@ if [[ $# -ge 3 ]]; then
     if [[ $1 == opennexus-lab ]]; then
         origin=https://opennexus.invalid
     else
-        # Offline preview only. The edge supplies the public leaf, never its key.
         origin=$(cat "$4/origin")
-        [[ $origin =~ ^https://([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}):([1-9][0-9]{3,4})$ ]]
-        ip=${BASH_REMATCH[1]}
-        port=${BASH_REMATCH[2]}
-        (( port >= 1024 && port <= 65535 ))
+        domain=crm-demo.avero-ui.org
+        if [[ ${GITHUB_ACTIONS:-} == true && ${LAB_RUNNER:-} == github-hosted && $4 == "${WEB_LAB:-}" ]]; then
+            domain=crm-demo.lab.test
+        fi
+        [[ $origin == "https://$domain" ]]
         cp "$4/ca-bundle.crt" .
-        openssl verify -purpose sslserver -verify_ip "$ip" -CAfile ca-bundle.crt "$4/edge.crt" >&2
+        openssl verify -purpose sslserver -verify_hostname "$domain" -CAfile ca-bundle.crt -untrusted "$4/edge.crt" "$4/edge.crt" >&2
         [[ $(stat -c %a "$4/webhook.pfx") == 600 ]]
         openssl pkcs12 -in "$4/webhook.pfx" -passin pass: -clcerts -nokeys -out webhook.crt
         openssl verify -CAfile ca-bundle.crt webhook.crt >&2

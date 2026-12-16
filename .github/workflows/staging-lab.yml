@@ -1,5 +1,20 @@
 name: Staging data lab
 on:
+  workflow_dispatch:
+    inputs:
+      reviewed_sha:
+        description: Reviewed main SHA for this run
+        required: true
+        type: string
+      fingerprint:
+        description: Independently verified recipient primary fingerprint (40 uppercase hex)
+        required: true
+        type: string
+      release_ciphertext:
+        description: Allow one-day GitHub artifact of recipient-encrypted bytes only
+        required: true
+        default: false
+        type: boolean
   pull_request:
     branches: [main]
     paths:
@@ -13,6 +28,7 @@ on:
       - 'api/staging/lab/**'
       - 'api/staging/render-lab.sh'
       - 'api/staging/release.sh'
+      - 'api/staging/delivery.sh'
 
 permissions:
   contents: read
@@ -23,6 +39,7 @@ concurrency:
 
 jobs:
   data-lab:
+    if: github.event_name == 'pull_request' || (github.actor == github.repository_owner && github.ref == 'refs/heads/main' && inputs.reviewed_sha == github.sha && inputs.release_ciphertext)
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -47,5 +64,17 @@ jobs:
         if: runner.environment == 'github-hosted'
         working-directory: api
         env:
+          DELIVERY_PIN: ${{ github.event_name == 'workflow_dispatch' && inputs.fingerprint || '' }}
+          DELIVERY_KEY: ${{ github.event_name == 'workflow_dispatch' && vars.STAGING_PUBLIC_KEY || '' }}
           LAB_RUNNER: ${{ runner.environment }}
         run: timeout --kill-after=45s 14m bash ci/k3s-lab.sh --approve-lab-migrate --approve-lab-setup
+
+      - name: Retain only approved ciphertext
+        if: github.event_name == 'workflow_dispatch' && inputs.release_ciphertext && runner.environment == 'github-hosted'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: encrypted-pair-${{ github.sha }}
+          path: ${{ runner.temp }}/opennexus-pair.gpg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1

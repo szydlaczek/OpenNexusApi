@@ -8,6 +8,6 @@ k exec deployment/postgres -- pg_dumpall -U postgres --globals-only > "$private/
 k exec deployment/api -c api -- tar -C /keys -cf - . > "$private/backup/keys.tar"
 tar tf "$private/backup/keys.tar" | grep 'key-.*xml' >/dev/null
 (cd "$private" && sha256sum private.yaml first.sql owner tenant backup/* > SHA256SUMS)
-echo complete > "$private/phase"
+echo initialized > "$private/phase"
 sync -f "$private"
 echo 'Internal staging initialized. Preserve the entire private state before handoff.'

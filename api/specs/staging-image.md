@@ -50,3 +50,7 @@ On disposable k3s, require Chrome PKCE login through a dedicated IP listener, ex
 ## Operator acceptance
 
 Use one entry point for internal staging and its disposable rehearsal. Check the approved pair, local cluster identity, node resources, local-path storage, certificate, free port, target absence and explicit gates before creation. Retain private recovery material. Refuse another invocation after any start regardless of Job status. Provision one explicit issuer/subject owner through Directory in a time-limited private process, remove bootstrap membership and verify denial on the serving API. Require logical backup restoration on disposable data. Keep external exposure and live certificate issuance out of scope.
+
+## Named staging edge
+
+Only the approved HTTPS DNS origin may create a staging identity. Verify the same issuer from the API and browser. Install one exclusive named server on the existing IPv4 TLS listener only after preflight and successful internal startup. Preserve the existing www response and default certificate, reject mismatched SNI and Host, and fail closed on conflicts or invalid certificates. Exercise encrypted delivery and login on synthetic inputs without contacting public infrastructure.

@@ -1,15 +1,16 @@
 server {
-    listen 127.0.0.1:18443 ssl default_server;
-    server_name 127.0.0.1;
-    ssl_certificate /tls/ip.crt;
-    ssl_certificate_key /tls/ip.key;
-    if ($http_host != "127.0.0.1:18443") { return 400; }
+    listen 443 ssl default_server;
+    server_name CRM_HOST;
+    if ($ssl_server_name != "CRM_HOST") { return 421; }
+    ssl_certificate /tls/internal.crt;
+    ssl_certificate_key /tls/internal.key;
+    if ($http_host != "CRM_HOST") { return 400; }
     # No client-controlled forwarding headers. Never log callback URLs.
     proxy_pass_request_headers off;
-    proxy_set_header Host 127.0.0.1:18443;
-    proxy_set_header X-Forwarded-Host 127.0.0.1:18443;
+    proxy_set_header Host CRM_HOST;
+    proxy_set_header X-Forwarded-Host CRM_HOST;
     proxy_set_header X-Forwarded-Proto https;
-    proxy_set_header X-Forwarded-Port 18443;
+    proxy_set_header X-Forwarded-Port 443;
     proxy_set_header Content-Type $content_type;
     proxy_set_header Accept $http_accept;
     proxy_set_header Origin $http_origin;
