@@ -1,0 +1,60 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "OpenNexus",
+  "identity": "OpenNexus.Templates.ReadTest.v1",
+  "name": "OpenNexus read denial test",
+  "shortName": "crm-read-test",
+  "description": "Create one xUnit test for an existing crm-read handler.",
+  "tags": {
+    "language": "C#",
+    "type": "item"
+  },
+  "preferNameDirectory": false,
+  "symbols": {
+    "module": {
+      "type": "parameter",
+      "datatype": "text",
+      "isRequired": true,
+      "replaces": "__MODULE__",
+      "description": "Name of the isolated crm-module project area."
+    },
+    "query": {
+      "type": "parameter",
+      "datatype": "text",
+      "isRequired": true,
+      "replaces": "__QUERY__",
+      "fileRename": "__QUERY__",
+      "description": "Existing crm-read operation stem without the Query suffix."
+    },
+    "kind": {
+      "type": "parameter",
+      "datatype": "choice",
+      "isRequired": true,
+      "choices": [
+        { "choice": "membership", "description": "Default crm-read" },
+        { "choice": "guarded", "description": "crm-read --guarded" }
+      ]
+    },
+    "ValidName": {
+      "type": "generated",
+      "generator": "regexMatch",
+      "parameters": {
+        "source": "query",
+        "pattern": "\\A(?!(?i:activities|contacts|customers|directory|integrations|metadata|sales|con|prn|aux|nul|com[0-9]|lpt[0-9])\\z)[A-Z][A-Za-z0-9]{0,47}\\z"
+      }
+    },
+    "ValidModule": {
+      "type": "generated",
+      "generator": "regexMatch",
+      "parameters": {
+        "source": "module",
+        "pattern": "\\A(?!(?i:activities|contacts|customers|directory|integrations|metadata|sales|con|prn|aux|nul|com[0-9]|lpt[0-9])\\z)[A-Z][A-Za-z0-9]{0,47}\\z"
+      }
+    }
+  },
+  "sources": [
+    {
+      "condition": "(ValidName && ValidModule)"
+    }
+  ]
+}

@@ -283,7 +283,7 @@ Skills cover specifications, DDD, Wolverine, Sales, modules, entities, CRUD, per
 - User invitations, organization hierarchies within a tenant and deployment-specific identity-provider setup.
 - General integration jobs, Redis application caching and specific external integration subscribers; Redis is provisioned but unused.
 - Public cross-module search beyond the [Customer and Contact panel](api/specs/cross-module-search.md#opennexusweb-contract), OpenSearch/pgvector, workflows and UI extension slots.
-- Further generators beyond the [local module, query, command and metadata templates](api/specs/module-template.md), OpenSpec tooling, OpenTelemetry/Grafana, NSwag clients and Playwright UI tests.
+- Further generators beyond the [local module, query, command, metadata and test templates](api/specs/module-template.md), OpenSpec tooling, OpenTelemetry/Grafana, NSwag clients and Playwright UI tests.
 
 Change delivery is at least once. The initial asynchronous subscriber records an idempotent receipt; external effects need their own transactional receipt and idempotency key. Retention/archival policies and a cross-tenant operations dashboard remain deployment work. Automatic EF transaction middleware is intentionally disabled: existing business transactions include audit and source events through SaveChanges.
 

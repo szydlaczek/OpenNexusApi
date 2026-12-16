@@ -63,7 +63,8 @@ public sealed class ModuleTemplateTests
     private static async Task VerifyFeatures(string api, string root, string module, string projectFile, string dll)
     {
         await Dotnet(root, "new", "install", Path.Combine(api, "templates", "crm-read"),
-            Path.Combine(api, "templates", "crm-command"), Path.Combine(api, "templates", "crm-metadata"));
+            Path.Combine(api, "templates", "crm-command"), Path.Combine(api, "templates", "crm-metadata"),
+            Path.Combine(api, "templates", "crm-read-test"));
         await Dotnet(root, "reference", "add", "src/Platform/OpenNexus.Platform.Application/OpenNexus.Platform.Application.csproj",
             "--project", projectFile);
 
@@ -93,6 +94,37 @@ public sealed class ModuleTemplateTests
         var catalog = new PermissionCatalog([details, bins]);
         Assert.Equal(new[] { details.Name, bins.Name }, catalog.All);
         Assert.Empty(catalog.ApiKeyPermissions);
+
+        await VerifyReadTests(api, root, projectFile);
+    }
+
+    private static async Task VerifyReadTests(string api, string root, string moduleProject)
+    {
+        var tests = Directory.CreateDirectory(Path.Combine(root, "tests")).FullName;
+        var expected = new List<string>();
+        foreach (var (query, kind) in new[] { ("GetStockSummary", "membership"), ("GetStockDetails", "guarded") })
+        {
+            var output = Path.Combine(tests, query);
+            await Dotnet(root, "new", "crm-read-test", "--module", "StockItems2", "--query", query, "--kind", kind, "-o", output);
+            Assert.Equal(Path.Combine(output, query + "QueryTests.cs"), Assert.Single(Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories)));
+            expected.Add($"OpenNexusApi.Tests.Unit.StockItems2.{query}QueryTests.Starter_denies_direct_read");
+        }
+
+        // Reuse the repository's xUnit settings only in scratch. Keep the host out of the project graph.
+        var project = XDocument.Load(Path.Combine(api, "tests", "OpenNexusApi.Tests", "OpenNexusApi.Tests.csproj"));
+        Assert.Single(project.Descendants("ProjectReference")).SetAttributeValue("Include", moduleProject);
+        project.Descendants("PackageReference").Where(p => (string?)p.Attribute("Include") is not
+            ("Microsoft.NET.Test.Sdk" or "xunit" or "xunit.runner.visualstudio")).Remove();
+        var path = Path.Combine(tests, "Sample.Tests.csproj");
+        project.Save(path);
+        await Dotnet(root, "test", path, "-c", "Release", "--disable-build-servers",
+            "--results-directory", tests, "--logger", "trx;LogFileName=sample.trx");
+
+        // A successful dotnet test exit alone does not guarantee discovery.
+        var report = XDocument.Load(Path.Combine(tests, "sample.trx"));
+        var results = report.Descendants().Where(e => e.Name.LocalName == "UnitTestResult").ToArray();
+        Assert.Equal(expected.Order(), results.Select(r => r.Attribute("testName")!.Value).Order());
+        Assert.All(results, r => Assert.Equal("Passed", r.Attribute("outcome")?.Value));
     }
 
     private static PermissionDefinition VerifyGuardedQuery(Assembly sample, string name, string key)
