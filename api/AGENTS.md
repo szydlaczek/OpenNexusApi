@@ -14,7 +14,7 @@
 - Contacts i Activities udostępniają CRUD, wersjonowanie, terminy/statusy i Custom Fields. Publiczne kontrakty lookup Customers/Contacts są w osobnych bibliotekach `PublicContracts`; szczegóły i kolejność migracji opisuje [specyfikacja](specs/contacts-activities.md).
 - Sales obejmuje pipeline/stages, Opportunities, Quotes/Orders i atomową konwersję. Reguły, waluty, numeracja i blokady są w [specyfikacji](specs/sales.md); stosuj [crm-sales](../.agents/skills/crm-sales/SKILL.md).
 - Sales opportunities support one optional primary contact through Contacts PublicContracts. Preserve the tenant/contact/customer composite FK, nullable standalone Contacts, lookup/filter grants and restricted contact deletion/reparenting; apply the Contacts principal-index migration before Sales. See [SAL-02](specs/opportunity-contacts.md).
-- [GEN-01](specs/module-template.md) provides local `crm-module`, `crm-read` and `crm-command` templates. Validate in isolation. Both handlers deny all requests. Authorization design and registration remain separate.
+- [GEN-01](specs/module-template.md) provides local `crm-module`, `crm-read`, `crm-command` and `crm-metadata` templates. Validate in isolation. Both handlers deny all requests. Authorization design and registration remain separate.
 - Nie ma jeszcze frontendu, silnika rozszerzeń UI, `ISearchProvider` ani silnika workflow. [SEARCH-01](specs/cross-module-search.md) exposes human-only Customer and Contact name navigation at `POST /api/search`. Keep totals internal. Preserve both source grants and fresh request scopes. Zweryfikuj stan kodu przed ich wykorzystaniem.
 
 ## Architektura

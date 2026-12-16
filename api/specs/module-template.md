@@ -1,4 +1,4 @@
-# GEN-01 — Local module, query and command templates
+# GEN-01 — Local module, query, command and metadata templates
 
 **Partial.** The repository-local [crm-module template](../templates/crm-module/.template.config/template.json) creates the smallest buildable module for an isolated copy of the API source layout. Its identity is `OpenNexus.Templates.Module.v1`. It inherits [shared build settings](../Directory.Build.props) and needs the repository SDK. No package is published.
 
@@ -8,6 +8,12 @@
 - A rejected name produces no files. SDK 10.0.115 can still report success and create an empty output directory. Check the generated project before building. Never use `--force` to merge into existing output.
 - The implementation references Platform.Core and its own Domain, excludes `Domain/**/*.cs` and provides a public parameterless [IModule](../src/Platform/OpenNexus.Platform.Core/Modules/IModule.cs) with a lowercase ID and empty registration methods. Domain starts empty and references only Platform.Domain. No example aggregate or data access is implied.
 - There are no post-actions, host or solution edits, routes, permissions, feature handlers, persistence, migrations or generated tests. [Discovery](../src/Platform/OpenNexus.Platform.Core/Modules/ModuleExtensions.cs) requires a separate reviewed integration step. Keep the generated assembly outside host output.
+
+## Entity metadata starter
+
+The optional [crm-metadata template](../templates/crm-metadata/.template.config/template.json) emits one static factory in the module namespace. Pass the exact module name and a singular entity name using the naming rules above. The lowercase identifier joins the two names with a dot. Check for collisions before integration. The initial label is the entity name.
+
+Like [Contacts](../src/Modules/Contacts/ContactsMetadata.cs), the factory returns [EntityMetadata](../src/Platform/OpenNexus.Platform.Core/Metadata/EntityMetadata.cs). It requires the caller to supply an existing read permission definition. It declares no fields or operations and registers nothing. Only Platform.Core is required. The registry checks that the permission name exists in its catalog. It cannot decide whether that permission is appropriate for the entity. Review the identifier, label, read policy, actual fields and supported operations before considering registration.
 
 ## Read-only feature starter
 
@@ -29,7 +35,9 @@ Membership is insufficient to authorize a write. Before replacing the denial, de
 
 ## Isolated verification
 
-From `api`, run the architecture suite with `dotnet test tests/OpenNexusApi.Tests -c Release --filter FullyQualifiedName~Architecture`. The [template test](../tests/OpenNexusApi.Tests/Architecture/ModuleTemplateTests.cs) uses a temporary CLI home and source tree, rejects invalid names by checking output, verifies project boundaries, builds the sample and checks the compiled module type and ID. It generates both read variants and the command in the same module and checks the source tree for unintended writes after each step. It checks the compiled handler signatures and verifies direct denial for the default query and command. The second build runs the [isolated Wolverine probe](../tests/OpenNexusApi.Tests/Architecture/ReadProbe/Program.cs.txt) through a project reference to the generated module. The test removes its temporary tree afterwards.
+From `api`, run the architecture suite with `dotnet test tests/OpenNexusApi.Tests -c Release --filter FullyQualifiedName~Architecture`. The [template test](../tests/OpenNexusApi.Tests/Architecture/ModuleTemplateTests.cs) uses a temporary CLI home and source tree, rejects invalid names by checking output, verifies project boundaries, builds the sample and checks the compiled module type and ID. It generates both read variants, the command and the metadata factory in the same module and checks the source tree for unintended writes after each step. It checks the compiled handler signatures and verifies direct denial for the default query and command. The second build runs the [isolated Wolverine probe](../tests/OpenNexusApi.Tests/Architecture/ReadProbe/Program.cs.txt) through a project reference to the generated module. The test removes its temporary tree afterwards.
+
+The probe supplies `GetStockDetailsQuery.RequiredPermission` to `StockItemMetadata.Create` in memory. The temporary registry must find `stockitems2.stockitem` with the correct module, label and permission and no fields or operations. An empty catalog must reject it. The generated module must add no services or routes.
 
 ### GEN-02 guarded query consistency
 
@@ -67,13 +75,17 @@ To inspect a sample manually, run these Bash commands from `api` after checkout.
   git archive HEAD global.json Directory.Build.props Directory.Packages.props \
     src/Platform/OpenNexus.Platform.Core src/Platform/OpenNexus.Platform.Domain \
     src/Platform/OpenNexus.Platform.Application | tar -x -C "$scratch"
-  dotnet new install "$PWD/templates/crm-module"
+  dotnet new install "$PWD/templates/crm-module" "$PWD/templates/crm-metadata"
   dotnet new install "$PWD/templates/crm-read" "$PWD/templates/crm-command"
   cd "$scratch"
   out=src/Modules/StockItems2
   test ! -e "$out"
   dotnet new crm-module -n StockItems2 -o "$out"
   test -f "$out/OpenNexus.Modules.StockItems2.csproj"
+  metadata="$out/Metadata/StockItem"
+  test ! -e "$metadata"
+  dotnet new crm-metadata --module StockItems2 -n StockItem -o "$metadata"
+  test -f "$metadata/StockItemMetadata.cs"
   project="$out/OpenNexus.Modules.StockItems2.csproj"
   dotnet build "$project" -c Release
 
@@ -94,4 +106,4 @@ To inspect a sample manually, run these Bash commands from `api` after checkout.
 )
 ```
 
-Authorization, metadata, persistence and test generation remain separate GEN-01 work. Broader consistency checks across generated artifacts remain with GEN-02.
+Authorization, metadata registration, persistence and test generation remain separate GEN-01 work. Broader consistency checks across generated artifacts remain with GEN-02.

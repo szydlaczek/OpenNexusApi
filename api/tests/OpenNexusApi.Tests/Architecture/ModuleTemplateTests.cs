@@ -63,13 +63,15 @@ public sealed class ModuleTemplateTests
     private static async Task VerifyFeatures(string api, string root, string module, string projectFile, string dll)
     {
         await Dotnet(root, "new", "install", Path.Combine(api, "templates", "crm-read"),
-            Path.Combine(api, "templates", "crm-command"));
+            Path.Combine(api, "templates", "crm-command"), Path.Combine(api, "templates", "crm-metadata"));
         await Dotnet(root, "reference", "add", "src/Platform/OpenNexus.Platform.Application/OpenNexus.Platform.Application.csproj",
             "--project", projectFile);
 
-        await GenerateFeatures(root, module, "crm-read", ["GetStockSummary"], "Query");
-        await GenerateFeatures(root, module, "crm-read", ["GetStockDetails", "ListStockBins"], "Query", "--guarded");
-        await GenerateFeatures(root, module, "crm-command", ["AdjustStock"], "Command");
+        await GenerateItems(root, module, "crm-read", ["GetStockSummary"], "Query");
+        await GenerateItems(root, module, "crm-read", ["GetStockDetails", "ListStockBins"], "Query", "--guarded");
+        await GenerateItems(root, module, "crm-command", ["AdjustStock"], "Command");
+
+        await GenerateItems(root, module, "crm-metadata", ["StockItem"], "Metadata");
 
         // Running the probe builds the generated project through its project reference.
         // Keep the probe host and Wolverine discovery out of the API test process.
@@ -119,10 +121,11 @@ public sealed class ModuleTemplateTests
         return (request, handle);
     }
 
-    private static async Task GenerateFeatures(string root, string module, string template, string[] names, string suffix, params string[] options)
+    private static async Task GenerateItems(string root, string module, string template, string[] names, string suffix, params string[] options)
     {
         var source = Path.Combine(root, "src");
-        var invalidOutput = Path.Combine(module, "Features", names[0]);
+        var folder = Path.Combine(module, template == "crm-metadata" ? "Metadata" : "Features");
+        var invalidOutput = Path.Combine(folder, names[0]);
         var before = Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories)
             .ToDictionary(path => path, File.ReadAllBytes);
         foreach (var invalid in new[] { "9Invalid", "Bad.Name", "bad-name", "NUL", "CUSTOMERS", new string('A', 49) })
@@ -134,7 +137,7 @@ public sealed class ModuleTemplateTests
 
         foreach (var name in names)
         {
-            var output = Path.Combine(module, "Features", name);
+            var output = Path.Combine(folder, name);
             await Dotnet(root, ["new", template, "--module", "StockItems2", "-n", name, "-o", output, .. options]);
             var added = Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories).Except(before.Keys);
             var file = Assert.Single(added);
