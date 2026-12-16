@@ -20,6 +20,14 @@ fingerprints() {
         openssl x509 -noout -fingerprint -sha256 || return 1
     "${tls[@]}" --resolve "$www:443:$address" -f -w '%{http_code}' "https://$www/" | sha256sum
 }
+# Hash only the config dump. docker exec may interleave stderr diagnostics
+# with stdout in either order. Keep diagnostics separate and reject warnings.
+read_config() (
+    log=$(mktemp)
+    trap 'rm -f "$log"' EXIT
+    "${ng[@]}" -T 2>"$log" || { echo 'Cannot validate nginx configuration' >&2; exit 1; }
+    if grep -Fq '[warn]' "$log"; then echo 'Resolve nginx warnings first' >&2; exit 1; fi
+)
 check_site() {
     [[ $inputs =~ ^/[a-zA-Z0-9._/-]+$ && $(cat "$inputs/origin") == "https://$domain" ]]
     [[ -d $sites && ! -L $sites && ! -e $site && ! -L $site ]]
@@ -41,7 +49,7 @@ PY
     }
     openssl verify -purpose sslserver -verify_hostname "$domain" -CAfile "$inputs/ca-bundle.crt" \
         -untrusted "$inputs/edge.crt" "$inputs/edge.crt"
-    config=$("${ng[@]}" -T 2>&1)
+    config=$(read_config)
     [[ $config == *"$sites/*.conf"* && $config == *"$www"* && $config != *"$domain"* &&
        $config != *'conflicting server name'* && $config != *'duplicate default server'* ]]
     grep -Eq "^[[:space:]]*listen[[:space:]]+443[[:space:]][^;]*default_server" <<<"$config"
@@ -85,19 +93,20 @@ server {
 }
 NGINX
     now=$(fingerprints)
-    [[ $previous == "$now" ]]
-    config=$("${ng[@]}" -T 2>&1)
-    [[ $(sha256sum <<<"$config") == "$original" ]]
+    [[ $previous == "$now" ]] || { echo "Existing TLS or www response changed" >&2; exit 1; }
+    config=$(read_config)
+    [[ $(sha256sum <<<"$config") == "$original" ]] || { echo "Existing nginx configuration changed" >&2; exit 1; }
     unset config
+    echo "Verified unchanged nginx inputs before activation"
     ln -T "$tmp" "$site"
-    result=$("${ng[@]}" -t 2>&1)
-    [[ $result != *'[warn]'* ]]
+    result=$("${ng[@]}" -t 2>&1) || { echo "New nginx site configuration rejected" >&2; exit 1; }
+    [[ $result != *'[warn]'* ]] || { echo "New nginx site generated warnings" >&2; exit 1; }
     "${ng[@]}" -s reload
     "${tls[@]}" --retry 5 --retry-delay 1 --retry-all-errors --resolve "$domain:443:$address" \
         -f "https://$domain/auth/realms/opennexus/.well-known/openid-configuration" |
         jq -e --arg issuer "https://$domain/auth/realms/opennexus" '.issuer==$issuer' >/dev/null
     now=$(fingerprints)
-    [[ $previous == "$now" ]]
+    [[ $previous == "$now" ]] || { echo "Existing TLS or www response changed" >&2; exit 1; }
     trap - EXIT
     rm "$tmp"
     echo 'CRM SNI active. Existing www response, www leaf and default leaf unchanged'
