@@ -35,7 +35,7 @@ echo 'PostgreSQL row, RabbitMQ vhost and file ownership verified after replaceme
 
 # Same image for both probes. The setup label has DNS and data access.
 pg=$(k get deployment postgres -o jsonpath='{.spec.template.spec.containers[0].image}')
-[[ $pg == postgres:17-alpine ]]
+[[ $pg == postgres@sha256:* ]]
 for label in setup blocked; do
     k create -f - <<EOF_POD
 apiVersion: v1
@@ -48,7 +48,7 @@ spec:
   containers:
     - name: client
       image: $pg
-      imagePullPolicy: Never
+      imagePullPolicy: IfNotPresent
       command: ["sleep", "120"]
       resources: {limits: {cpu: 100m, memory: 64Mi}}
       securityContext:

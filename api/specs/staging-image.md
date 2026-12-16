@@ -46,3 +46,7 @@ One entry point must default to offline validation of the approved release. Requ
 ## HTTPS rehearsal
 
 On disposable k3s, require Chrome PKCE login through a dedicated IP listener, exact issuer and tenant verification, authorized API data and logout. Verify trusted discovery from the API, no-SNI certificate selection, denial of administrative and management paths, and preservation of a simulated 443 site across reload. No public exposure or staging execution.
+
+## Operator acceptance
+
+Use one entry point for internal staging and its disposable rehearsal. Check the approved pair, local cluster identity, node resources, local-path storage, certificate, free port, target absence and explicit gates before creation. Retain private recovery material. Refuse another invocation after any start regardless of Job status. Provision one explicit issuer/subject owner through Directory in a time-limited private process, remove bootstrap membership and verify denial on the serving API. Require logical backup restoration on disposable data. Keep external exposure and live certificate issuance out of scope.
