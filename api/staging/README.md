@@ -48,3 +48,24 @@ Keycloak uses production `start` with private HTTP for later TLS termination. Po
 2. Start only PostgreSQL and RabbitMQ with one replica each. Through separately approved administration, create the two databases with distinct owners, restrict database CONNECT, prepare setup/runtime roles and the dedicated broker vhost. Confirm backups and persistence. Bootstrap variables do not rotate existing credentials.
 3. With API replicas still zero, authorize only the release-specific `migrate` Job. It checks the package and runs psql against the internal application database with stop-on-error. Verify completion and all eight migration histories. Grant runtime access to the required objects. Separately authorize `setup` to run the API image with `resources setup`. Check Wolverine storage and RabbitMQ topology, then verify runtime grants. Jobs are one-shot. Use new names and reviewed inputs for each release. Never automatically resume after failure. Earlier contexts may already have committed. Inspect history and restore a tested backup if needed.
 4. Only after private identity and routing prerequisites are met, verify Keycloak discovery, start API and Web, then test health, authentication and persistent data after restart. Verify the issuer from both browser and API and the absence of public management routes. Keep deployment automation, external exposure and production changes outside this review.
+
+## Disposable storage rehearsal
+
+Run the [existing image smoke test](../specs/staging-image.md#build-and-verify) on a clean checkout. It uses a local Unix Docker socket and fresh volumes. It creates synthetic credentials, one isolated application database and a broker, runs the release SQL package and `resources setup`, then starts the API. After replacing all three containers it checks the database marker and queue **before** provisioning again. Both passes require all eight EF histories and HTTP 200/200/401. The second pass also compares key file hashes without printing keys. The test shares one synthetic database owner for setup and serving. It does not validate deployment grants, Keycloak, decryption after rotation or message delivery.
+
+The helper models an empty group-writable volume root (2770), once per volume. Workloads drop capabilities. PostgreSQL owns its nested PGDATA as 70:70 with mode 0700. RabbitMQ needs a stable hostname and node name, with its cookie owned by 100:101 and mode 0400. Recursive permission changes can make the cookie group-readable. Keep OnRootMismatch and verify actual CSI behavior. The API writes its ring as UID 1654. Docker volumes cannot prove RWO attach, fsGroup handling or network enforcement.
+
+### Private data-only overlay
+
+From `api/` with OpenSSL, kubectl and kubeconform, generate a first-boot fixture only for a **fresh disposable** opennexus-lab namespace:
+
+```bash
+fixture=$(bash staging/render-lab.sh opennexus-lab)
+kubeconform -strict -summary -kubernetes-version 1.34.3 "$fixture"
+```
+
+The renderer accepts only this namespace and runs offline with no kubeconfig. Expect 23 valid objects including two temporary Secrets. Treat the mode-0600 output as sensitive. Never print, commit or upload it. Delete it after the exercise. Reuse the same file during a restart because generating a new password does not rotate an initialized volume. The overlay starts only PostgreSQL and RabbitMQ. Both images must be preloaded under the tested tags. No pulls are enabled. API, Web and identity remain at zero. The migration and setup Jobs stay suspended pending the separate inputs and approvals above.
+
+The only extra egress is UDP/TCP 53 from migrate, setup and api to pods labelled k8s-app=kube-dns in kube-system. On a separate authorized disposable cluster, verify those labels and resolver topology first. Require explicit disposable context and opennexus-lab namespace for every live operation. Check that an allowed client resolves postgres and broker, a pod without the client label cannot connect, and another namespace cannot reach them. Check ownership before and after replacing each pod. Confirm the same PVC identity, preserved database marker, durable queue and ring before moving to the next gate. A failed check blocks rollout. No live cluster operations are included here.
+
+**Recovery.** Stop writers and keep Jobs suspended. Preserve volumes, credentials, certificate and key ring together. Check storage ownership and migration history before replay. Restore a matched, tested snapshot for incompatible schema changes or lost data. Roll back only to compatible application images. Never reset a broker or initialize over an existing database to repair a permission failure.

@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: opennexus-lab
+resources:
+  - ../base
+  - dns.yaml
+# Local, preloaded images only. The base retains imagePullPolicy: Never.
+images:
+  - name: localhost/opennexus/postgres
+    newName: postgres
+    newTag: 17-alpine
+  - name: localhost/opennexus/rabbitmq
+    newName: rabbitmq
+    newTag: 4-management-alpine
+  - name: localhost/opennexus/api
+    newName: opennexus-api
+    newTag: lab
+replicas:
+  - name: postgres
+    count: 1
+  - name: broker
+    count: 1
