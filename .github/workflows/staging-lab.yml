@@ -8,6 +8,7 @@ on:
       - 'api/staging/base/**'
       - 'api/staging/lab/**'
       - 'api/staging/render-lab.sh'
+      - 'api/staging/release.sh'
 
 permissions:
   contents: read
@@ -24,9 +25,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Exercise storage and network policy in disposable k3s
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: api/global.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Exercise storage, policy and first boot in disposable k3s
         if: runner.environment == 'github-hosted'
         working-directory: api
         env:
           LAB_RUNNER: ${{ runner.environment }}
-        run: timeout --kill-after=45s 10m bash ci/k3s-lab.sh
+        run: timeout --kill-after=45s 10m bash ci/k3s-lab.sh --approve-lab-migrate --approve-lab-setup

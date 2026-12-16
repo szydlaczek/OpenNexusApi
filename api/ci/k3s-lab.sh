@@ -2,6 +2,7 @@
 # Disposable GitHub-hosted Linux runner only. Never accept an existing cluster.
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${LAB_RUNNER:-} == github-hosted && ${RUNNER_OS:-} == Linux ]] || exit 1
+[[ $# == 2 && $1 == --approve-lab-migrate && $2 == --approve-lab-setup ]] || exit 1
 umask 077
 lab=opennexus-lab
 work=$(mktemp -d)
@@ -12,7 +13,7 @@ creating=false
 fixture=''
 cleanup() {
     if $creating; then k3d cluster delete "$lab" || true; fi
-    if [[ -n ${fixture:-} ]]; then rm -f "$fixture"; rmdir "$(dirname "$fixture")"; fi
+    if [[ -n ${fixture:-} ]]; then rm -f "$fixture" "$(dirname "$fixture")/first.sql"; rmdir "$(dirname "$fixture")"; fi
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -27,6 +28,10 @@ curl -fsSL --max-time 60 https://dl.k8s.io/release/v1.37.3/bin/linux/amd64/kubec
 SUMS
 )
 chmod 700 "$work/k3d" "$work/kubectl"
+# Only the disposable rehearsal trusts its own freshly built manifest.
+bash staging/release.sh build "$work/pair"
+digest=$(sha256sum "$work/pair/release.txt" | cut -d' ' -f1)
+fixture=$(bash staging/render-lab.sh "$lab" "$work/pair" "$digest")
 node=rancher/k3s:v1.37.3-k3s1
 docker pull "$node" >/dev/null
 docker image inspect "$node" --format '{{range .RepoDigests}}{{println .}}{{end}}' |
@@ -48,7 +53,9 @@ mq=rabbitmq:4-management-alpine
 docker pull "$pg" >/dev/null
 docker pull "$mq" >/dev/null
 k3d image import --mode direct -c "$lab" "$pg" "$mq"
-fixture=$(bash staging/render-lab.sh "$lab")
+docker exec -i "k3d-$lab-server-0" ctr -n k8s.io images import - < "$work/pair/api.tar"
+existing=$(k get namespace "$lab" --ignore-not-found -o name)
+[[ -z $existing ]]
 # Never emit the Secret-bearing manifest, including validation error snippets.
 k create -f "$fixture" >/dev/null 2>&1 || { echo 'Lab resource creation failed'; exit 1; }
 rm -f "$fixture"
@@ -128,3 +135,44 @@ for app in postgres broker; do
     ' _ "$ip" "$port"
     echo "$app resolved and reachable from setup, blocked by IP from unrelated client"
 done
+
+# A fresh lab only. No ALTER, DROP, upsert, automatic replay or Job retries.
+for job in migrate setup; do
+    [[ $(k get job "$job" -o jsonpath='{.spec.suspend}') == true ]]
+done
+k exec -i deployment/postgres -- psql -Xq -v ON_ERROR_STOP=1 -U postgres \
+    < "$(dirname "$fixture")/first.sql" >/dev/null 2>&1 || { echo 'First database creation failed'; exit 1; }
+
+run_job() {
+    k patch job "$1" --type=json -p='[{"op":"test","path":"/spec/suspend","value":true},{"op":"replace","path":"/spec/suspend","value":false}]'
+    # Emit only fixed failure categories, never workload logs or private inputs.
+    for attempt in {1..60}; do
+        state=$(k get job "$1" -o jsonpath='{.status.conditions[?(@.status=="True")].type}')
+        if [[ $state == *Complete* ]]; then echo "$1 completed"; return 0; fi
+        if [[ $state == *Failed* ]]; then break; fi
+        sleep 2
+    done
+    k get pods,pvc
+    k get pod -l "job-name=$1" -o jsonpath='{.items[*].status.containerStatuses[*].state.terminated.exitCode}{"\n"}'
+    k logs "job/$1" 2>/dev/null | awk '
+        /migrate.sql: OK/ {print "SQL_CHECKSUM_OK"}
+        /FAILED|checksum/ {print "CHECKSUM_FAILURE"}
+        /Permission denied/ {print "FILE_ACCESS"}
+        /password authentication failed/ {print "DATABASE_AUTH"}
+        /could not translate|Name or service|Temporary failure/ {print "DNS_FAILURE"}
+        /connection to server|Connection refused/ {print "CONNECTION_FAILURE"}
+        /ERROR:/ {print "SQL_ERROR"}
+        /certificate|Certificate/ {print "CERTIFICATE"}
+        /RabbitMQ/ {print "BROKER"}
+        /Npgsql/ {print "POSTGRES"}
+    ' | sort -u
+    return 1
+}
+app_sql() { k exec deployment/postgres -- psql -XAtq -U migrator -d opennexus -v ON_ERROR_STOP=1 -c "$1"; }
+run_job migrate
+[[ $(app_sql "SELECT count(*) FROM information_schema.tables WHERE table_name='__EFMigrationsHistory'") == 8 ]]
+echo 'Eight EF histories verified'
+run_job setup
+[[ $(app_sql "SELECT to_regclass('wolverine.wolverine_outgoing_envelopes') IS NOT NULL") == t ]]
+k exec deployment/broker -- rabbitmqctl -q list_queues name durable | awk '$1=="opennexus.changes.v1" && $2=="true" {found=1} END {exit !found}'
+echo 'Wolverine storage and durable RabbitMQ queue verified'
