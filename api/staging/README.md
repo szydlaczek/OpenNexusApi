@@ -75,3 +75,27 @@ The only extra egress is UDP/TCP 53 from migrate, setup and api to pods labelled
 The check requires the original bound RWO volumes, PostgreSQL row, RabbitMQ vhost and private data file modes after changing both pod UIDs. It checks pod fsGroup and records volume root ownership separately because local-path behavior cannot certify a different storage driver. A setup client must resolve and connect to both services. An unrelated client must fail on the same numeric service addresses. This covers same-namespace ingress only. Cross-namespace probes, durable messages, key ring, migrations, setup execution and target cluster verification remain separate gates.
 
 **Recovery.** Stop writers and keep Jobs suspended. Preserve volumes, credentials, certificate and key ring together. Check storage ownership and migration history before replay. Restore a matched, tested snapshot for incompatible schema changes or lost data. Roll back only to compatible application images. Never reset a broker or initialize over an existing database to repair a permission failure.
+
+### Offline release
+
+Run [release.sh](release.sh) from a reviewed tooling commit on a fresh dedicated Linux amd64 builder. Use Git, GNU tools, jq, Node 24, npm, the [API SDK](../global.json) and local Docker with public network access. Use no credentials, private settings, Git URL rewrites, shared writers or remote daemon. The script fetches only the two reviewed public commits into temporary trees, uses the existing Docker build contexts and generates SQL from that API checkout. Both tags contain the full API and Web SHAs. Change the two pins together under review after checking compatibility. The initial API tree under api/src and api/image matches the revision used in Web #44. Packaging does not rerun browser tests.
+
+```bash
+release=$(mktemp -d)/pair
+bash staging/release.sh build "$release"
+cat "$release/release.txt"
+```
+
+Require successful completion. Discard incomplete output. Record the printed SHA-256 of release.txt in an independent trusted approval channel together with the reviewed pair. Transfer only release.txt, api.tar, web.tar and sql/{revision,migrate.sql,SHA256SUMS}. Keep the directory private and immutable. Builds can differ in bytes. The digest authenticates this particular build only when obtained independently. A checksum beside the files alone cannot establish origin.
+
+On the single amd64 node, use the same trusted verifier with the approved digest. Stop on any error, unexpected file, existing conflicting tag or image ID mismatch. Only after separate import approval, from the verified directory:
+
+```bash
+bash "$trusted_tools/api/staging/release.sh" verify "$PWD" "$approved_digest"
+# Manual local imports only after verification
+sudo k3s ctr -n k8s.io images import api.tar
+sudo k3s ctr -n k8s.io images import web.tar
+sudo k3s crictl images --no-trunc
+```
+
+Match both exact tags and full CRI image IDs to the image lines (config SHA-256, distinct from registry manifest digests). For this offline path use those unique local tags with Never in the private overlay, including the same API for setup. Do not retag. Use the verified sql directory and the sql/migrate.sql hash in release.txt for the separate migration gate above. Review target backup and schema compatibility before any rollback. CI checks packaging and tampering only on PRs changing the script, discards the files and never imports or uploads them.
