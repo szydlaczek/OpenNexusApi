@@ -37,19 +37,19 @@ Build only the reviewed API/Web commit pair from fresh public source trees. Bind
 
 ## First boot rehearsal
 
-Keep private rendering offline and leave both Jobs suspended. Require the lab namespace and approved release digest. On a fresh disposable cluster only, require explicit lab approvals, the storage and network checks, a successful migration with eight EF histories, then setup with observable Wolverine and RabbitMQ resources. Fail closed on existing state or failed checks. Do not publish the fixture or enable application replicas.
+Keep private rendering offline and leave both Jobs suspended. Require a fresh isolated namespace and approved release digest. On a fresh disposable cluster only, require explicit lab approvals, the storage and network checks, a successful migration with eight EF histories, then setup with observable Wolverine and RabbitMQ resources. Fail closed on existing state or failed checks. Keep application replicas stopped until these gates pass. Never publish the fixture.
 
 ## Internal first start
 
-One entry point must default to offline validation of the approved release. Require explicit fresh target and backup, migration and setup gates for execution. Separate identity, migration, setup and runtime credentials. Verify the imported realm's issuer, API readiness and anonymous denial, and the Web shell and public settings. Never expose an edge or create a human, service account or grant.
+One entry point must default to offline validation of the approved release. Require explicit fresh target and backup, migration and setup gates for execution. Separate identity, migration, setup and runtime credentials. Verify the imported realm's issuer, API readiness and anonymous denial, and the Web shell and public settings. Only the explicitly approved operator flow may provision the initial owner and enable the named site.
 
 ## HTTPS rehearsal
 
-On disposable k3s, require Chrome PKCE login through a dedicated IP listener, exact issuer and tenant verification, authorized API data and logout. Verify trusted discovery from the API, no-SNI certificate selection, denial of administrative and management paths, and preservation of a simulated 443 site across reload. No public exposure or staging execution.
+On disposable k3s, require Chrome PKCE login through a dedicated named virtual host on shared 443, exact issuer and tenant verification, authorized API data and logout. Verify trusted discovery from the API, preservation of the existing no-SNI certificate, denial of administrative and management paths, and preservation of a simulated 443 site across reload. No public exposure or staging execution.
 
 ## Operator acceptance
 
-Use one entry point for internal staging and its disposable rehearsal. Check the approved pair, local cluster identity, node resources, local-path storage, certificate, free port, target absence and explicit gates before creation. Retain private recovery material. Refuse another invocation after any start regardless of Job status. Provision one explicit issuer/subject owner through Directory in a time-limited private process, remove bootstrap membership and verify denial on the serving API. Require logical backup restoration on disposable data. Keep external exposure and live certificate issuance out of scope.
+Use one entry point for named staging and its disposable rehearsal. Check the approved pair, local cluster identity, node resources, local-path storage, certificate, free port, target absence and explicit gates before creation. Retain private recovery material. Refuse another invocation after any start regardless of Job status. Provision one explicit issuer/subject owner through Directory in a time-limited private process, remove bootstrap membership and verify denial on the serving API. Require logical backup restoration on disposable data. Use a supplied verified DNS certificate. Keep live issuance and deployments outside CI.
 
 ## Named staging edge
 

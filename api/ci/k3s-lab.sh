@@ -49,6 +49,10 @@ k3d kubeconfig get "$lab" > "$KUBECONFIG"
 [[ $(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}') == https://127.0.0.1:6550 ]]
 
 docker update --cpus=2 "k3d-$lab-server-0" >/dev/null
+# k3d reports the node ready before k3s finishes installing its storage add-on.
+kubectl wait --for=create storageclass/local-path --timeout=90s
+kubectl wait --for=create deployment/local-path-provisioner -n kube-system --timeout=90s
+kubectl rollout status deployment/local-path-provisioner -n kube-system --timeout=90s
 . ci/edge/prepare.sh
 . ci/edge/host.sh
 target=$(kubectl get namespace kube-system -o jsonpath='{.metadata.uid}')
@@ -66,7 +70,8 @@ mv "$state" "$work/simulated"
 # Confirm that a mismatched certificate never creates a namespace or credentials.
 cp "$WEB_LAB/edge.crt" "$work/good.crt"
 cat "$WEB_LAB/demo.crt" > "$WEB_LAB/edge.crt"
-if "${start[@]}" "$target" "${approvals[@]}"; then exit 1; fi
+if "${start[@]}" "$target" "${approvals[@]}" >"$work/cert-check" 2>&1; then exit 1; fi
+grep -F 'CRM certificate and key do not match' "$work/cert-check"
 [[ ! -e $state && ! -e $WEB_LAB/host/conf.d/opennexus-staging.conf ]]
 cat "$work/good.crt" > "$WEB_LAB/edge.crt"
 "${start[@]}" "$target" "${approvals[@]}"

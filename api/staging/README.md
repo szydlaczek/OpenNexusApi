@@ -1,6 +1,6 @@
 # OPS-01 • Internal staging foundation
 
-Review only. Render a dedicated namespace, internal Services, persistent storage and inactive workloads. Keep credentials, hostnames, storage choices and approved image digests outside the base. Generate and verify a real EF SQL package independently of API startup. No ingress, public ports, deploy automation or live cluster access.
+The offline base is for review only. Render a dedicated namespace, internal Services, persistent storage and inactive workloads. Keep credentials, hostnames, storage choices and approved image digests outside the base. Generate and verify a real EF SQL package independently of API startup. No ingress, public ports, deploy automation or live cluster access.
 
 ## Offline review
 
@@ -70,7 +70,7 @@ The only extra egress is UDP/TCP 53 from migrate, setup, identity and api to pod
 
 ### Disposable k3s check
 
-[Staging data lab](../../.github/workflows/staging-lab.yml) runs on relevant pull requests on a fresh GitHub-hosted Ubuntu runner. [The script](../ci/k3s-lab.sh) checks Linux amd64 binaries against pinned SHA-256 values from [k3d releases](https://github.com/k3d-io/k3d/releases/tag/v5.9.0) and [Kubernetes](https://dl.k8s.io/release/v1.37.3/bin/linux/amd64/kubectl.sha256) and checks the Rancher k3s image digest. It creates one 4 GiB node with a loopback API, a private kubeconfig and only the opennexus-lab fixture. The data image tags follow the overlay and can change. The runner discards the cluster and temporary files on exit.
+[Staging data lab](../../.github/workflows/staging-lab.yml) runs on relevant pull requests on a fresh GitHub-hosted Ubuntu runner. [The script](../ci/k3s-lab.sh) checks Linux amd64 binaries against pinned SHA-256 values from [k3d releases](https://github.com/k3d-io/k3d/releases/tag/v5.9.0) and [Kubernetes](https://dl.k8s.io/release/v1.37.3/bin/linux/amd64/kubectl.sha256) and checks the Rancher k3s image digest. It creates one 3700 MiB node with a loopback API and a private kubeconfig. The operator rehearsal creates opennexus-staging only inside this disposable cluster and pins dependency image digests. The runner discards the cluster and temporary files on exit.
 
 The check requires the original bound RWO volumes, PostgreSQL row, RabbitMQ vhost and private data file modes after changing both pod UIDs. It checks pod fsGroup and records volume root ownership separately because local-path behavior cannot certify a different storage driver. A setup client must resolve and connect to both services. An unrelated client must fail on the same numeric service addresses. This covers same-namespace ingress only. Cross-namespace probes, durable messages across restarts, key ring recovery and target cluster verification remain separate gates.
 
@@ -84,9 +84,9 @@ fixture=$(bash staging/render-lab.sh opennexus-lab "$release" "$approved_digest"
 
 This optional package mode verifies the release before generating 34 objects, including immutable generated ConfigMaps and Secrets, with both Jobs suspended. It writes private.yaml and a sibling first.sql in a new private directory. Never print, commit or transfer these files. Delete both after the lab. Rendering never contacts a cluster. The one-day certificate and placeholder authority are lab-only. Treat all sibling password files as sensitive and remove the entire temporary directory.
 
-The GitHub lab builds its own test pair and imports the verified API archive directly into the disposable node. Only there do explicit lab flags permit first boot. Require a fresh namespace, successful storage and policy checks and creation of a new role and database. Any collision stops execution. Resume migrate once, check completion and eight EF histories, then resume setup once and check the Wolverine outgoing table and durable queue. The internal first start then brings up identity, API and Web. Destroy the entire lab on failure.
+The GitHub lab builds its own test pair and decrypts and imports the verified pair into the disposable node. Only there do explicit lab flags permit first boot. Require a fresh namespace, successful storage and policy checks and creation of a new role and database. Any collision stops execution. Resume migrate once, check completion and eight EF histories, then resume setup once and check the Wolverine outgoing table and durable queue. The internal first start then brings up identity, API and Web. Destroy the entire lab on failure.
 
-For staging, require separate operator approval of the exact SQL digest, target and backup before migration, then separate setup approval after history verification. The lab flags never authorize either operation on a real system. Prepare independent credentials, trust, image provenance and storage as described above. The internal operator path below requires separate explicit gates.
+For staging, require separate operator approval of the exact SQL digest, target and backup before migration, and separate setup approval conditional on passing history verification. The lab flags never authorize either operation on a real system. Prepare independent credentials, trust, image provenance and storage as described above. The internal operator path below requires separate explicit gates.
 
 **Recovery.** Stop writers and keep Jobs suspended. Preserve volumes, credentials, certificate and key ring together. Check storage ownership and migration history before replay. Restore a matched, tested snapshot for incompatible schema changes or lost data. Roll back only to compatible application images. Never reset a broker or initialize over an existing database to repair a permission failure.
 
@@ -116,7 +116,7 @@ If receiving elsewhere, stage the verified private directory and reviewed tools 
 
 ### Named HTTPS first start
 
-The sole operator origin is https://crm-demo.avero-ui.org and the permanent issuer is https://crm-demo.avero-ui.org/auth/realms/opennexus. Keycloak, the UI, API and Directory must agree before first use. Identity binds issuer and subject. Inside the API pod a host alias routes this name to a TLS sidecar with a private one-year certificate explicitly trusted by the API and host proxy. Keep the public private key on the node. Plan coordinated internal certificate and trust rotation before expiry.
+The sole operator origin is https://crm-demo.avero-ui.org and the permanent issuer is https://crm-demo.avero-ui.org/auth/realms/opennexus. Keycloak, the UI, API and Directory must agree before first use. Identity binds issuer and subject. Inside the API pod a host alias routes this name to a TLS sidecar with a private one-year certificate explicitly trusted by the API and host proxy. Keep the public listener’s private key on the node outside Kubernetes. Plan coordinated internal certificate and trust rotation before expiry.
 
 Prepare a fresh single-node Linux amd64 k3s with local-path, working policy enforcement, encrypted Secrets and protected backups. Require Bash, GNU tools, Python 3, jq, kubectl, ctr, OpenSSL, curl, tar and nginx. Check MemAvailable in /proc/meminfo repeatedly at normal peak alongside node pressure, storage and existing workloads. **2.2 GiB fails** the 3145728 KiB gate before import or provisioning. Increase capacity or use a separate node. Two CPUs, 12 GiB free at /var/lib/rancher/k3s/storage and 1 GiB free for state are also minimum checks. Allow additional space for images and backups. The lab limits node CPU and does not establish memory fit. Pinned dependencies need official registry access if absent.
 

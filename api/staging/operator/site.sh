@@ -35,7 +35,10 @@ with socket.socket() as sock:
     sock.bind(('127.0.0.1',18443))
 PY
     openssl x509 -in "$inputs/edge.crt" -checkend 604800 -noout
-    openssl x509 -in "$inputs/edge.crt" -pubkey -noout | cmp - <(openssl pkey -in "$inputs/edge.key" -passin pass: -pubout)
+    openssl x509 -in "$inputs/edge.crt" -pubkey -noout | cmp - <(openssl pkey -in "$inputs/edge.key" -passin pass: -pubout) || {
+        echo 'CRM certificate and key do not match' >&2
+        exit 1
+    }
     openssl verify -purpose sslserver -verify_hostname "$domain" -CAfile "$inputs/ca-bundle.crt" \
         -untrusted "$inputs/edge.crt" "$inputs/edge.crt"
     config=$("${ng[@]}" -T 2>&1)
