@@ -12,6 +12,7 @@ internal static class ActivityEndpoints
 {
     public static void Map(RouteGroupBuilder group)
     {
+        ActivitySearchEndpoint.Map(group);
         group.MapGet("", async (IMessageBus bus, CancellationToken ct, int page = 1, int pageSize = 20, string? search = null,
             string? kind = null, string? status = null, Guid? customerId = null, Guid? contactId = null, DateTimeOffset? dueBefore = null,
             string? customField = null, string? customValue = null) =>
