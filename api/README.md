@@ -349,6 +349,7 @@ Both modules use the same JWT/API-key/Directory access model and Wolverine middl
 | PUT | `/api/contacts/{id}/basic-details` | `contacts.update` |
 | DELETE | `/api/contacts/{id}?expectedVersion=1` | `contacts.delete` |
 | GET | `/api/activities`, `/api/activities/{id}` | `activities.read` |
+| POST | [`/api/activities/search`](specs/contacts-activities.md#global-activity-list-by-json) (global list, filters in JSON only) | `activities.read` |
 | POST | `/api/activities` | `activities.create` |
 | PUT | `/api/activities/{id}` | `activities.update` |
 | POST | `/api/activities/{id}/complete` (Task only, Planned or InProgress, body `{"expectedVersion":1}`) | `activities.update` |

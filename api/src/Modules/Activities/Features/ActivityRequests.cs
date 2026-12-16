@@ -21,7 +21,11 @@ public sealed record DeleteActivityCommand(Guid Id, long ExpectedVersion) : Perm
 public sealed record GetActivityQuery(Guid Id) : PermissionRequest<ActivityResponse?>(ActivityPermissions.Read);
 public sealed record ListActivitiesQuery(int Page = 1, int PageSize = 20, string? Search = null, string? Kind = null,
     string? Status = null, Guid? CustomerId = null, Guid? ContactId = null, DateTimeOffset? DueBefore = null,
-    string? CustomField = null, string? CustomValue = null) : PermissionRequest<PagedResult<ActivityResponse>>(ActivityPermissions.Read), IPagedRequest;
+    string? CustomField = null, string? CustomValue = null) : PermissionRequest<PagedResult<ActivityResponse>>(ActivityPermissions.Read), IPagedRequest
+{
+    // Wolverine diagnostics can format the whole request, including rejected filters.
+    public override string ToString() => nameof(ListActivitiesQuery);
+}
 
 public sealed class CreateActivityHandler(ActivitiesDbContext db, ITenantContext tenant, ICustomFieldService fields, ActivityReferencesGuard references)
 {

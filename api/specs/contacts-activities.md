@@ -77,3 +77,13 @@ POST `/api/activities/{id}/reopen` accepts only `{"expectedVersion":2}` with a r
 Return 400 for invalid or missing versions and extra members even when null, 401 for missing authentication, 403 for denied access and 404 for missing or foreign records. Stale versions, other kinds and Planned, InProgress or Cancelled tasks return 409 without writes. Concurrent submissions at one version must produce one success and one conflict with no duplicate update.
 
 UI guidance: offer Reopen only on a Completed Task with the reopen capability. Require an explicit user action and submit the displayed version once. On success use the returned record. On conflict or uncertain delivery reload if authorized, then require a fresh decision. Never retry automatically or fall back to full PUT.
+
+## Global activity list by JSON
+
+POST `/api/activities/search` is a read-only alternative to the global GET list. Send JSON such as `{"search":"follow up","page":1,"pageSize":20,"kind":"Task","status":"Planned","dueBefore":"2026-12-31T23:59:59Z"}`. All six members are optional. Use the existing `activities.read` policy, tenant scope and field redaction, including the same eligibility rules for API keys. This is independent of the human-only Customer/Contact name search.
+
+Reuse ListActivitiesQuery. Trim search (maximum 200 characters before trimming), ignore blank text and match a literal case-sensitive substring in subject or description. Kind and status use exact enum names. The due cutoff is inclusive. Page defaults to 1 (1–1,000,000), pageSize to 20 (1–100). Return the same 200 page, total count and order as GET (due date with nulls last, creation time, ID). Do not change GET or add relationship or Custom Field filters to this body.
+
+Send UTF-8 application/json to the fixed URL with no query string. Reject malformed bodies, duplicate or unknown members including nulls, query parameters and invalid filters with 400. The 2048-byte limit (413) fits 200 fully escaped UTF-16 units plus the other filters. Unsupported media returns 415. Authentication and permissions use the existing 401/403 responses. The handler marks responses no-store and never redirects. ListActivitiesQuery formats only its type name in Wolverine diagnostics, including validation failures. On synthetic data, compare both routes and verify tenant isolation, field redaction, OpenAPI and absence of markers in normal application request, SQL and error logs.
+
+Clients must send the phrase only in the JSON body over HTTPS. Never fall back to GET with the phrase. A query string can be logged before rejection. Body capture by proxies, tracing, custom logging or sensitive SQL diagnostics is outside this guarantee and should stay disabled.

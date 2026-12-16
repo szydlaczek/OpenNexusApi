@@ -36,7 +36,7 @@ public sealed class EntityCapabilitiesTests(ApiFixture fixture) : IClassFixture<
     [Theory]
     [InlineData("customers.customer", "customers.read", 6)]
     [InlineData("contacts.contact", "contacts.read", 6)]
-    [InlineData("activities.activity", "activities.read", 7)]
+    [InlineData("activities.activity", "activities.read", 8)]
     [InlineData("sales.opportunity", "sales.opportunities.read", 6)]
     [InlineData("sales.quote", "sales.quotes.read", 7)]
     [InlineData("sales.order", "sales.orders.read", 6)]
@@ -82,7 +82,7 @@ public sealed class EntityCapabilitiesTests(ApiFixture fixture) : IClassFixture<
         }
         using var reader = fixture.Client(Guid.NewGuid(), [readPermission]);
         var readable = await Operations(reader, type);
-        Assert.All(readable.Operations, o => Assert.Equal(o.Key is "get" or "list", o.IsGranted));
+        Assert.All(readable.Operations, o => Assert.Equal(o.Key is "get" or "list" or "search", o.IsGranted));
         var write = Operation(readable, "create");
         Assert.Equal(HttpStatusCode.Forbidden, (await reader.PostAsJsonAsync(write.Route, new { })).StatusCode);
     }
@@ -273,7 +273,7 @@ public sealed class EntityCapabilitiesTests(ApiFixture fixture) : IClassFixture<
             Assert.All(response.Operations.SelectMany(o => o.ConditionalPermissions), c => Assert.True(c.IsGranted));
             count += response.Operations.Count;
         }
-        Assert.Equal(38, count);
+        Assert.Equal(39, count);
     }
 
     [Fact]
