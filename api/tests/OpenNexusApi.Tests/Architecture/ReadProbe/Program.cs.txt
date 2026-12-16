@@ -10,16 +10,39 @@ using OpenNexus.Modules.StockItems2.Features.AdjustStock;
 using OpenNexus.Modules.StockItems2.Features.GetStockDetails;
 using OpenNexus.Modules.StockItems2.Features.GetStockSummary;
 using OpenNexus.Platform.Application;
+using OpenNexus.Platform.Core.Metadata;
 using OpenNexus.Platform.Core.MultiTenancy;
 using OpenNexus.Platform.Core.Security;
 using Wolverine;
 
 // Inspect the generated module without starting an HTTP listener.
-await using (var app = WebApplication.CreateBuilder().Build())
+var module = new StockItems2Module();
+var builder = WebApplication.CreateBuilder();
+var registrations = new ServiceCollection();
+module.RegisterServices(registrations, builder.Configuration);
+if (registrations.Count != 0) throw new InvalidOperationException("Unexpected generated service registration.");
+await using (var app = builder.Build())
 {
-    new StockItems2Module().MapEndpoints(app);
+    module.MapEndpoints(app);
     if (((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).Any())
         throw new InvalidOperationException("Unexpected generated endpoint.");
+}
+
+// Supply an existing declaration only in the isolated registry.
+var read = GetStockDetailsQuery.RequiredPermission;
+EntityMetadata descriptor = StockItemMetadata.Create(read);
+var registry = new EntityMetadataRegistry([descriptor], new PermissionCatalog([read]));
+if (registry.Find("stockitems2.stockitem") is not { Label: "StockItem", Fields.Count: 0, Operations.Count: 0 } item ||
+    item.Module != module.Id || item.ReadPermission != read.Name)
+    throw new InvalidOperationException("Unexpected generated metadata.");
+try
+{
+    _ = new EntityMetadataRegistry([descriptor], new PermissionCatalog([]));
+    throw new InvalidDataException("Metadata accepted without a registered read permission.");
+}
+catch (InvalidOperationException)
+{
+    // The registry requires a known read permission.
 }
 
 // Check the exact outcome type and denial even when middleware is absent.

@@ -1,0 +1,56 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "OpenNexus",
+  "identity": "OpenNexus.Templates.Metadata.v1",
+  "name": "OpenNexus entity metadata starter",
+  "shortName": "crm-metadata",
+  "description": "Supply the entity name and isolated module name. No metadata or permission is registered.",
+  "tags": {
+    "language": "C#",
+    "type": "item"
+  },
+  "sourceName": "__ENTITY__",
+  "preferNameDirectory": false,
+  "symbols": {
+    "module": {
+      "type": "parameter",
+      "datatype": "text",
+      "isRequired": true,
+      "replaces": "__MODULE__",
+      "description": "Name of the isolated crm-module project area."
+    },
+    "ModuleId": {
+      "type": "generated",
+      "generator": "casing",
+      "parameters": { "source": "module", "toLower": true },
+      "replaces": "__MODULEID__"
+    },
+    "EntityId": {
+      "type": "generated",
+      "generator": "casing",
+      "parameters": { "source": "name", "toLower": true },
+      "replaces": "__ENTITYID__"
+    },
+    "ValidName": {
+      "type": "generated",
+      "generator": "regexMatch",
+      "parameters": {
+        "source": "name",
+        "pattern": "\\A(?!(?i:activities|contacts|customers|directory|integrations|metadata|sales|con|prn|aux|nul|com[0-9]|lpt[0-9])\\z)[A-Z][A-Za-z0-9]{0,47}\\z"
+      }
+    },
+    "ValidModule": {
+      "type": "generated",
+      "generator": "regexMatch",
+      "parameters": {
+        "source": "module",
+        "pattern": "\\A(?!(?i:activities|contacts|customers|directory|integrations|metadata|sales|con|prn|aux|nul|com[0-9]|lpt[0-9])\\z)[A-Z][A-Za-z0-9]{0,47}\\z"
+      }
+    }
+  },
+  "sources": [
+    {
+      "condition": "(ValidName && ValidModule)"
+    }
+  ]
+}
