@@ -33,8 +33,8 @@ async function login() {
     assert.equal(params.get('redirect_uri'), origin + '/callback');
     assert.equal(params.get('code_challenge_method'), 'S256');
     assert.equal(params.get('client_id'), 'web');
-    await page.locator('#username').fill(read('owner').trim());
-    await page.locator('#password').fill(read('state/password').trim());
+    await page.locator('#username').fill(read('inputs/owner').trim());
+    await page.locator('#password').fill(read('inputs/state/password').trim());
     phase = 'password rotation';
     await page.locator('#kc-login').click();
     const rotated = require('node:crypto').randomBytes(32).toString('hex');
@@ -50,10 +50,10 @@ async function login() {
     const token = await api.request().headerValue('authorization');
     assert.ok(token.startsWith('Bearer '));
     const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url'));
-    const realm = JSON.parse(read('state/realm.json'));
+    const realm = JSON.parse(read('inputs/state/realm.json'));
     assert.equal(claims.iss, issuer);
     assert.ok([].concat(claims.aud).includes('opennexus-api'));
-    assert.equal(claims.sub, read('state/owner').trim());
+    assert.equal(claims.sub, read('inputs/state/owner').trim());
     assert.equal(claims.tenant_id, realm.clients[0].protocolMappers[1].config['claim.value']);
     assert.deepEqual((await api.json()).items, []);
     phase = 'logout';

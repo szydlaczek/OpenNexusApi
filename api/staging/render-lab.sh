@@ -38,7 +38,7 @@ if [[ $# -ge 3 ]]; then
     else
         origin=$(cat "$4/origin")
         domain=crm-demo.avero-ui.org
-        if [[ ${GITHUB_ACTIONS:-} == true && ${LAB_RUNNER:-} == github-hosted && $4 == "${WEB_LAB:-}" ]]; then
+        if [[ ${GITHUB_ACTIONS:-} == true && ${LAB_RUNNER:-} == github-hosted && $4 == "${WEB_LAB:-}/inputs" ]]; then
             domain=crm-demo.lab.test
         fi
         [[ $origin == "https://$domain" ]]
