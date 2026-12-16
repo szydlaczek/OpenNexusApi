@@ -36,6 +36,12 @@ spec:
             - |
               sha256sum -c SHA256SUMS
               test "$(sha256sum migrate.sql | cut -d' ' -f1)" = "$EXPECTED_SQL_SHA256"
+              # Wait for pod DNS and service connectivity before the only SQL attempt.
+              for attempt in 1 2 3 4 5 6 7 8 9 10; do
+                if pg_isready -q -t 3 -h postgres -U migrator -d opennexus; then break; fi
+                test "$attempt" != 10 || exit 10
+                sleep 2
+              done
               exec psql -X -w -v ON_ERROR_STOP=1 -h postgres -U migrator -d opennexus -f migrate.sql
           volumeMounts:
             - {name: sql, mountPath: /package, readOnly: true}

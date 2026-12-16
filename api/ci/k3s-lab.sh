@@ -145,7 +145,7 @@ k exec -i deployment/postgres -- psql -Xq -v ON_ERROR_STOP=1 -U postgres \
 
 run_job() {
     k patch job "$1" --type=json -p='[{"op":"test","path":"/spec/suspend","value":true},{"op":"replace","path":"/spec/suspend","value":false}]'
-    # Report only state, never workload logs or private inputs.
+    # Emit only fixed failure categories, never workload logs or private inputs.
     for attempt in {1..60}; do
         state=$(k get job "$1" -o jsonpath='{.status.conditions[?(@.status=="True")].type}')
         if [[ $state == *Complete* ]]; then echo "$1 completed"; return 0; fi
@@ -153,6 +153,19 @@ run_job() {
         sleep 2
     done
     k get pods,pvc
+    k get pod -l "job-name=$1" -o jsonpath='{.items[*].status.containerStatuses[*].state.terminated.exitCode}{"\n"}'
+    k logs "job/$1" 2>/dev/null | awk '
+        /migrate.sql: OK/ {print "SQL_CHECKSUM_OK"}
+        /FAILED|checksum/ {print "CHECKSUM_FAILURE"}
+        /Permission denied/ {print "FILE_ACCESS"}
+        /password authentication failed/ {print "DATABASE_AUTH"}
+        /could not translate|Name or service|Temporary failure/ {print "DNS_FAILURE"}
+        /connection to server|Connection refused/ {print "CONNECTION_FAILURE"}
+        /ERROR:/ {print "SQL_ERROR"}
+        /certificate|Certificate/ {print "CERTIFICATE"}
+        /RabbitMQ/ {print "BROKER"}
+        /Npgsql/ {print "POSTGRES"}
+    ' | sort -u
     return 1
 }
 app_sql() { k exec deployment/postgres -- psql -XAtq -U migrator -d opennexus -v ON_ERROR_STOP=1 -c "$1"; }
