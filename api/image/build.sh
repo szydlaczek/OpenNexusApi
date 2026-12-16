@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 # Resolve the SDK from api/global.json, including its latestPatch policy.
 dotnet --version
-[[ $(dotnet --version) == "$sdk" ]] || { echo "Use .NET SDK $sdk" >&2; exit 1; }
+tag=${1:?Supply a local image tag}
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
