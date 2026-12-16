@@ -20,5 +20,10 @@ directory_check() (
     [[ $port =~ ^[0-9]+$ ]]
     python3 staging/operator/grant.py "$private" "$port" "$2"
 )
+# Keycloak imports required actions independently of credential.temporary.
+subject=$(cat "$private/owner")
+[[ $subject =~ ^[0-9a-f-]{36}$ ]]
+[[ $(k exec deployment/postgres -- psql -U postgres -d identity -XAtqc     "SELECT count(*) FROM user_required_action WHERE user_id='$subject' AND required_action='UPDATE_PASSWORD'") == 1 ]]
+echo 'Owner password rotation required'
 directory_check pod/provision create
 k delete pod provision --timeout=60s

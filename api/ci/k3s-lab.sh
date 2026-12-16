@@ -54,7 +54,7 @@ done
 target=$(kubectl get namespace kube-system -o jsonpath='{.metadata.uid}')
 start=(bash staging/first-boot.sh opennexus-staging "$work/pair" "$digest" "$WEB_LAB" --execute)
 approvals=(--backup-approved --migrate --setup --create-owner)
-if "${start[@]}" wrong-cluster "${approvals[@]}" || "${start[@]}" "$target" --missing --migrate --setup --create-owner; then exit 1; fi
+if "${start[@]}" 00000000-0000-0000-0000-000000000000 "${approvals[@]}" || "${start[@]}" "$target" --missing --migrate --setup --create-owner; then exit 1; fi
 state=$WEB_LAB/state
 [[ ! -e $state ]]
 # Simulate a crash at the migration boundary. State alone must prevent a restart.
@@ -81,3 +81,5 @@ done
 echo 'Both private database dumps restored and checked'
 docker stats --no-stream --format '{{.MemUsage}}' "k3d-$lab-server-0"
 bash ci/edge/check.sh
+[[ $(k exec deployment/postgres -- psql -U postgres -d identity -XAtqc "SELECT count(*) FROM user_required_action WHERE required_action='UPDATE_PASSWORD'") == 0 ]]
+echo 'Initial password rotated'

@@ -40,7 +40,7 @@ async function login() {
     phase = 'callback';
     const [api] = await Promise.all([
       page.waitForResponse(r => r.url().startsWith(origin + '/api/customers?')),
-      page.locator('input[type=submit], button[type=submit]').last().click(),
+      page.locator('#kc-passwd-update-form #kc-submit').click(),
     ]);
     phase = 'tenant';
     assert.equal(api.status(), 200);

@@ -8,6 +8,6 @@
 }] |
 .users = [
   {id:$provisioner,username:"service-account-bootstrap",serviceAccountClientId:"bootstrap",enabled:true},
-  {id:$owner,username:$login,enabled:true,firstName:"Staging",lastName:"Owner",emailVerified:true,
+  {id:$owner,username:$login,enabled:true,requiredActions:["UPDATE_PASSWORD"],firstName:"Staging",lastName:"Owner",emailVerified:true,
    email:($login+"@example.invalid"),credentials:[{type:"password",value:($password|rtrimstr("\n")),temporary:true}]}
 ]
