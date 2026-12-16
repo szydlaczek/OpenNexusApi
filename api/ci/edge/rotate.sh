@@ -12,10 +12,10 @@
         command docker "$@"
     }
     export -f docker
-    if "${operator[@]}" --renew >"$work/rollback" 2>&1; then exit 1; fi
+    if "$hook" >"$work/rollback" 2>&1; then exit 1; fi
     grep -F 'Verified prior CRM certificate and sites' "$work/rollback"
     cmp "$active" "$WEB_LAB/edge.crt"
     unset -f docker
-    "${operator[@]}" --renew
+    "$hook"
     cmp "$active" "$WEB_LAB/renewed.crt"
 )

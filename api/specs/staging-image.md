@@ -58,3 +58,7 @@ Only the approved HTTPS DNS origin may create a staging identity. Verify the sam
 ## Operator wrapper
 
 Default to read-only host diagnostics. Keep the 3 GiB available-memory floor. Require a verified local k3s identity, fresh target, approved release digest and explicit operator consent before creating private inputs. Derive the origin from the fixed domain, require its single public IPv4 on this node, validate the supplied certificate and generate local webhook protection. Reuse first boot. Exercise renewal with a failed reload, rollback, subsequent successful rotation and Chrome login on the disposable node. No live issuance or changes to existing sites.
+
+## First DNS certificate
+
+Only explicit HTTP-01 approval may request the fixed CRM name. Require working Certbot renewal scheduling, one dedicated webroot and a named HTTP server. Preserve existing HTTP and TLS defaults and www, fail on conflicting files, and undo newly added routing on issuance failure. Never reissue an existing lineage. Register one immutable-content, lineage-filtered deploy hook and test it twice, including rollback and Chrome login. The disposable rehearsal must never call a public CA.

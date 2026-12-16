@@ -73,8 +73,22 @@ cp "$WEB_LAB/demo.crt" "$WEB_LAB/source/fullchain.pem"
 if "${start[@]}" "${args[@]}" >"$work/cert-check" 2>&1; then exit 1; fi
 grep -F 'CRM certificate and key do not match' "$work/cert-check"
 [[ ! -e $inputs && ! -e $WEB_LAB/host/conf.d/opennexus-staging.conf ]]
-cp "$WEB_LAB/edge.crt" "$WEB_LAB/source/fullchain.pem"
+mv "$WEB_LAB/source" "$work/bad-lineage"
+mkdir "$WEB_LAB/hooks"
+if "${start[@]}" "${args[@]}"; then exit 1; fi
+args+=(--accept-http01-tos-no-email)
+touch "$WEB_LAB/refuse-issuance"
+if "${start[@]}" "${args[@]}"; then exit 1; fi
+[[ -f $WEB_LAB/mock-probe && ! -e $inputs && ! -e $WEB_LAB/host/conf.d/opennexus-http01.conf &&
+   ! -e $WEB_LAB/hooks/opennexus-staging && ! -e $WEB_LAB/host/webroot ]]
+rm "$WEB_LAB/refuse-issuance"
+echo 'HTTP challenge failure rolled back before provisioning'
 "${start[@]}" "${args[@]}"
+hook=$WEB_LAB/hooks/opennexus-staging
+initial=$(stat -c %i "$hook")
+"${operator[@]}" --register-renew
+[[ $(stat -c %i "$hook") == "$initial" && $(wc -l < "$WEB_LAB/mock-probe") == 2 ]]
+RENEWED_LINEAGE=/other "$hook"
 k() { kubectl --context k3d-opennexus-lab -n opennexus-staging "$@"; }
 [[ $(cat "$state/phase") == complete && $(stat -c %a "$state") == 700 ]]
 before=$(k get jobs,secrets -o json | sha256sum)
