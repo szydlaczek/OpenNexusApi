@@ -22,6 +22,8 @@ The smoke test checks the process UID, runtime layout, HTTP status codes and one
 
 ## Staging prerequisites
 
+See the [inactive Kustomize base and release gates](../staging/README.md) for offline review.
+
 - Run as the image user (UID 1654) with `ASPNETCORE_ENVIRONMENT=Staging`, HTTP port 8080 and a writable temporary directory. Leave local infrastructure disabled. Require HTTPS at the trusted ingress and keep plain HTTP private. Verify proxy trust and redirection before exposure. Swagger and OpenAPI are Development-only.
 - Supply `ConnectionStrings__Postgres` and `ConnectionStrings__RabbitMq` through isolated secrets. PostgreSQL stores the application and Wolverine data. RabbitMQ carries durable changes. Redis has no active consumer here. Do not share databases, queues, vhosts or key stores with another environment.
 - Set `Authentication__Schemes__Bearer__Authority` to the trusted HTTPS issuer and `Authentication__Schemes__Bearer__Audience` to the API audience. Valid discovery and signing keys are needed for JWTs. Only configure `Directory__ProvisioningAdministrators__0__Issuer` and `Directory__ProvisioningAdministrators__0__Subject` for an explicitly approved provisioning identity. No default administrator is required for startup.

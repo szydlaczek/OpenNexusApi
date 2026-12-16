@@ -1,0 +1,45 @@
+apiVersion: batch/v1
+kind: Job
+metadata: {name: setup}
+spec:
+  suspend: true
+  backoffLimit: 0
+  activeDeadlineSeconds: 300
+  template:
+    metadata: {labels: {app: setup}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        fsGroup: 1654
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: setup
+          image: localhost/opennexus/api:unconfigured
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          args: [resources, setup]
+          envFrom:
+            - configMapRef: {name: api-settings}
+            - secretRef: {name: api-setup}
+          env:
+            - {name: ASPNETCORE_ENVIRONMENT, value: Staging}
+            - {name: Webhooks__KeyRingPath, value: /keys}
+            - {name: SSL_CERT_FILE, value: /trust/ca-bundle.crt}
+          volumeMounts:
+            - {name: keys, mountPath: /keys}
+            - {name: store, mountPath: /home/app/.dotnet/corefx/cryptography/x509stores/my, readOnly: true}
+            - {name: trust, mountPath: /trust, readOnly: true}
+      volumes:
+        - name: keys
+          persistentVolumeClaim: {claimName: webhook-keys}
+        - name: store
+          secret: {secretName: webhook-certificate, defaultMode: 288}
+        - name: trust
+          configMap: {name: api-trust}

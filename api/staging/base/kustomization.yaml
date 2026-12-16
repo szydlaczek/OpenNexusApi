@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: opennexus-staging
+resources:
+  - namespace.yaml
+  - network.yaml
+  - postgres.yaml
+  - broker.yaml
+  - identity.yaml
+  - api.yaml
+  - web.yaml
+  - migrate.yaml
+  - setup.yaml
