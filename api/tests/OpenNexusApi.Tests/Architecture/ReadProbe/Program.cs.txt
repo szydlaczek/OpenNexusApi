@@ -9,6 +9,7 @@ using OpenNexus.Modules.StockItems2;
 using OpenNexus.Modules.StockItems2.Features.AdjustStock;
 using OpenNexus.Modules.StockItems2.Features.GetStockDetails;
 using OpenNexus.Modules.StockItems2.Features.GetStockSummary;
+using OpenNexus.Modules.StockItems2.Features.ListStockBins;
 using OpenNexus.Platform.Application;
 using OpenNexus.Platform.Core.Metadata;
 using OpenNexus.Platform.Core.MultiTenancy;
@@ -28,21 +29,37 @@ await using (var app = builder.Build())
         throw new InvalidOperationException("Unexpected generated endpoint.");
 }
 
-// Supply an existing declaration only in the isolated registry.
-var read = GetStockDetailsQuery.RequiredPermission;
-EntityMetadata descriptor = StockItemMetadata.Create(read);
-var registry = new EntityMetadataRegistry([descriptor], new PermissionCatalog([read]));
-if (registry.Find("stockitems2.stockitem") is not { Label: "StockItem", Fields.Count: 0, Operations.Count: 0 } item ||
-    item.Module != module.Id || item.ReadPermission != read.Name)
+// Pair the generated declarations only in the isolated registry.
+var details = GetStockDetailsQuery.RequiredPermission;
+var bins = ListStockBinsQuery.RequiredPermission;
+var item = StockItemMetadata.Create(details);
+var bin = StockBinMetadata.Create(bins);
+var registry = new EntityMetadataRegistry([item, bin], new PermissionCatalog([details, bins]));
+if (registry.Find("stockitems2.stockitem") is not { Label: "StockItem", Fields.Count: 0, Operations.Count: 0 } stockItem ||
+    stockItem.Module != module.Id || stockItem.ReadPermission != details.Name ||
+    registry.Find("stockitems2.stockbin") is not { Label: "StockBin", Fields.Count: 0, Operations.Count: 0 } stockBin ||
+    stockBin.Module != module.Id || stockBin.ReadPermission != bins.Name)
     throw new InvalidOperationException("Unexpected generated metadata.");
-try
+
+ExpectMissingRead([item], new PermissionCatalog([]));
+foreach (var (permission, known, missing) in new[] { (details, item, bin), (bins, bin, item) })
 {
-    _ = new EntityMetadataRegistry([descriptor], new PermissionCatalog([]));
-    throw new InvalidDataException("Metadata accepted without a registered read permission.");
+    var partial = new PermissionCatalog([permission]);
+    _ = new EntityMetadataRegistry([known], partial);
+    ExpectMissingRead([known, missing], partial);
 }
-catch (InvalidOperationException)
+
+static void ExpectMissingRead(EntityMetadata[] descriptors, PermissionCatalog catalog)
 {
-    // The registry requires a known read permission.
+    try
+    {
+        _ = new EntityMetadataRegistry(descriptors, catalog);
+    }
+    catch (InvalidOperationException)
+    {
+        return;
+    }
+    throw new InvalidDataException($"Accepted unregistered read permission {descriptors[^1].ReadPermission}.");
 }
 
 // Check the exact outcome type and denial even when middleware is absent.

@@ -72,7 +72,7 @@ public sealed class ModuleTemplateTests
         await GenerateItems(root, module, "crm-read", ["GetStockDetails", "ListStockBins"], "Query", "--guarded");
         await GenerateItems(root, module, "crm-command", ["AdjustStock"], "Command");
 
-        await GenerateItems(root, module, "crm-metadata", ["StockItem"], "Metadata");
+        await GenerateItems(root, module, "crm-metadata", ["StockItem", "StockBin"], "Metadata");
 
         // Running the probe builds the generated project through its project reference.
         // Keep the probe host and Wolverine discovery out of the API test process.
