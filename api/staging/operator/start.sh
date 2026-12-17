@@ -10,7 +10,7 @@ case ${1:-} in
     --renew|--register-renew) [[ $# == 1 ]] || exit 2 ;;
     --approve-backup-import-migrate-setup-owner-site)
         [[ ( $# == 5 || ( $# == 6 && ${6:-} == --accept-http01-tos-no-email ) ) && $2 =~ ^[0-9a-f-]{36}$ && $3 =~ ^[a-z][a-z0-9-]{2,30}$ &&
-           $3 != service-account-bootstrap && $4 == /* && $5 =~ ^[0-9a-f]{64}$ ]] || exit 2
+           $3 != service-account-bootstrap && ( $4 == /* || $4 == ghcr ) && $5 =~ ^[0-9a-f]{64}$ ]] || exit 2
         target_uid=$2 ;;
     *) exit 2 ;;
 esac
@@ -89,7 +89,16 @@ if (( $? )); then echo 'Check local DNS, nginx, existing sites and supplied TLS 
 set -e
 (( failed == 0 )) || exit 1
 if [[ $# == 0 ]]; then echo 'Host checks passed. No release selected or changes applied.'; exit 0; fi
-bash staging/release.sh verify "$4" "$5"
+release=$4
+digest=$5
+if [[ $release == ghcr ]]; then
+    scratch=$(mktemp -d "$state_disk/.opennexus-fetch.XXXXXXXX")
+    trap 'rm -rf "$scratch"' EXIT
+    release=$scratch/pair
+    bash staging/release.sh fetch "$release" "$digest"
+    digest=$(sha256sum "$release/release.txt" | cut -d' ' -f1)
+fi
+bash staging/release.sh verify "$release" "$digest"
 inspect_site "$@"
 if $enroll && [[ ! -e $lineage && ! -L $lineage ]]; then issue_certificate; fi
 mkdir -m 700 "$inputs"
@@ -101,14 +110,14 @@ echo "$address" > "$inputs/ipv4"
 echo "$3" > "$inputs/owner"
 # Dedicated at-rest encryption certificate. Keep its private key in the PFX only.
 key=$(mktemp "$inputs/key.XXXXXXXX")
+(
 trap 'rm -f "$key"' EXIT
 openssl req -x509 -newkey rsa:3072 -nodes -days 730 -subj /CN=OpenNexus-Webhook-Protection \
     -addext basicConstraints=critical,CA:FALSE -addext keyUsage=keyEncipherment \
     -keyout "$key" -out "$inputs/webhook.crt" 2>/dev/null
 openssl pkcs12 -export -inkey "$key" -in "$inputs/webhook.crt" -passout pass: -out "$inputs/webhook.pfx"
-rm "$key"
-trap - EXIT
+)
 cat "$roots" "$inputs/webhook.crt" > "$inputs/ca-bundle.crt"
-bash staging/first-boot.sh opennexus-staging "$4" "$5" "$inputs" --execute "$target_uid" \
+bash staging/first-boot.sh opennexus-staging "$release" "$digest" "$inputs" --execute "$target_uid" \
     --backup-approved --migrate --setup --create-owner --enable-crm-vhost --import-pair
 if $enroll; then register_hook; fi
