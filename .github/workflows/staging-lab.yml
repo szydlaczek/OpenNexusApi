@@ -6,9 +6,14 @@ on:
         description: Reviewed main SHA for this run
         required: true
         type: string
+      publish_ghcr:
+        description: Push only the two tested images to GHCR
+        required: true
+        default: false
+        type: boolean
       fingerprint:
         description: Independently verified recipient primary fingerprint (40 uppercase hex)
-        required: true
+        required: false
         type: string
       release_ciphertext:
         description: Allow one-day GitHub artifact of recipient-encrypted bytes only
@@ -28,6 +33,7 @@ on:
       - 'api/staging/lab/**'
       - 'api/staging/render-lab.sh'
       - 'api/staging/release.sh'
+      - 'api/staging/registry.sh'
       - 'api/staging/delivery.sh'
 
 permissions:
@@ -39,23 +45,27 @@ concurrency:
 
 jobs:
   data-lab:
-    if: github.event_name == 'pull_request' || (github.actor == github.repository_owner && github.ref == 'refs/heads/main' && inputs.reviewed_sha == github.sha && inputs.release_ciphertext)
+    if: github.event_name == 'pull_request' || (github.actor == github.repository_owner && github.ref == 'refs/heads/main' && inputs.reviewed_sha == github.sha && inputs.release_ciphertext && !inputs.publish_ghcr && inputs.fingerprint)
     runs-on: ubuntu-24.04
     timeout-minutes: 16
-    steps:
+    steps: &lab
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           global-json-file: api/global.json
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 24
           package-manager-cache: false
       - name: Prepare isolated Chrome test dependencies
         if: runner.environment == 'github-hosted'
         run: |
+          if ! command -v skopeo; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends skopeo
+          fi
           command -v certutil
           google-chrome --version
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.62.1
@@ -65,7 +75,7 @@ jobs:
         working-directory: api
         env:
           DELIVERY_PIN: ${{ github.event_name == 'workflow_dispatch' && inputs.fingerprint || '' }}
-          DELIVERY_KEY: ${{ github.event_name == 'workflow_dispatch' && vars.STAGING_PUBLIC_KEY || '' }}
+          DELIVERY_KEY: ${{ inputs.release_ciphertext && vars.STAGING_PUBLIC_KEY || '' }}
           LAB_RUNNER: ${{ runner.environment }}
         run: timeout --kill-after=45s 14m bash ci/k3s-lab.sh --approve-lab-migrate --approve-lab-setup
 
@@ -78,3 +88,33 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
+
+      - name: Push the verified pair only
+        if: github.job == 'publish' && github.event_name == 'workflow_dispatch' && runner.environment == 'github-hosted'
+        env:
+          PACKAGE_TOKEN: ${{ github.token }}
+        run: bash api/ci/edge/publish.sh
+
+  approved:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'szydlaczek/OpenNexusApi' && github.actor == github.repository_owner && github.ref == 'refs/heads/main' && inputs.reviewed_sha == github.sha && inputs.publish_ghcr && !inputs.release_ciphertext
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Require green API CI on the reviewed main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/api-ci.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA" |
+            jq -e --arg sha "$GITHUB_SHA" '.workflow_runs[0] | .head_sha==$sha and .conclusion=="success"'
+
+  publish:
+    needs: approved
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    permissions:
+      contents: read
+      packages: write
+    steps: *lab

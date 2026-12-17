@@ -69,9 +69,15 @@ manifest() (
 )
 
 case ${1:-} in
-    build)
-        [[ $# == 2 ]]
-        build
+    build|fetch)
+        if [[ $1 == fetch ]]; then
+            [[ $# == 3 ]]
+            . "$(dirname "$0")/registry.sh"
+            fetch_pair "$3"
+        else
+            [[ $# == 2 ]]
+            build
+        fi
         manifest > "$work/release.txt"
         cp "$work/release.txt" "$out/release.txt"
         sha256sum "$out/release.txt"

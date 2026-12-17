@@ -62,3 +62,7 @@ Default to read-only host diagnostics. Keep the 3 GiB available-memory floor. Re
 ## First DNS certificate
 
 Only explicit HTTP-01 approval may request the fixed CRM name. Require working Certbot renewal scheduling, one dedicated webroot and a named HTTP server. Preserve existing HTTP and TLS defaults and www, fail on conflicting files, and undo newly added routing on issuance failure. Never reissue an existing lineage. Register one immutable-content, lineage-filtered deploy hook and test it twice, including rollback and Chrome login. The disposable rehearsal must never call a public CA.
+
+## Anonymous registry delivery
+
+Trust an independently approved API manifest digest from a reviewed main run. It must bind the exact Web manifest, both reviewed revisions and schema SQL. Audit all added layers and configuration against pinned bases before publication. Allow only two images from an owner-approved main run after successful checks. Test cold anonymous retrieval by digest, substitution refusal before import and activation through the existing operator on disposable k3s. Keep private delivery available. Never publish from a PR or change visibility automatically.

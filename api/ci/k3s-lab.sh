@@ -13,6 +13,7 @@ creating=false
 unset WEB_LAB
 cleanup() {
     if [[ -n ${host_id:-} ]]; then docker rm -f "$host_id" >/dev/null || true; fi
+    if [[ -n ${registry_id:-} ]]; then docker rm -f "$registry_id" >/dev/null || true; fi
     if $creating; then k3d cluster delete "$lab" || true; fi
     if [[ -n ${WEB_LAB:-} ]]; then rm -rf "$WEB_LAB"; fi
     rm -rf "$work"
@@ -33,6 +34,7 @@ chmod 700 "$work/k3d" "$work/kubectl"
 bash staging/release.sh build "$work/pair"
 digest=$(sha256sum "$work/pair/release.txt" | cut -d' ' -f1)
 . ci/edge/delivery.sh
+if [[ ${GITHUB_JOB:-} == publish || $GITHUB_EVENT_NAME == pull_request ]]; then . ci/edge/registry.sh; fi
 node=rancher/k3s:v1.37.3-k3s1
 docker pull "$node" >/dev/null
 docker image inspect "$node" --format '{{range .RepoDigests}}{{println .}}{{end}}' |
@@ -83,6 +85,15 @@ if "${start[@]}" "${args[@]}"; then exit 1; fi
    ! -e $WEB_LAB/hooks/opennexus-staging && ! -e $WEB_LAB/host/webroot ]]
 rm "$WEB_LAB/refuse-issuance"
 echo 'HTTP challenge failure rolled back before provisioning'
+if [[ -n ${registry_id:-} ]]; then
+    # No paired images on the node. Even the HTTP challenge must wait for digest validation.
+    images=$(docker exec "k3d-$lab-server-0" ctr -n k8s.io images list -q)
+    [[ $images != *opennexus/* ]]
+    if "${start[@]}" "$target" rehearsal-owner ghcr "$(printf '%064d' 0)" --accept-http01-tos-no-email; then exit 1; fi
+    [[ ! -e $inputs && ! -e $WEB_LAB/source ]]
+    args=("$target" rehearsal-owner ghcr "$pin" --accept-http01-tos-no-email)
+    echo 'Cold node and invalid registry digest rejected before provisioning'
+fi
 "${start[@]}" "${args[@]}"
 hook=$WEB_LAB/hooks/opennexus-staging
 initial=$(stat -c %i "$hook")
@@ -110,7 +121,7 @@ bash ci/edge/check.sh
 [[ $(k exec deployment/postgres -- psql -U postgres -d identity -XAtqc "SELECT count(*) FROM user_required_action WHERE required_action='UPDATE_PASSWORD'") == 0 ]]
 echo 'Initial password rotated'
 
-if [[ ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]]; then
+if [[ ${GITHUB_EVENT_NAME:-} == workflow_dispatch && $GITHUB_JOB == data-lab ]]; then
     [[ $GITHUB_ACTOR == "$GITHUB_REPOSITORY_OWNER" && $GITHUB_REF == refs/heads/main ]]
     printf '%s\n' "$DELIVERY_KEY" > "$work/recipient.asc"
     bash staging/delivery.sh seal "$work/received" "$digest" "$work/recipient.asc" "$DELIVERY_PIN" "$RUNNER_TEMP/opennexus-pair.gpg"
