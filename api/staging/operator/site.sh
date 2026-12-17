@@ -10,6 +10,7 @@ if $rehearsal; then
     ng=(docker exec crm-lab-host nginx -c "$WEB_LAB/host/nginx.conf")
 fi
 site=$sites/opennexus-staging.conf
+. staging/operator/http01.sh
 certs=$inputs/certs
 if $rehearsal; then certs=$WEB_LAB/host/certs; fi
 http_client() {
@@ -55,12 +56,20 @@ if lab != 'true':
 with socket.socket() as sock:
     sock.bind(('127.0.0.1',18443))
 PY
-    validate_pair "$@"
+    if [[ ${4:-} != --pending-http01 ]]; then validate_pair "$@"; fi
     config=$(read_config)
+    original=$(sha256sum <<<"$config")
+    # Exclude only the exact operator-owned HTTP block from the collision check.
+    if [[ -e $challenge || -L $challenge ]]; then
+        [[ -f $challenge && ! -L $challenge && $(stat -c %u:%a "$challenge") == "$EUID:600" ]]
+        cmp -s "$challenge" <(http_block)
+        managed=$(http_block)
+        [[ $config == *"$managed"* ]]
+        config=${config/"$managed"/}
+    fi
     [[ $config == *"$sites/*.conf"* && $config == *"$www"* && $config != *"$domain"* &&
        $config != *'conflicting server name'* && $config != *'duplicate default server'* ]]
     grep -Eq "^[[:space:]]*listen[[:space:]]+443[[:space:]][^;]*default_server" <<<"$config"
-    original=$(sha256sum <<<"$config")
     unset config
     previous=$(fingerprints)
     echo 'DNS, TLS, existing www and default listener checked'
