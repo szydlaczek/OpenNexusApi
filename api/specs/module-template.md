@@ -56,7 +56,7 @@ The probe pairs the generated `StockItemMetadata` and `StockBinMetadata` factori
 
 ### GEN-02 guarded query consistency
 
-One sample build includes two `crm-read --guarded` operations, `GetStockDetails` and `ListStockBins`. The architecture test checks each file path, namespace, query and response type, and the exact `Handle(query, CancellationToken)` signature returning `ValueTask<TResponse>`. Both permission definitions and access declarations must match their respective keys, `stockitems2.getstockdetails` and `stockitems2.liststockbins`. One temporary catalog must accept both distinct keys with no API-key eligibility. Only `GetStockDetails` runs through the guarded denial cases below.
+One sample build includes two `crm-read --guarded` operations, `GetStockDetails` and `ListStockBins`. The architecture test checks each file path, namespace, query and response type, and the exact `Handle(query, CancellationToken)` signature returning `ValueTask<TResponse>`. Both permission definitions and access declarations must match their respective keys, `stockitems2.getstockdetails` and `stockitems2.liststockbins`. One temporary catalog must accept both distinct keys with no API-key eligibility. Both queries run through the scoped bus in the same generated module.
 
 ### GEN-02 scoped dispatch
 
@@ -71,7 +71,9 @@ For the default query and command with valid input, the expected outcomes are be
 | Inactive member | 1 | Access denied before the handler |
 | Active member without grants | 1 | Access denied inside the generated handler |
 
-For the guarded query, a temporary catalog must contain the expected key and no machine permissions. Inactive membership with a stale grant, a token claim alone, a substituted permission and a revoked grant must all stop before the handler. Only an active human with the exact current grant reaches handler denial. A machine principal must stop before the membership lookup even when the test provider would return the grant.
+For one active human in one tenant, dispatch both guarded queries with only the bins grant, then both with only the details grant. Keep the details claim on the principal throughout. Each invocation must perform one current access lookup. The matching handler must deny the request and the middleware must stop the other query before its handler runs.
+
+For the additional `GetStockDetails` cases, a temporary catalog must contain the expected key and no machine permissions. Inactive membership with a stale grant, a token claim alone, a substituted permission and a revoked grant must all stop before the handler. Only an active human with the exact current grant reaches handler denial. A machine principal must stop before the membership lookup even when the test provider would return the grant.
 
 A returned response always fails the test. The probe distinguishes identical access exceptions by checking for the compiled handler type in the exception stack. For commands the probe alone registers an empty input validator and `AddInputValidation`. With a null input, inactive membership must cause access denial before validation. Active membership must cause a validation error before handler execution. With a present input, the table above applies.
 
