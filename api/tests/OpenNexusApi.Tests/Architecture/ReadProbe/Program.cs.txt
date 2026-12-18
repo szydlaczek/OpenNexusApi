@@ -104,7 +104,7 @@ try
     await VerifyBoth<RequestAccessDeniedException>(authenticated: true, active: false, hasTenant: false);
     await VerifyBoth<RequestAccessDeniedException>(authenticated: true, active: false);
     await VerifyBoth<RequestAccessDeniedException>(authenticated: true, active: true);
-    await VerifyGuardedRead();
+    await VerifyGuardedReads();
     var missing = new AdjustStockCommand(Input: null!);
     await Verify<RequestAccessDeniedException, AdjustStockOutcome>(missing, typeof(AdjustStockHandler), true, false);
     await Verify<ValidationException, AdjustStockOutcome>(missing, typeof(AdjustStockHandler), true, true);
@@ -119,7 +119,7 @@ async Task VerifyBoth<TException>(bool authenticated, bool active, bool hasTenan
         authenticated, active, hasTenant);
 }
 
-async Task VerifyGuardedRead()
+async Task VerifyGuardedReads()
 {
     const string permission = "stockitems2.getstockdetails";
     const string other = "stockitems2.other";
@@ -136,9 +136,20 @@ async Task VerifyGuardedRead()
     await Check(query, human, [permission], expectHandler: false, active: false);
     await Check(query, human, [], expectHandler: false);
     await Check(query with { Permission = other }, human, [other], expectHandler: false);
-    await Check(query, human, [permission], expectHandler: true);
+    await CheckGrant(bins.Name, expectDetailsHandler: false);
+    await CheckGrant(details.Name, expectDetailsHandler: true);
     await Check(query, human, [], expectHandler: false); // Same principal after revocation.
     await Check(query, machine, [permission], expectHandler: false);
+
+    async Task CheckGrant(string grant, bool expectDetailsHandler)
+    {
+        // Keep the details claim on the same principal as the current grant changes.
+        await Check(query, human, [grant], expectHandler: expectDetailsHandler);
+        await ExpectDenial<RequestAccessDeniedException, ListStockBinsResponse>(
+            new ListStockBinsQuery(), typeof(ListStockBinsHandler),
+            new AccessProbe(tenant, true) { Principal = human, Grants = new HashSet<string> { grant } },
+            expectedHandler: !expectDetailsHandler, expectedLookups: 1);
+    }
 
     Task Check(GetStockDetailsQuery message, ClaimsPrincipal actor, string[] grants, bool expectHandler, bool active = true) =>
         ExpectDenial<RequestAccessDeniedException, GetStockDetailsResponse>(message, typeof(GetStockDetailsHandler),
