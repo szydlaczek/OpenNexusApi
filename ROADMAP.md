@@ -83,7 +83,7 @@ These are separate from closing the original MVP gaps and require their own agre
 | --- | --- | --- |
 | PLATFORM-01 | Planned | API for non-secret tenant/platform settings, with explicit defaults, ownership, permissions and versions. Current appsettings/environment configuration and module-specific settings are not a general settings API. |
 | DIR-03 | Planned | User invitations and organization hierarchies within a tenant; keep sign-in/password handling at the external OIDC provider. |
-| CRM-02 | Planned | Unified customer/contact/opportunity activity timeline; assignees, reminders, recurring activities and calendar integration. |
+| CRM-02 | Planned | [Proposed single-customer timeline](api/specs/customer-activity-timeline.md) as the first slice. Unified customer/contact/opportunity activity timeline; assignees, reminders, recurring activities and calendar integration. |
 | META-03 | Planned | Custom Field defaults, calculated/unique values, fieldsets, range/combined filters and sorting; specify migrations/backfills and visibility semantics as needed. |
 | AUD-02 | Planned | Optional before/after business history with explicit field masking and retention rules. Current audit intentionally stores changed property names, not old/new values. |
 | AUD-03 | Planned | Operational monitoring, delivery alerts, retention/archival and privileged inspection of failed deliveries; preserve the distinction between Queued and Received. |
