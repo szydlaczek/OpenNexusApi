@@ -31,11 +31,38 @@ Require authenticated HTTP and a scoped Wolverine query. Use [human request poli
 
 A committed contact move transfers its linked activities on the next request. Clearing the link removes them from both timelines. A permitted activity relink or deletion likewise follows current state. Direct rows are independent of contact moves. Recheck grants even with the same JWT. No guarantee spans separate page requests or retracts an already delivered response. Offset pages can shift after changes. Restart at page one after known changes. On tenant or identity switch discard items, counts and paging state, ignore late responses and resolve the customer again in the new scope.
 
-## Implementation decisions still open
+## Technical proposal for review
 
-[Customer](../src/Modules/Customers/PublicContracts/ICustomerLookup.cs) and [contact](../src/Modules/Contacts/PublicContracts/IContactLookup.cs) lookups address individual IDs. Before implementation agree on a bounded, set-based contract between owners and prove snapshot consistency and query cost on PostgreSQL. Avoid cross-module DbContext access, unbounded ID lists, per-row lookups and merging already paged lists. If required access or source reads fail, fail the request without partial rows or totals. Propagate cancellation.
+**Use one Activities read transaction and two narrow, owner-maintained PostgreSQL views.** This is a proposed database contract requiring approval and future migrations. No such views are installed by this plan.
 
-Decide how to enforce both mandatory grants before validation given the middleware’s single permission check. Confirm the proposed projection, contact fallback and human-only scope before exposing the route. Any future assignee or record-level policy belongs to a separate decision. No new grants, schema, writes, events or changes to existing lists are proposed.
+### Evidence and boundary
+
+The [customer](../src/Modules/Customers/PublicContracts/ICustomerLookup.cs) and [contact](../src/Modules/Contacts/PublicContracts/IContactLookup.cs) lookup contracts address individual IDs. Neither exposes a set of links.
+
+- [Customers](../src/Modules/Customers/CustomersModule.cs), [Contacts](../src/Modules/Contacts/ContactsModule.cs) and [Activities](../src/Modules/Activities/ActivitiesModule.cs) use the same `Postgres` connection setting with separate contexts. [Composite foreign keys](../src/Modules/Activities/Persistence/Migrations/20261208061015_InitialActivities.cs) already cross schemas with tenant IDs. They enforce link integrity and confer no read permission.
+- [Search](../src/Host/OpenNexusApi/SearchQuery.cs) composes guarded public contracts. [Contact search](../src/Modules/Contacts/Features/SearchContactNames.cs) and [customer search](../src/Modules/Customers/Features/SearchCustomerNames.cs) dispatch typed Wolverine requests and use `RepeatableRead` for each source's count and page. Their separate snapshots and fixed source order cannot supply one chronological page during a contact move. Reject stitching those pages or enumerating all matching contact IDs.
+- [Customers](../src/Modules/Customers/Persistence/CustomersDbContext.cs) has a `(TenantId, Id)` alternate key. [Contacts](../src/Modules/Contacts/Persistence/ContactsDbContext.cs) indexes `(TenantId, CustomerId)` and uniquely indexes `(TenantId, Id, CustomerId)`. [Activities](../src/Modules/Activities/Persistence/ActivitiesDbContext.cs) indexes each target with tenant first. These are candidate access paths. None establishes the combined creation order or bounds exact count cost.
+
+### Proposed execution
+
+1. Keep the [single-permission middleware](../src/Platform/OpenNexus.Platform.Application/ApplicationRequestMiddleware.cs) and `HumanPermissionRequest` for `activities.read`. In the scoped handler, require active membership and both mandatory grants from current access before invoking page validation locally or probing a customer. Avoid automatic paging validation on this outer message so a missing customer grant cannot yield a validation oracle. Derive optional contact access there, never from request flags. Apply the same path to direct bus calls.
+2. Customers would expose only `(TenantId, Id)` and Contacts only `(TenantId, Id, CustomerId)` through versioned views in their own schemas. Map local keyless read types in Activities. Keep existing activity query filters and add explicit tenant filters on both mappings. Views do not inherit EF filters or authorize callers. Keep mappings internal, with no access to another owner's DbContext. If source visibility becomes actor-specific, block use until owners can enforce it here.
+3. Start one read-only `REPEATABLE READ` transaction on the Activities connection. Check customer visibility first in that snapshot. Build the direct predicate on tenant and customer. Only when authorized, extend it with `OR EXISTS` against the contact view matching the activity tenant, contact ID and requested customer. Generate separate SQL shapes so direct-only SQL never references Contacts. One outer activity row and an existence test preserve uniqueness without materializing contact IDs.
+4. Count and page the same filtered query in that transaction, retaining the count even for an empty page. Apply the order and projection above. Use one finite deadline across the read, propagate cancellation and discard partial results on failure. The first data read fixes the relationship snapshot. Directory authorization precedes it and is not atomic with it. A new request rechecks access and takes a fresh snapshot.
+
+### PostgreSQL evidence and remaining checks
+
+A disposable PostgreSQL 17.12 experiment used two synthetic tables, one link view, two contacts and five activities including foreign and unlinked rows. A role without view access counted one direct row. After granting view access, a read-only repeatable-read transaction counted two matches. A second session committed a contact move before the ordered select. That select still returned both tied rows in descending UUID order. After commit the same select returned one. This checks SQL semantics only. It measures neither application authorization nor query cost.
+
+Before implementation approval, agree on the SQL contract exception to [module boundaries](../AGENTS.md), owner migration and rollback order (views before consumer, retire consumer before dropping views), local validation ordering and acceptable latency for exact totals. Keep the product decisions below open. Before shipping, extend AC-01 through AC-06 on migrated PostgreSQL.
+
+- Capture SQL commands for signed HTTP and scoped bus reads. Without the contact grant assert zero contact references across lookup, count and page. Repeat after revocation with the same token. Verify missing mandatory grants beat invalid paging.
+- With equal timestamps across branches and page size one, compare ordered IDs and totals to a fixed authorized fixture including foreign rows. Pause after count using a command interceptor, commit a permitted move on a second connection, resume and check old page plus old total, then both customers on fresh requests.
+- Compare `EXPLAIN (ANALYZE, BUFFERS)` for both shapes at low and high fan-out, first and deep pages, including exact count. Measure end-to-end latency separately and verify cancellation releases the transaction. Defer any index proposal until measured.
+
+## Open product decisions
+
+Confirm the proposed projection, contact fallback and human-only scope before exposing the route. Any future assignee or record-level policy belongs to a separate decision. No new grants, schema, writes, events or changes to existing lists are proposed.
 
 ## Acceptance criteria for future implementation
 
