@@ -101,13 +101,13 @@ public sealed class ModuleTemplateTests
     private static async Task VerifyReadTests(string api, string root, string moduleProject)
     {
         var tests = Directory.CreateDirectory(Path.Combine(root, "tests")).FullName;
-        var expected = new List<string>();
+        var expected = new Dictionary<string, string>();
         foreach (var (query, kind) in new[] { ("GetStockSummary", "membership"), ("GetStockDetails", "guarded") })
         {
             var output = Path.Combine(tests, query);
             await Dotnet(root, "new", "crm-read-test", "--module", "StockItems2", "--query", query, "--kind", kind, "-o", output);
             Assert.Equal(Path.Combine(output, query + "QueryTests.cs"), Assert.Single(Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories)));
-            expected.Add($"OpenNexusApi.Tests.Unit.StockItems2.{query}QueryTests.Starter_denies_direct_read");
+            expected.Add(kind, $"OpenNexusApi.Tests.Unit.StockItems2.{query}QueryTests.Starter_denies_direct_read");
         }
 
         // Reuse the repository's xUnit settings only in scratch. Keep the host out of the project graph.
@@ -121,10 +121,32 @@ public sealed class ModuleTemplateTests
             "--results-directory", tests, "--logger", "trx;LogFileName=sample.trx");
 
         // A successful dotnet test exit alone does not guarantee discovery.
-        var report = XDocument.Load(Path.Combine(tests, "sample.trx"));
-        var results = report.Descendants().Where(e => e.Name.LocalName == "UnitTestResult").ToArray();
-        Assert.Equal(expected.Order(), results.Select(r => r.Attribute("testName")!.Value).Order());
-        Assert.All(results, r => Assert.Equal("Passed", r.Attribute("outcome")?.Value));
+        Dictionary<string, XElement> Results(string file)
+        {
+            var results = XDocument.Load(Path.Combine(tests, file)).Descendants()
+                .Where(e => e.Name.LocalName == "UnitTestResult").ToDictionary(e => e.Attribute("testName")!.Value);
+            Assert.Equal(expected.Values.Order(), results.Keys.Order());
+            return results;
+        }
+        Assert.All(Results("sample.trx").Values, r => Assert.Equal("Passed", r.Attribute("outcome")?.Value));
+
+        // Change only the generated guarded handler in the disposable module.
+        var handler = Path.Combine(Path.GetDirectoryName(moduleProject)!, "Features", "GetStockDetails", "GetStockDetailsQuery.cs");
+        const string denial = "throw new RequestAccessDeniedException();";
+        var source = await File.ReadAllTextAsync(handler);
+        Assert.Equal(2, source.Split(denial).Length);
+        await File.WriteAllTextAsync(handler, source.Replace(denial, "return ValueTask.FromResult(new GetStockDetailsResponse());"));
+
+        await RunDotnet(root, 1, "test", path, "-c", "Release", "--no-restore", "--disable-build-servers",
+            "--results-directory", tests, "--logger", "trx;LogFileName=negative.trx");
+        var negative = Results("negative.trx");
+        Assert.Equal("Passed", negative[expected["membership"]].Attribute("outcome")?.Value);
+        var failed = negative[expected["guarded"]];
+        Assert.Equal("Failed", failed.Attribute("outcome")?.Value);
+        var ns = failed.Name.Namespace;
+        var message = failed.Element(ns + "Output")?.Element(ns + "ErrorInfo")?.Element(ns + "Message")?.Value;
+        Assert.Contains("No exception was thrown", message);
+        Assert.Contains(nameof(RequestAccessDeniedException), message);
     }
 
     private static PermissionDefinition VerifyGuardedQuery(Assembly sample, string name, string key)
@@ -180,7 +202,9 @@ public sealed class ModuleTemplateTests
             Assert.Equal(bytes, await File.ReadAllBytesAsync(path));
     }
 
-    private static async Task Dotnet(string root, params string[] args)
+    private static Task Dotnet(string root, params string[] args) => RunDotnet(root, 0, args);
+
+    private static async Task RunDotnet(string root, int expectedExitCode, params string[] args)
     {
         var start = new ProcessStartInfo("dotnet")
         {
@@ -196,6 +220,6 @@ public sealed class ModuleTemplateTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         try { await process.WaitForExitAsync(timeout.Token); }
         catch (OperationCanceledException) { process.Kill(entireProcessTree: true); throw; }
-        Assert.True(process.ExitCode == 0, await stdout + await stderr);
+        Assert.True(process.ExitCode == expectedExitCode, await stdout + await stderr);
     }
 }
