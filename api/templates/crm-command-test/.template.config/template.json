@@ -1,0 +1,51 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "OpenNexus",
+  "identity": "OpenNexus.Templates.CommandTest.v1",
+  "name": "OpenNexus command denial test",
+  "shortName": "crm-command-test",
+  "description": "Create one xUnit test for an existing crm-command handler.",
+  "tags": {
+    "language": "C#",
+    "type": "item"
+  },
+  "preferNameDirectory": false,
+  "symbols": {
+    "module": {
+      "type": "parameter",
+      "datatype": "text",
+      "isRequired": true,
+      "replaces": "__MODULE__",
+      "description": "Name of the isolated crm-module project area."
+    },
+    "command": {
+      "type": "parameter",
+      "datatype": "text",
+      "isRequired": true,
+      "replaces": "__COMMAND__",
+      "fileRename": "__COMMAND__",
+      "description": "Existing crm-command operation stem without the Command suffix."
+    },
+    "ValidName": {
+      "type": "generated",
+      "generator": "regexMatch",
+      "parameters": {
+        "source": "command",
+        "pattern": "\\A(?!(?i:activities|contacts|customers|directory|integrations|metadata|sales|con|prn|aux|nul|com[0-9]|lpt[0-9])\\z)[A-Z][A-Za-z0-9]{0,47}\\z"
+      }
+    },
+    "ValidModule": {
+      "type": "generated",
+      "generator": "regexMatch",
+      "parameters": {
+        "source": "module",
+        "pattern": "\\A(?!(?i:activities|contacts|customers|directory|integrations|metadata|sales|con|prn|aux|nul|com[0-9]|lpt[0-9])\\z)[A-Z][A-Za-z0-9]{0,47}\\z"
+      }
+    }
+  },
+  "sources": [
+    {
+      "condition": "(ValidName && ValidModule)"
+    }
+  ]
+}

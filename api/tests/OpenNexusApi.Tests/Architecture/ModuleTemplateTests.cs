@@ -64,7 +64,7 @@ public sealed class ModuleTemplateTests
     {
         await Dotnet(root, "new", "install", Path.Combine(api, "templates", "crm-read"),
             Path.Combine(api, "templates", "crm-command"), Path.Combine(api, "templates", "crm-metadata"),
-            Path.Combine(api, "templates", "crm-read-test"));
+            Path.Combine(api, "templates", "crm-read-test"), Path.Combine(api, "templates", "crm-command-test"));
         await Dotnet(root, "reference", "add", "src/Platform/OpenNexus.Platform.Application/OpenNexus.Platform.Application.csproj",
             "--project", projectFile);
 
@@ -95,10 +95,10 @@ public sealed class ModuleTemplateTests
         Assert.Equal(new[] { details.Name, bins.Name }, catalog.All);
         Assert.Empty(catalog.ApiKeyPermissions);
 
-        await VerifyReadTests(api, root, projectFile);
+        await VerifyDenialTests(api, root, projectFile);
     }
 
-    private static async Task VerifyReadTests(string api, string root, string moduleProject)
+    private static async Task VerifyDenialTests(string api, string root, string moduleProject)
     {
         var tests = Directory.CreateDirectory(Path.Combine(root, "tests")).FullName;
         var expected = new Dictionary<string, string>();
@@ -109,6 +109,26 @@ public sealed class ModuleTemplateTests
             Assert.Equal(Path.Combine(output, query + "QueryTests.cs"), Assert.Single(Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories)));
             expected.Add(kind, $"OpenNexusApi.Tests.Unit.StockItems2.{query}QueryTests.Starter_denies_direct_read");
         }
+
+        var commandOutput = Path.Combine(tests, "AdjustStock");
+        const string template = "crm-command-test";
+        await RunDotnet(root, 102, "new", template, "--module", "StockItems2", "-o", commandOutput);
+        await RunDotnet(root, 102, "new", template, "--command", "AdjustStock", "-o", commandOutput);
+        foreach (var invalid in new[] { "9Invalid", "Bad.Name", "NUL", "CUSTOMERS", new string('A', 49) })
+        {
+            await Dotnet(root, "new", template, "--module", invalid, "--command", "AdjustStock", "-o", commandOutput);
+            await Dotnet(root, "new", template, "--module", "StockItems2", "--command", invalid, "-o", commandOutput);
+        }
+        Assert.False(Directory.Exists(commandOutput) && Directory.EnumerateFileSystemEntries(commandOutput).Any());
+
+        string[] generate = ["new", template, "--module", "StockItems2", "--command", "AdjustStock", "-o", commandOutput];
+        await Dotnet(root, generate);
+        var file = Assert.Single(Directory.EnumerateFiles(commandOutput, "*", SearchOption.AllDirectories));
+        Assert.Equal(Path.Combine(commandOutput, "AdjustStockCommandTests.cs"), file);
+        var original = await File.ReadAllBytesAsync(file);
+        await RunDotnet(root, 73, generate); // SDK refuses an overwrite without --force.
+        Assert.Equal(original, await File.ReadAllBytesAsync(file));
+        expected.Add("command", "OpenNexusApi.Tests.Unit.StockItems2.AdjustStockCommandTests.Starter_denies_direct_command");
 
         // Reuse the repository's xUnit settings only in scratch. Keep the host out of the project graph.
         var project = XDocument.Load(Path.Combine(api, "tests", "OpenNexusApi.Tests", "OpenNexusApi.Tests.csproj"));
@@ -130,23 +150,33 @@ public sealed class ModuleTemplateTests
         }
         Assert.All(Results("sample.trx").Values, r => Assert.Equal("Passed", r.Attribute("outcome")?.Value));
 
-        // Change only the generated guarded handler in the disposable module.
-        var handler = Path.Combine(Path.GetDirectoryName(moduleProject)!, "Features", "GetStockDetails", "GetStockDetailsQuery.cs");
-        const string denial = "throw new RequestAccessDeniedException();";
-        var source = await File.ReadAllTextAsync(handler);
-        Assert.Equal(2, source.Split(denial).Length);
-        await File.WriteAllTextAsync(handler, source.Replace(denial, "return ValueTask.FromResult(new GetStockDetailsResponse());"));
+        // Rebuild only the scratch test graph with one returning handler at a time.
+        await VerifyReturningHandler("guarded", "GetStockDetails", "Query", "Response");
+        await VerifyReturningHandler("command", "AdjustStock", "Command", "Outcome");
 
-        await RunDotnet(root, 1, "test", path, "-c", "Release", "--no-restore", "--disable-build-servers",
-            "--results-directory", tests, "--logger", "trx;LogFileName=negative.trx");
-        var negative = Results("negative.trx");
-        Assert.Equal("Passed", negative[expected["membership"]].Attribute("outcome")?.Value);
-        var failed = negative[expected["guarded"]];
-        Assert.Equal("Failed", failed.Attribute("outcome")?.Value);
-        var ns = failed.Name.Namespace;
-        var message = failed.Element(ns + "Output")?.Element(ns + "ErrorInfo")?.Element(ns + "Message")?.Value;
-        Assert.Contains("No exception was thrown", message);
-        Assert.Contains(nameof(RequestAccessDeniedException), message);
+        async Task VerifyReturningHandler(string kind, string stem, string suffix, string result)
+        {
+            var handler = Path.Combine(Path.GetDirectoryName(moduleProject)!, "Features", stem, stem + suffix + ".cs");
+            const string denial = "throw new RequestAccessDeniedException();";
+            var source = await File.ReadAllTextAsync(handler);
+            Assert.Equal(2, source.Split(denial).Length);
+            var replacement = $"return ValueTask.FromResult(new {stem}{result}());";
+            await File.WriteAllTextAsync(handler, source.Replace(denial, replacement));
+
+            var report = $"{kind}-negative.trx";
+            await RunDotnet(root, 1, "test", path, "-c", "Release", "--no-restore", "--disable-build-servers",
+                "--results-directory", tests, "--logger", $"trx;LogFileName={report}");
+            var negative = Results(report);
+            foreach (var (key, name) in expected)
+                Assert.Equal(key == kind ? "Failed" : "Passed", negative[name].Attribute("outcome")?.Value);
+
+            var failed = negative[expected[kind]];
+            var ns = failed.Name.Namespace;
+            var message = failed.Element(ns + "Output")?.Element(ns + "ErrorInfo")?.Element(ns + "Message")?.Value;
+            Assert.Contains("No exception was thrown", message);
+            Assert.Contains(nameof(RequestAccessDeniedException), message);
+            await File.WriteAllTextAsync(handler, source);
+        }
     }
 
     private static PermissionDefinition VerifyGuardedQuery(Assembly sample, string name, string key)
