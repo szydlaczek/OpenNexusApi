@@ -10,6 +10,7 @@ using OpenNexus.Modules.StockItems2.Features.AdjustStock;
 using OpenNexus.Modules.StockItems2.Features.GetStockDetails;
 using OpenNexus.Modules.StockItems2.Features.GetStockSummary;
 using OpenNexus.Modules.StockItems2.Features.ListStockBins;
+using OpenNexus.Modules.StockItems2.Features.RecordStock;
 using OpenNexus.Platform.Application;
 using OpenNexus.Platform.Core.Metadata;
 using OpenNexus.Platform.Core.MultiTenancy;
@@ -83,6 +84,8 @@ using var host = Host.CreateDefaultBuilder()
         // Test only the adapter's required-input rule. No business rules or grants.
         services.AddScoped<IValidator<AdjustStockInput>, InlineValidator<AdjustStockInput>>();
         services.AddInputValidation<AdjustStockCommand, AdjustStockInput>();
+        services.AddScoped<IValidator<RecordStockInput>, InlineValidator<RecordStockInput>>();
+        services.AddInputValidation<RecordStockCommand, RecordStockInput>();
         services.AddScoped(_ => current.Value ?? throw new InvalidOperationException("Missing test context."));
         services.AddScoped<ICurrentUser>(sp => sp.GetRequiredService<AccessProbe>());
         services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<AccessProbe>());
@@ -95,6 +98,7 @@ using var host = Host.CreateDefaultBuilder()
         options.CodeGeneration.AlwaysUseServiceLocationFor<ITenantContext>();
         options.CodeGeneration.AlwaysUseServiceLocationFor<IUserAccessService>();
         options.CodeGeneration.AlwaysUseServiceLocationFor<IEnumerable<IValidator<AdjustStockCommand>>>();
+        options.CodeGeneration.AlwaysUseServiceLocationFor<IEnumerable<IValidator<RecordStockCommand>>>();
         options.Policies.Add<ApplicationRequestPolicy>();
     }).Build();
 await host.StartAsync();
@@ -105,6 +109,7 @@ try
     await VerifyBoth<RequestAccessDeniedException>(authenticated: true, active: false);
     await VerifyBoth<RequestAccessDeniedException>(authenticated: true, active: true);
     await VerifyGuardedReads();
+    await VerifyGuardedCommand();
     var missing = new AdjustStockCommand(Input: null!);
     await Verify<RequestAccessDeniedException, AdjustStockOutcome>(missing, typeof(AdjustStockHandler), true, false);
     await Verify<ValidationException, AdjustStockOutcome>(missing, typeof(AdjustStockHandler), true, true);
@@ -153,6 +158,42 @@ async Task VerifyGuardedReads()
 
     Task Check(GetStockDetailsQuery message, ClaimsPrincipal actor, string[] grants, bool expectHandler, bool active = true) =>
         ExpectDenial<RequestAccessDeniedException, GetStockDetailsResponse>(message, typeof(GetStockDetailsHandler),
+            new AccessProbe(tenant, active) { Principal = actor, Grants = new HashSet<string>(grants) },
+            expectHandler, actor == machine ? 0 : 1);
+}
+
+async Task VerifyGuardedCommand()
+{
+    const string permission = "stockitems2.recordstock";
+    var catalog = new PermissionCatalog([RecordStockCommand.RequiredPermission]);
+    var valid = new RecordStockCommand(new RecordStockInput());
+    var missing = new RecordStockCommand(Input: null!);
+    var substituted = missing with { Permission = details.Name };
+    var access = new RequestAccess(true, permission, true);
+    var handle = typeof(RecordStockHandler).GetMethod("Handle", [typeof(RecordStockCommand), typeof(CancellationToken)]);
+    if (handle?.ReturnType != typeof(ValueTask<RecordStockOutcome>) ||
+        !catalog.Contains(permission) || catalog.ApiKeyPermissions.Count != 0 ||
+        valid.Access != access || substituted.Access != access)
+        throw new InvalidOperationException("Unexpected guarded command contract.");
+
+    var tenant = Guid.NewGuid();
+    var human = new ClaimsPrincipal(new ClaimsIdentity([new Claim("iss", "sample"), new Claim("sub", "member"),
+        new Claim(PlatformClaims.Permission, permission)], "test"));
+    var machine = ApiKeyPrincipal.Create(new ApiKeyIdentity(Guid.NewGuid(), tenant, 1));
+
+    // Null input exposes any validation that incorrectly runs before authorization.
+    await Check<RequestAccessDeniedException>(missing, human, [permission], active: false);
+    await Check<RequestAccessDeniedException>(missing, human, []);
+    await Check<RequestAccessDeniedException>(substituted, human, [details.Name]);
+    await Check<RequestAccessDeniedException>(missing, machine, [permission]);
+    await Check<ValidationException>(missing, human, [permission]);
+    await Check<RequestAccessDeniedException>(valid, human, [permission], expectHandler: true);
+    await Check<RequestAccessDeniedException>(missing, human, []); // Same identity after revocation.
+    await Check<RequestAccessDeniedException>(valid, human, []);
+
+    Task Check<TException>(RecordStockCommand message, ClaimsPrincipal actor, string[] grants,
+        bool active = true, bool expectHandler = false) where TException : Exception =>
+        ExpectDenial<TException, RecordStockOutcome>(message, typeof(RecordStockHandler),
             new AccessProbe(tenant, active) { Principal = actor, Grants = new HashSet<string>(grants) },
             expectHandler, actor == machine ? 0 : 1);
 }

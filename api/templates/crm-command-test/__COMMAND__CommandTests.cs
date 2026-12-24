@@ -10,7 +10,11 @@ public sealed class __COMMAND__CommandTests
     public async Task Starter_denies_direct_command()
     {
         var command = new __COMMAND__Command(new __COMMAND__Input());
+#if (guarded)
+        Assert.IsAssignableFrom<HumanPermissionRequest<__COMMAND__Outcome>>(command);
+#else
         Assert.IsAssignableFrom<MembershipRequest<__COMMAND__Outcome>>(command);
+#endif
         var handler = new __COMMAND__Handler();
         await Assert.ThrowsAsync<RequestAccessDeniedException>(() =>
             handler.Handle(command, CancellationToken.None).AsTask());

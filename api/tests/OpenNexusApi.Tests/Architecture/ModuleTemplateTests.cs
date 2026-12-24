@@ -71,6 +71,7 @@ public sealed class ModuleTemplateTests
         await GenerateItems(root, module, "crm-read", ["GetStockSummary"], "Query");
         await GenerateItems(root, module, "crm-read", ["GetStockDetails", "ListStockBins"], "Query", "--guarded");
         await GenerateItems(root, module, "crm-command", ["AdjustStock"], "Command");
+        await GenerateItems(root, module, "crm-command", ["RecordStock"], "Command", "--guarded");
 
         await GenerateItems(root, module, "crm-metadata", ["StockItem", "StockBin"], "Metadata");
 
@@ -129,6 +130,12 @@ public sealed class ModuleTemplateTests
         await RunDotnet(root, 73, generate); // SDK refuses an overwrite without --force.
         Assert.Equal(original, await File.ReadAllBytesAsync(file));
         expected.Add("command", "OpenNexusApi.Tests.Unit.StockItems2.AdjustStockCommandTests.Starter_denies_direct_command");
+
+        var guardedOutput = Path.Combine(tests, "RecordStock");
+        await Dotnet(root, "new", template, "--module", "StockItems2", "--command", "RecordStock", "--guarded", "-o", guardedOutput);
+        Assert.Equal(Path.Combine(guardedOutput, "RecordStockCommandTests.cs"),
+            Assert.Single(Directory.EnumerateFiles(guardedOutput, "*", SearchOption.AllDirectories)));
+        expected.Add("guardedCommand", "OpenNexusApi.Tests.Unit.StockItems2.RecordStockCommandTests.Starter_denies_direct_command");
 
         // Reuse the repository's xUnit settings only in scratch. Keep the host out of the project graph.
         var project = XDocument.Load(Path.Combine(api, "tests", "OpenNexusApi.Tests", "OpenNexusApi.Tests.csproj"));

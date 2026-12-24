@@ -26,6 +26,12 @@
       "fileRename": "__COMMAND__",
       "description": "Existing crm-command operation stem without the Command suffix."
     },
+    "guarded": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "false",
+      "description": "Match a command generated with --guarded."
+    },
     "ValidName": {
       "type": "generated",
       "generator": "regexMatch",

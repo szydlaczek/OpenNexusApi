@@ -48,6 +48,12 @@ For a query created with `crm-read --guarded`, pass `--kind guarded`. The templa
 
 Membership is insufficient to authorize a write. Before replacing the denial, define actor eligibility and an operation-specific permission, enforce current tenant and record access, register input validation, and specify domain invariants, concurrency, transaction boundaries and audit requirements. Verify denial before validation, cross-tenant isolation, revocation, rollback and the authorized result through the scoped bus before connecting any caller.
 
+### Guarded command
+
+Opt in with `crm-command --guarded`. Like guarded reads, this declares a human-only key from the lowercase module and operation names. Use distinct stems across reads and commands because the key omits the operation kind. The command keeps `IHasInput<TInput>` and derives from `HumanPermissionRequest<TOutcome>`. Its `Access` always uses `RequiredPermission.Name`, including on a copy with a substituted inherited `Permission`. Nothing registers or grants the permission. The handler still denies direct calls with valid input.
+
+Without the flag the command and test retain their membership-only defaults. The generated `AdjustStock` command and test matched their pre-change files byte for byte on SDK 10.0.115.
+
 ## Command denial test starter
 
 Install [crm-command-test](../templates/crm-command-test/.template.config/template.json) locally from `api` with `dotnet new install "$PWD/templates/crm-command-test"` using the temporary CLI home. In the isolated xUnit project referencing the generated module, choose a fresh directory and supply the exact module and existing command stem without the `Command` suffix. Both follow the naming and collision checks above.
@@ -58,9 +64,18 @@ dotnet new crm-command-test --module StockItems2 --command AdjustStock -o Unit/S
 
 Expect only `AdjustStockCommandTests.cs`. The template runs no post-actions and cannot inspect the project. The Fact constructs the empty `AdjustStockInput`, checks the command's membership request type and expects `RequestAccessDeniedException` from direct handler invocation. It does not exercise middleware, validation or business rules. Replace it with operation-specific coverage before enabling writes.
 
+For a guarded command, pass `--guarded` to the test starter too. After installing both templates in the temporary CLI home, run from the scratch root with an existing module and referencing test project.
+
+```bash
+dotnet new crm-command --guarded --module StockItems2 -n RecordStock -o src/Modules/StockItems2/Features/RecordStock
+dotnet new crm-command-test --guarded --module StockItems2 --command RecordStock -o tests/Unit/StockItems2/RecordStock
+```
+
+The generated Fact checks the human permission request type and the same direct denial.
+
 ## Isolated verification
 
-From `api`, run the architecture suite with `dotnet test tests/OpenNexusApi.Tests -c Release --filter FullyQualifiedName~Architecture`. The [template test](../tests/OpenNexusApi.Tests/Architecture/ModuleTemplateTests.cs) uses a temporary CLI home and source tree, rejects invalid names by checking output, verifies project boundaries, builds the sample and checks the compiled module type and ID. It generates both read variants, the command and both metadata factories in the same module and checks the source tree for unintended writes after each step. It checks the compiled handler signatures and verifies direct denial for the default query and command. The second build runs the [isolated Wolverine probe](../tests/OpenNexusApi.Tests/Architecture/ReadProbe/Program.cs.txt) through a project reference to the generated module. The test also copies the repository xUnit project settings into scratch, keeping only the test SDK, xUnit, its adapter and the generated module reference. It checks one file per invocation and all three named passing results in the TRX report.
+From `api`, run the architecture suite with `dotnet test tests/OpenNexusApi.Tests -c Release --filter FullyQualifiedName~Architecture`. The [template test](../tests/OpenNexusApi.Tests/Architecture/ModuleTemplateTests.cs) uses a temporary CLI home and source tree, rejects invalid names by checking output, verifies project boundaries, builds the sample and checks the compiled module type and ID. It generates both read variants, both command variants and both metadata factories in the same module and checks the source tree for unintended writes after each step. It checks the compiled handler signatures and verifies direct denial for the default query and command. The second build runs the [isolated Wolverine probe](../tests/OpenNexusApi.Tests/Architecture/ReadProbe/Program.cs.txt) through a project reference to the generated module. The test also copies the repository xUnit project settings into scratch, keeping only the test SDK, xUnit, its adapter and the generated module reference. It checks one file per invocation and all four named passing results in the TRX report.
 
 The harness checks missing command test arguments, invalid names and refusal to overwrite the existing file. For each negative control it changes one generated handler in scratch to return its typed result, reruns the sample test project without restoring packages and restores the source. Separate TRX reports must show only the corresponding Fact failing for `GetStockDetails` and `AdjustStock` respectively because no `RequestAccessDeniedException` was thrown. A build error or missing test cannot satisfy this check. The harness removes its temporary tree afterwards.
 
@@ -87,7 +102,9 @@ For one active human in one tenant, dispatch both guarded queries with only the 
 
 For the additional `GetStockDetails` cases, a temporary catalog must contain the expected key and no machine permissions. Inactive membership with a stale grant, a token claim alone, a substituted permission and a revoked grant must all stop before the handler. Only an active human with the exact current grant reaches handler denial. A machine principal must stop before the membership lookup even when the test provider would return the grant.
 
-A returned response always fails the test. The probe distinguishes identical access exceptions by checking for the compiled handler type in the exception stack. For commands the probe alone registers an empty input validator and `AddInputValidation`. With a null input, inactive membership must cause access denial before validation. Active membership must cause a validation error before handler execution. With a present input, the table above applies.
+A returned response always fails the test. The probe distinguishes identical access exceptions by checking for the compiled handler type in the exception stack. For commands the probe alone registers an empty input validator and `AddInputValidation`. For the default command with a null input, inactive membership must cause access denial before validation. Active membership must cause a validation error before handler execution. With a present input, the table above applies.
+
+For `RecordStock` the probe checks the compiled handler signature and a temporary catalog containing `stockitems2.recordstock` with API keys disabled. With null input, inactive membership, a claim alone, a substituted read grant and revocation on the same principal must each yield access denial before validation. A machine stops before membership lookup. An active human with the exact current grant gets a validation error for null input and reaches handler denial with a present input. After revocation even a present input stops before the handler. The probe uses synthetic access responses and registers validators only in its temporary host.
 
 Before implementing a business read, document the eligible actor types, required operation permission and record visibility. Verify current membership and permission before any data read. Apply tenant and record restrictions in the source query before projection or counting. Test the allowed result, cross-tenant denial and revocation with the same identity through the scoped bus and authoritative access provider.
 
