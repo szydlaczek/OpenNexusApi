@@ -21,7 +21,8 @@ public sealed class ModuleTemplateTests
             // Mirror only build settings and the required Platform projects. Never reference the host.
             foreach (var file in new[] { "global.json", "Directory.Build.props", "Directory.Packages.props" })
                 File.Copy(Path.Combine(api.FullName, file), Path.Combine(root, file));
-            foreach (var project in new[] { "OpenNexus.Platform.Core", "OpenNexus.Platform.Domain", "OpenNexus.Platform.Application" })
+            foreach (var project in new[] { "OpenNexus.Platform.Core", "OpenNexus.Platform.Domain", "OpenNexus.Platform.Application",
+                         "OpenNexus.Platform.Persistence" })
             foreach (var file in Directory.EnumerateFiles(Path.Combine(api.FullName, "src", "Platform", project), "*", SearchOption.AllDirectories))
             {
                 var relative = Path.GetRelativePath(api.FullName, file);
@@ -64,9 +65,11 @@ public sealed class ModuleTemplateTests
     {
         await Dotnet(root, "new", "install", Path.Combine(api, "templates", "crm-read"),
             Path.Combine(api, "templates", "crm-command"), Path.Combine(api, "templates", "crm-metadata"),
-            Path.Combine(api, "templates", "crm-read-test"), Path.Combine(api, "templates", "crm-command-test"));
+            Path.Combine(api, "templates", "crm-read-test"), Path.Combine(api, "templates", "crm-command-test"),
+            Path.Combine(api, "templates", "crm-dbcontext"));
         await Dotnet(root, "reference", "add", "src/Platform/OpenNexus.Platform.Application/OpenNexus.Platform.Application.csproj",
-            "--project", projectFile);
+            "src/Platform/OpenNexus.Platform.Persistence/OpenNexus.Platform.Persistence.csproj", "--project", projectFile);
+        await GenerateContext(root, module);
 
         await GenerateItems(root, module, "crm-read", ["GetStockSummary"], "Query");
         await GenerateItems(root, module, "crm-read", ["GetStockDetails", "ListStockBins"], "Query", "--guarded");
@@ -97,6 +100,24 @@ public sealed class ModuleTemplateTests
         Assert.Empty(catalog.ApiKeyPermissions);
 
         await VerifyDenialTests(api, root, projectFile);
+    }
+
+    private static async Task GenerateContext(string root, string module)
+    {
+        var output = Path.Combine(module, "Persistence");
+        const string template = "crm-dbcontext";
+        await RunDotnet(root, 102, "new", template, "-o", output);
+        foreach (var invalid in new[] { "9Bad", "Bad.Name", "NUL", "Customers", "Audit", "MESSAGING", "Wolverine", "Public", new string('A', 49) })
+            await Dotnet(root, "new", template, "--module", invalid, "-o", output);
+        Assert.False(Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any());
+
+        string[] generate = ["new", template, "--module", "StockItems2", "-o", output];
+        await Dotnet(root, generate);
+        var file = Assert.Single(Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories));
+        Assert.Equal(Path.Combine(output, "StockItems2DbContext.cs"), file);
+        var original = await File.ReadAllBytesAsync(file);
+        await RunDotnet(root, 73, generate);
+        Assert.Equal(original, await File.ReadAllBytesAsync(file));
     }
 
     private static async Task VerifyDenialTests(string api, string root, string moduleProject)

@@ -9,6 +9,18 @@
 - The implementation references Platform.Core and its own Domain, excludes `Domain/**/*.cs` and provides a public parameterless [IModule](../src/Platform/OpenNexus.Platform.Core/Modules/IModule.cs) with a lowercase ID and empty registration methods. Domain starts empty and references only Platform.Domain. No example aggregate or data access is implied.
 - There are no post-actions, host or solution edits, routes, permissions, feature handlers, persistence, migrations or generated tests. [Discovery](../src/Platform/OpenNexus.Platform.Core/Modules/ModuleExtensions.cs) requires a separate reviewed integration step. Keep the generated assembly outside host output.
 
+## Tenant DbContext starter
+
+Install [crm-dbcontext](../templates/crm-dbcontext/.template.config/template.json) separately. Use the exact module name in a fresh `Persistence` directory. In addition to the module naming rules, this starter rejects `audit`, `messaging`, `wolverine` and `public` regardless of case. Check the lowercase schema against the target inventory before integration. The template cannot detect other collisions.
+
+Only `StockItems2DbContext.cs` is emitted for `--module StockItems2`. The implementation project needs an explicit [Platform.Persistence](../src/Platform/OpenNexus.Platform.Persistence/OpenNexus.Platform.Persistence.csproj) reference. The [manual example](#manual-generation) adds it only in scratch. The template adds no project reference, entity, module table, migration, registration or provider settings.
+
+Like [Customers](../src/Modules/Customers/Persistence/CustomersDbContext.cs), the context forwards typed options, tenant and audit actor to [TenantDbContext](../src/Platform/OpenNexus.Platform.Persistence/TenantDbContext.cs), calls the base model configuration and sets the default schema to `stockitems2`. The base guards tracked tenant writes and prepares audit and Outbox records during `SaveChanges`. It does **not** add tenant read filters or authorize operations. Raw SQL and bulk writes bypass these tracked-write safeguards.
+
+Before adding data, review each tenant mapping against [Contacts](../src/Modules/Contacts/Persistence/ContactsDbContext.cs). Require `TenantId == CurrentTenantId` filtering, nonempty tenant checks, tenant-qualified alternate and foreign keys, and concurrency checks on tenant and version. Enforce current operation and record access in a trusted scope. Test cross-tenant reads and writes including detached updates.
+
+The default schema alone does not select migration history. In a future reviewed integration follow [ContactsModule](../src/Modules/Contacts/ContactsModule.cs) and use `options.UseNpgsql(connectionString, pg => pg.MigrationsHistoryTable("__EFMigrationsHistory", "stockitems2"))` with the same schema at design time and runtime. Apply [Operations](../src/Platform/OpenNexus.Platform.Persistence/Operations/OperationsDbContext.cs) first. It owns the shared audit and messaging tables.
+
 ## Entity metadata starter
 
 The optional [crm-metadata template](../templates/crm-metadata/.template.config/template.json) emits one static factory in the module namespace. Pass the exact module name and a singular entity name using the naming rules above. The lowercase identifier joins the two names with a dot. Check for collisions before integration. The initial label is the entity name.
@@ -77,6 +89,8 @@ The generated Fact checks the human permission request type and the same direct 
 
 From `api`, run the architecture suite with `dotnet test tests/OpenNexusApi.Tests -c Release --filter FullyQualifiedName~Architecture`. The [template test](../tests/OpenNexusApi.Tests/Architecture/ModuleTemplateTests.cs) uses a temporary CLI home and source tree, rejects invalid names by checking output, verifies project boundaries, builds the sample and checks the compiled module type and ID. It generates both read variants, both command variants and both metadata factories in the same module and checks the source tree for unintended writes after each step. It checks the compiled handler signatures and verifies direct denial for the default query and command. The second build runs the [isolated Wolverine probe](../tests/OpenNexusApi.Tests/Architecture/ReadProbe/Program.cs.txt) through a project reference to the generated module. The test also copies the repository xUnit project settings into scratch, keeping only the test SDK, xUnit, its adapter and the generated module reference. It checks one file per invocation and all four named passing results in the TRX report.
 
+The same probe inspects the generated context through Npgsql offline. It checks the EF design-time default schema and exactly three relational tables (`audit.entries`, `messaging.outbox` and `messaging.receipts`), all excluded from module migrations. It checks the provider's history creation SQL using the sample module ID. No database connection, schema change or live isolation test is involved.
+
 The harness checks missing command test arguments, invalid names and refusal to overwrite the existing file. For each negative control it changes one generated handler in scratch to return its typed result, reruns the sample test project without restoring packages and restores the source. Separate TRX reports must show only the corresponding Fact failing for `GetStockDetails` and `AdjustStock` respectively because no `RequestAccessDeniedException` was thrown. A build error or missing test cannot satisfy this check. The harness removes its temporary tree afterwards.
 
 The probe pairs the generated `StockItemMetadata` and `StockBinMetadata` factories with the guarded reads `GetStockDetails` and `ListStockBins`, respectively. One temporary registry must resolve `stockitems2.stockitem` and `stockitems2.stockbin` with the expected module, labels and distinct read keys, without fields or operations. A catalog containing only one key must accept its descriptor alone and reject the pair in either missing-key case. The generated module must add no services or routes.
@@ -120,9 +134,10 @@ To inspect a sample manually, run these Bash commands from `api` after checkout.
   export HOME="$scratch" DOTNET_CLI_HOME="$scratch" NUGET_PACKAGES="$scratch/packages"
   git archive HEAD global.json Directory.Build.props Directory.Packages.props \
     src/Platform/OpenNexus.Platform.Core src/Platform/OpenNexus.Platform.Domain \
-    src/Platform/OpenNexus.Platform.Application | tar -x -C "$scratch"
+    src/Platform/OpenNexus.Platform.Application src/Platform/OpenNexus.Platform.Persistence | tar -x -C "$scratch"
   dotnet new install "$PWD/templates/crm-module" "$PWD/templates/crm-metadata"
   dotnet new install "$PWD/templates/crm-read" "$PWD/templates/crm-command"
+  dotnet new install "$PWD/templates/crm-dbcontext"
   cd "$scratch"
   out=src/Modules/StockItems2
   test ! -e "$out"
@@ -136,6 +151,10 @@ To inspect a sample manually, run these Bash commands from `api` after checkout.
   dotnet build "$project" -c Release
 
   dotnet reference add src/Platform/OpenNexus.Platform.Application/OpenNexus.Platform.Application.csproj --project "$project"
+  dotnet reference add src/Platform/OpenNexus.Platform.Persistence/OpenNexus.Platform.Persistence.csproj --project "$project"
+  test ! -e "$out/Persistence"
+  dotnet new crm-dbcontext --module StockItems2 -o "$out/Persistence"
+  test -f "$out/Persistence/StockItems2DbContext.cs"
   feature="$out/Features/GetStockSummary"
   test ! -e "$feature"
   dotnet new crm-read --module StockItems2 -n GetStockSummary -o "$feature"
@@ -152,4 +171,4 @@ To inspect a sample manually, run these Bash commands from `api` after checkout.
 )
 ```
 
-Authorization, metadata registration, persistence and further test generation remain separate GEN-01 work. Broader consistency checks across generated artifacts remain with GEN-02.
+Authorization, metadata registration, entity mappings, migrations and further test generation remain separate GEN-01 work. Broader consistency checks across generated artifacts remain with GEN-02.

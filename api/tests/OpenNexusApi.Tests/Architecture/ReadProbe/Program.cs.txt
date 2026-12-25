@@ -3,6 +3,10 @@ using System.Security.Claims;
 using FluentValidation;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using OpenNexus.Modules.StockItems2;
@@ -11,6 +15,7 @@ using OpenNexus.Modules.StockItems2.Features.GetStockDetails;
 using OpenNexus.Modules.StockItems2.Features.GetStockSummary;
 using OpenNexus.Modules.StockItems2.Features.ListStockBins;
 using OpenNexus.Modules.StockItems2.Features.RecordStock;
+using OpenNexus.Modules.StockItems2.Persistence;
 using OpenNexus.Platform.Application;
 using OpenNexus.Platform.Core.Metadata;
 using OpenNexus.Platform.Core.MultiTenancy;
@@ -28,6 +33,24 @@ await using (var app = builder.Build())
     module.MapEndpoints(app);
     if (((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).Any())
         throw new InvalidOperationException("Unexpected generated endpoint.");
+}
+
+// Inspect the generated context offline using Npgsql without a connection string.
+var optionsBuilder = new DbContextOptionsBuilder<StockItems2DbContext>()
+    .UseNpgsql(pg => pg.MigrationsHistoryTable("__EFMigrationsHistory", module.Id));
+using (var db = new StockItems2DbContext(optionsBuilder.Options, new AccessProbe(Guid.NewGuid(), true), actor: null))
+{
+    var model = db.GetService<IDesignTimeModel>().Model;
+    var tables = model.GetRelationalModel().Tables.ToArray();
+    string[] expected = ["audit.entries", "messaging.outbox", "messaging.receipts"];
+    if (model.GetDefaultSchema() != "stockitems2" ||
+        !tables.Select(t => $"{t.Schema}.{t.Name}").Order().SequenceEqual(expected) ||
+        tables.Any(t => !t.IsExcludedFromMigrations))
+        throw new InvalidOperationException("Unexpected module schema or shared table ownership.");
+
+    var history = db.GetService<IHistoryRepository>().GetCreateScript();
+    if (!history.Contains("stockitems2.\"__EFMigrationsHistory\"", StringComparison.Ordinal))
+        throw new InvalidOperationException("Unexpected history table schema.");
 }
 
 // Pair the generated declarations only in the isolated registry.

@@ -1,0 +1,45 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "OpenNexus",
+  "identity": "OpenNexus.Templates.DbContext.v1",
+  "name": "OpenNexus tenant DbContext starter",
+  "shortName": "crm-dbcontext",
+  "description": "Generate one empty context for an isolated module referencing Platform.Persistence.",
+  "tags": {
+    "language": "C#",
+    "type": "item"
+  },
+  "preferNameDirectory": false,
+  "symbols": {
+    "module": {
+      "type": "parameter",
+      "datatype": "text",
+      "isRequired": true,
+      "replaces": "__MODULE__",
+      "description": "Name of the isolated crm-module project area.",
+      "fileRename": "__MODULE__"
+    },
+    "ModuleId": {
+      "type": "generated",
+      "generator": "casing",
+      "parameters": {
+        "source": "module",
+        "toLower": true
+      },
+      "replaces": "__MODULEID__"
+    },
+    "ValidModule": {
+      "type": "generated",
+      "generator": "regexMatch",
+      "parameters": {
+        "source": "module",
+        "pattern": "\\A(?!(?i:activities|contacts|customers|directory|integrations|metadata|sales|audit|messaging|wolverine|public|con|prn|aux|nul|com[0-9]|lpt[0-9])\\z)[A-Z][A-Za-z0-9]{0,47}\\z"
+      }
+    }
+  },
+  "sources": [
+    {
+      "condition": "ValidModule"
+    }
+  ]
+}
