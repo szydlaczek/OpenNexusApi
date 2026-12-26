@@ -9,6 +9,8 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using OpenNexus.Modules.StockLedger.Domain;
+using OpenNexus.Modules.StockLedger.Persistence;
 using OpenNexus.Modules.StockItems2;
 using OpenNexus.Modules.StockItems2.Features.AdjustStock;
 using OpenNexus.Modules.StockItems2.Features.GetStockDetails;
@@ -51,6 +53,35 @@ using (var db = new StockItems2DbContext(optionsBuilder.Options, new AccessProbe
     var history = db.GetService<IHistoryRepository>().GetCreateScript();
     if (!history.Contains("stockitems2.\"__EFMigrationsHistory\"", StringComparison.Ordinal))
         throw new InvalidOperationException("Unexpected history table schema.");
+}
+
+var mappedOptions = new DbContextOptionsBuilder<StockLedgerDbContext>()
+    .UseNpgsql(pg => pg.MigrationsHistoryTable("__EFMigrationsHistory", "stockledger")).Options;
+IModel? cached = null;
+foreach (var tenant in new[] { Guid.NewGuid(), Guid.NewGuid() })
+{
+    using var db = new StockLedgerDbContext(mappedOptions, new AccessProbe(tenant, true));
+    cached ??= db.Model;
+    var sql = db.Set<StockItem>().ToQueryString();
+    if (!ReferenceEquals(cached, db.Model) ||
+        !sql.Contains($"@ef_filter__CurrentTenantId='{tenant}'", StringComparison.Ordinal) ||
+        !sql.Contains("\"TenantId\" = @ef_filter__CurrentTenantId", StringComparison.Ordinal))
+        throw new InvalidOperationException("Expected the current context tenant in the shared model query.");
+
+    var model = db.GetService<IDesignTimeModel>().Model;
+    var entity = model.FindEntityType(typeof(StockItem))!;
+    var check = entity.GetCheckConstraints().Single();
+    var tables = model.GetRelationalModel().Tables;
+    if (model.GetDefaultSchema() != "stockledger" || entity.GetSchema() != "stockledger" ||
+        entity.GetTableName() != "stock_items" || entity.FindPrimaryKey()!.Properties.Single().Name != "Id" ||
+        !entity.GetKeys().Any(k => k.Properties.Select(p => p.Name).SequenceEqual(["TenantId", "Id"])) ||
+        !entity.FindProperty("TenantId")!.IsConcurrencyToken || !entity.FindProperty("Version")!.IsConcurrencyToken ||
+        check.Name != "CK_stock_items_tenant_nonempty" || check.Sql != "\"TenantId\" <> '00000000-0000-0000-0000-000000000000'::uuid" ||
+        tables.Single(t => !t.IsExcludedFromMigrations).Name != "stock_items" ||
+        !tables.Where(t => t.IsExcludedFromMigrations).Select(t => $"{t.Schema}.{t.Name}").Order()
+            .SequenceEqual(["audit.entries", "messaging.outbox", "messaging.receipts"]) ||
+        !db.GetService<IHistoryRepository>().GetCreateScript().Contains("stockledger.\"__EFMigrationsHistory\"", StringComparison.Ordinal))
+        throw new InvalidOperationException("Unexpected tenant entity mapping or migration ownership.");
 }
 
 // Pair the generated declarations only in the isolated registry.

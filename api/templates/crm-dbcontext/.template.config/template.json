@@ -4,7 +4,7 @@
   "identity": "OpenNexus.Templates.DbContext.v1",
   "name": "OpenNexus tenant DbContext starter",
   "shortName": "crm-dbcontext",
-  "description": "Generate one empty context for an isolated module referencing Platform.Persistence.",
+  "description": "Generate a tenant context. Supply both --entity and --table to map one existing domain type.",
   "tags": {
     "language": "C#",
     "type": "item"
@@ -35,11 +35,17 @@
         "source": "module",
         "pattern": "\\A(?!(?i:activities|contacts|customers|directory|integrations|metadata|sales|audit|messaging|wolverine|public|con|prn|aux|nul|com[0-9]|lpt[0-9])\\z)[A-Z][A-Za-z0-9]{0,47}\\z"
       }
-    }
+    },
+    "entity": {"type": "parameter", "datatype": "text", "defaultValue": "", "replaces": "__ENTITY__", "description": "Existing TenantEntity type in the module Domain namespace."},
+    "ValidEntity": {"type": "generated", "generator": "regexMatch", "parameters": {"source": "entity", "pattern": "\\A(?!(?i:activities|contacts|customers|directory|integrations|metadata|sales|con|prn|aux|nul|com[0-9]|lpt[0-9]|tenantentity|dbcontext|domain|persistence)\\z)[A-Z][A-Za-z0-9]{0,47}\\z"}},
+    "EmptyEntity": {"type": "generated", "generator": "regexMatch", "parameters": {"source": "entity", "pattern": "\\A\\z"}},
+    "table": {"type": "parameter", "datatype": "text", "defaultValue": "", "replaces": "__TABLE__", "description": "Lowercase table name, at most 40 characters."},
+    "ValidTable": {"type": "generated", "generator": "regexMatch", "parameters": {"source": "table", "pattern": "\\A(?!(?:con|prn|aux|nul|com[0-9]|lpt[0-9]|entries|outbox|receipts|efmigrationshistory|pg_.*)\\z)[a-z][a-z0-9_]{0,39}\\z"}},
+    "EmptyTable": {"type": "generated", "generator": "regexMatch", "parameters": {"source": "table", "pattern": "\\A\\z"}}
   },
   "sources": [
     {
-      "condition": "ValidModule"
+      "condition": "(ValidModule && ((EmptyEntity && EmptyTable) || (ValidEntity && ValidTable)))"
     }
   ]
 }
