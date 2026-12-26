@@ -118,6 +118,32 @@ public sealed class ModuleTemplateTests
         var original = await File.ReadAllBytesAsync(file);
         await RunDotnet(root, 73, generate);
         Assert.Equal(original, await File.ReadAllBytesAsync(file));
+
+        // A second namespace keeps the empty-context checks intact in the same build.
+        var mapped = Path.Combine(output, "Mapped");
+        string[] args = ["new", template, "--module", "StockLedger", "-o", mapped];
+        await Dotnet(root, [.. args, "--entity", "StockItem"]);
+        await Dotnet(root, [.. args, "--table", "stock_items"]);
+        foreach (var (entity, table) in new[] { ("Bad.Name", "stock_items"), ("NUL", "stock_items"),
+            ("StockItem", "other.table"), ("StockItem", "outbox"), ("StockItem", new string('a', 41)) })
+            await Dotnet(root, [.. args, "--entity", entity, "--table", table]);
+        Assert.False(Directory.Exists(mapped) && Directory.EnumerateFileSystemEntries(mapped).Any());
+
+        await File.WriteAllTextAsync(Path.Combine(module, "Domain", "StockItem.cs"), """
+            namespace OpenNexus.Modules.StockLedger.Domain;
+            public sealed class StockItem : OpenNexus.Platform.Domain.TenantEntity
+            {
+                public long Version { get; private set; }
+            }
+            """);
+        string[] mapping = [.. args, "--entity", "StockItem", "--table", "stock_items"];
+        await Dotnet(root, mapping);
+        var context = Assert.Single(Directory.EnumerateFiles(mapped, "*", SearchOption.AllDirectories));
+        Assert.Equal(Path.Combine(mapped, "StockLedgerDbContext.cs"), context);
+        var bytes = await File.ReadAllBytesAsync(context);
+        await RunDotnet(root, 73, [.. args, "--entity", "StockItem", "--table", "other_items"]);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(context));
+        Assert.Equal(original, await File.ReadAllBytesAsync(file));
     }
 
     private static async Task VerifyDenialTests(string api, string root, string moduleProject)
