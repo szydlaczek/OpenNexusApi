@@ -1,0 +1,85 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+using Npgsql;
+using OpenNexus.Modules.StockLedger.Domain;
+using OpenNexus.Modules.StockLedger.Persistence;
+using OpenNexus.Platform.Core.MultiTenancy;
+using OpenNexus.Platform.Persistence.Operations;
+
+var connection = new NpgsqlConnectionStringBuilder
+{
+    Host = Path.GetFullPath("data"), Database = "postgres", Username = "postgres", Port = 5432
+}.ConnectionString;
+await using var ops = new OperationsDbContext(new DbContextOptionsBuilder<OperationsDbContext>()
+    .UseNpgsql(connection, pg => pg.MigrationsHistoryTable("__EFMigrationsHistory", "messaging")).Options);
+await using var db = new NpgsqlConnection(connection);
+await db.OpenAsync();
+if (db.PostgreSqlVersion != new Version(17, 12))
+    throw new InvalidOperationException($"Expected PostgreSQL 17.12, got {db.PostgreSqlVersion}.");
+await ops.Database.MigrateAsync();
+await using var ledger = new LedgerFactory().CreateDbContext([]);
+ledger.Database.SetConnectionString(connection);
+var migration = ledger.Database.GetMigrations().Single();
+var sql = await File.ReadAllTextAsync("ledger.sql");
+if (!sql.Contains("CREATE TABLE stockledger.stock_items") || !sql.Contains("stockledger.\"__EFMigrationsHistory\"") ||
+    sql.Contains("messaging") || sql.Contains("audit"))
+    throw new InvalidOperationException("Unexpected migration SQL.");
+
+async Task<string> Snapshot(string query)
+{
+    await using var command = new NpgsqlCommand(query, db);
+    return (string)(await command.ExecuteScalarAsync())!;
+}
+const string operations = """
+    SELECT json_agg(h ORDER BY "MigrationId")::text FROM messaging."__EFMigrationsHistory" h
+    """;
+var original = await Snapshot(operations);
+if (string.IsNullOrEmpty(original) || !(await ops.Database.GetAppliedMigrationsAsync()).SequenceEqual(ops.Database.GetMigrations()) ||
+    (await ledger.Database.GetAppliedMigrationsAsync()).Any())
+    throw new InvalidOperationException("Expected only Operations migrations.");
+
+var id = Guid.Parse("10000000-0000-0000-0000-000000000017");
+string? beforeReplay = null;
+for (var pass = 1; pass <= 2; pass++)
+{
+    await using var script = new NpgsqlCommand(sql, db);
+    await script.ExecuteNonQueryAsync();
+    if (pass == 1)
+    {
+        ledger.Add(new StockItem(Scope.Tenant, id));
+        await ledger.SaveChangesAsync();
+    }
+
+    var tables = await Snapshot("""
+        SELECT string_agg(schemaname || '.' || tablename, ',' ORDER BY schemaname, tablename COLLATE "C")
+        FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
+        """);
+    var state = await Snapshot("""
+        SELECT json_agg(json_build_array(i, h))::text
+        FROM stockledger.stock_items i CROSS JOIN stockledger."__EFMigrationsHistory" h
+        """);
+    beforeReplay ??= state;
+    var row = await ledger.Set<StockItem>().AsNoTracking().SingleAsync();
+    const string expectedTables = "audit.entries,messaging.__EFMigrationsHistory,messaging.outbox," +
+        "messaging.receipts,stockledger.__EFMigrationsHistory,stockledger.stock_items";
+    if (state != beforeReplay || tables != expectedTables ||
+        (await ledger.Database.GetAppliedMigrationsAsync()).Single() != migration || await Snapshot(operations) != original ||
+        row.Id != id || row.TenantId != Scope.Tenant || row.Version != 17 ||
+        await ops.Audit.CountAsync() != 1 || await ops.Outbox.CountAsync() != 1)
+        throw new InvalidOperationException($"Unexpected state on pass {pass}.");
+    Console.WriteLine($"Pass {pass}: {migration}, {tables}, stock item {id} version {row.Version}");
+}
+
+sealed class Scope : ITenantContext
+{
+    public static readonly Guid Tenant = Guid.Parse("20000000-0000-0000-0000-000000000017");
+    public Guid? TenantId => Tenant;
+}
+
+public sealed class LedgerFactory : IDesignTimeDbContextFactory<StockLedgerDbContext>
+{
+    public StockLedgerDbContext CreateDbContext(string[] args) => new(
+        new DbContextOptionsBuilder<StockLedgerDbContext>()
+            .UseNpgsql(pg => pg.MigrationsHistoryTable("__EFMigrationsHistory", "stockledger")).Options,
+        new Scope());
+}

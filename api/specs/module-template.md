@@ -109,6 +109,16 @@ The harness checks missing command test arguments, invalid names and refusal to 
 
 The probe pairs the generated `StockItemMetadata` and `StockBinMetadata` factories with the guarded reads `GetStockDetails` and `ListStockBins`, respectively. One temporary registry must resolve `stockitems2.stockitem` and `stockitems2.stockbin` with the expected module, labels and distinct read keys, without fields or operations. A catalog containing only one key must accept its descriptor alone and reject the pair in either missing-key case. The generated module must add no services or routes.
 
+### StockLedger migration rehearsal
+
+From `api` on Linux, run `bash tests/StockLedgerMigration/verify.sh` as a non-root user. Use Bash, Git, tar, the pinned SDK, NuGet restore access and PostgreSQL 17.12 server tools (`initdb`, `pg_ctl`, `postgres`) on PATH. Use a short absolute `TMPDIR` with room for builds and the cluster. The [script](../tests/StockLedgerMigration/verify.sh) takes no arguments. It starts a fresh server with only a private Unix socket and stops it before removing scratch on exit. This optional check is separate from the offline architecture suite.
+
+The script copies templates, build settings, the tool manifest and Platform projects from Git HEAD. It generates `StockLedger` with one scratch-only `StockItem`. The [temporary startup project](../tests/StockLedgerMigration/Program.cs.txt) shares a factory between design time and execution. It selects `stockledger.__EFMigrationsHistory` independently of the model default schema. The module is the EF target. The API host is absent.
+
+The Release build brackets `dotnet ef migrations add InitialStockLedger` so EF can load both the original context and the compiled migration. The script generates idempotent SQL and checks for pending model changes. It applies the real Operations migrations first with history in `messaging`, then executes the module SQL twice. After the first pass it inserts one synthetic tenant row through EF. Both passes must preserve the exact table inventory, both histories, the full row at version 17 and one audit and Outbox entry each. The module owns only `stockledger.stock_items` and its history.
+
+Verified on PostgreSQL 17.12 with SDK 10.0.115 and EF CLI 10.0.15. This covers a first migration and replay on a clean database. Upgrades of existing installations, rollback and business authorization remain untested.
+
 ### GEN-02 guarded query consistency
 
 One sample build includes two `crm-read --guarded` operations, `GetStockDetails` and `ListStockBins`. The architecture test checks each file path, namespace, query and response type, and the exact `Handle(query, CancellationToken)` signature returning `ValueTask<TResponse>`. Both permission definitions and access declarations must match their respective keys, `stockitems2.getstockdetails` and `stockitems2.liststockbins`. One temporary catalog must accept both distinct keys with no API-key eligibility. Both queries run through the scoped bus in the same generated module.
