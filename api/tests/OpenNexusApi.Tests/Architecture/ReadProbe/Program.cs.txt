@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using OpenNexus.Modules.StockLedger.Domain;
@@ -19,6 +20,8 @@ using OpenNexus.Modules.StockItems2.Features.ListStockBins;
 using OpenNexus.Modules.StockItems2.Features.RecordStock;
 using OpenNexus.Modules.StockItems2.Persistence;
 using OpenNexus.Platform.Application;
+using OpenNexus.Platform.Core.Events;
+using OpenNexus.Platform.Core.Modules;
 using OpenNexus.Platform.Core.Metadata;
 using OpenNexus.Platform.Core.MultiTenancy;
 using OpenNexus.Platform.Core.Security;
@@ -55,12 +58,42 @@ using (var db = new StockItems2DbContext(optionsBuilder.Options, new AccessProbe
         throw new InvalidOperationException("Unexpected history table schema.");
 }
 
-var mappedOptions = new DbContextOptionsBuilder<StockLedgerDbContext>()
-    .UseNpgsql(pg => pg.MigrationsHistoryTable("__EFMigrationsHistory", "stockledger")).Options;
-IModel? cached = null;
-foreach (var tenant in new[] { Guid.NewGuid(), Guid.NewGuid() })
+// Only the scratch StockLedger module calls the generated helper.
+foreach (var value in new string?[] { null, "   " })
 {
-    using var db = new StockLedgerDbContext(mappedOptions, new AccessProbe(tenant, true));
+    var invalid = new ConfigurationManager();
+    if (value != null) invalid["ConnectionStrings:Postgres"] = value;
+    var rejected = new ServiceCollection();
+    try
+    {
+        rejected.AddModules(invalid);
+        throw new InvalidOperationException("Accepted missing Postgres configuration.");
+    }
+    catch (InvalidOperationException error) when (error.Message == "Configure ConnectionStrings:Postgres." && rejected.Count == 0) { }
+}
+
+const string connection = "Host=offline.invalid;Database=sample";
+var config = new ConfigurationManager { ["ConnectionStrings:Postgres"] = connection };
+var services = new ServiceCollection().AddModules(config);
+if (services.Any(d => d.ServiceType == typeof(ITenantContext) || d.ServiceType == typeof(IAuditActor)) ||
+    services.Single(d => d.ServiceType == typeof(StockLedgerDbContext)).Lifetime != ServiceLifetime.Scoped ||
+    services.Single(d => d.ServiceType == typeof(DbContextOptions<StockLedgerDbContext>)).Lifetime != ServiceLifetime.Scoped)
+    throw new InvalidOperationException("Unexpected persistence registrations.");
+
+services.AddScoped<ITenantContext>(_ => new AccessProbe(Guid.NewGuid(), true));
+using var provider = services.BuildServiceProvider(validateScopes: true);
+IModel? cached = null;
+Guid? previous = null;
+for (var index = 0; index < 2; index++)
+{
+    using var scope = provider.CreateScope();
+    var tenant = scope.ServiceProvider.GetRequiredService<ITenantContext>().RequiredTenantId;
+    var db = scope.ServiceProvider.GetRequiredService<StockLedgerDbContext>();
+    if (tenant == previous || !ReferenceEquals(db, scope.ServiceProvider.GetRequiredService<StockLedgerDbContext>()) ||
+        !db.Database.IsNpgsql() || db.Database.GetConnectionString() != connection ||
+        db.Database.GetDbConnection().State != System.Data.ConnectionState.Closed)
+        throw new InvalidOperationException("Unexpected scoped provider or context.");
+    previous = tenant;
     cached ??= db.Model;
     var sql = db.Set<StockItem>().ToQueryString();
     if (!ReferenceEquals(cached, db.Model) ||

@@ -33,6 +33,20 @@ Expect only `Persistence/StockLedgerDbContext.cs`. Omitting both options keeps t
 
 The mapping uses `Set<StockItem>()`, table `stockledger.stock_items`, primary key `Id`, alternate key `(TenantId, Id)`, a nonempty tenant constraint and concurrency tokens on `TenantId` and `Version`. The filter reads `CurrentTenantId` from each context instance. Configure version initialization and advancement in the domain. Review fields, relationships, tenant-qualified foreign keys, indexes, operation and record permissions, registration and migrations separately. A tenant predicate alone cannot authorize a caller.
 
+### Explicit DbContext registration
+
+Install [crm-dbcontext-registration](../templates/crm-dbcontext-registration/.template.config/template.json) separately with `dotnet new install "$PWD/templates/crm-dbcontext-registration"` from `api` in the isolated CLI home. From the scratch module directory containing `Persistence/StockLedgerDbContext.cs` run
+
+```bash
+dotnet new crm-dbcontext-registration --module StockLedger -o Persistence
+```
+
+Use the exact existing module name and the same naming and schema exclusions as `crm-dbcontext`. Check that `StockLedgerPersistenceExtensions.cs` is the only new file. The template cannot verify the context exists. Never force an overwrite. It leaves `IModule`, project references and discovery unchanged.
+
+After separate review, import `OpenNexus.Modules.StockLedger.Persistence` and call `services.AddStockLedgerPersistence(configuration)` once inside that module's `RegisterServices`. As in [Contacts](../src/Modules/Contacts/ContactsModule.cs), the helper registers the scoped context and options with Npgsql and history `stockledger.__EFMigrationsHistory`. Missing or blank `ConnectionStrings:Postgres` fails before registration with a fixed message. The helper supplies no connection defaults, tenant or audit services. The host must provide the trusted scope and audit actor. Registration does not open a connection, apply migrations or add permissions, routes or health checks.
+
+The offline probe calls [AddModules](../src/Platform/OpenNexus.Platform.Core/Modules/ModuleExtensions.cs) with a scratch-only `IModule` that explicitly uses the helper. The generated module stays empty. The probe checks configuration failures, scoped lifetimes, the configured provider with a closed connection, history SQL and distinct tenant parameters across two scopes sharing one EF model. This checks registration only. Database access and real host integration remain separate.
+
 ## Entity metadata starter
 
 The optional [crm-metadata template](../templates/crm-metadata/.template.config/template.json) emits one static factory in the module namespace. Pass the exact module name and a singular entity name using the naming rules above. The lowercase identifier joins the two names with a dot. Check for collisions before integration. The initial label is the entity name.
