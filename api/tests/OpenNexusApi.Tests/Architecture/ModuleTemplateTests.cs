@@ -66,7 +66,7 @@ public sealed class ModuleTemplateTests
         await Dotnet(root, "new", "install", Path.Combine(api, "templates", "crm-read"),
             Path.Combine(api, "templates", "crm-command"), Path.Combine(api, "templates", "crm-metadata"),
             Path.Combine(api, "templates", "crm-read-test"), Path.Combine(api, "templates", "crm-command-test"),
-            Path.Combine(api, "templates", "crm-dbcontext"));
+            Path.Combine(api, "templates", "crm-dbcontext"), Path.Combine(api, "templates", "crm-dbcontext-registration"));
         await Dotnet(root, "reference", "add", "src/Platform/OpenNexus.Platform.Application/OpenNexus.Platform.Application.csproj",
             "src/Platform/OpenNexus.Platform.Persistence/OpenNexus.Platform.Persistence.csproj", "--project", projectFile);
         await GenerateContext(root, module);
@@ -106,10 +106,14 @@ public sealed class ModuleTemplateTests
     {
         var output = Path.Combine(module, "Persistence");
         const string template = "crm-dbcontext";
-        await RunDotnet(root, 102, "new", template, "-o", output);
-        foreach (var invalid in new[] { "9Bad", "Bad.Name", "NUL", "Customers", "Audit", "MESSAGING", "Wolverine", "Public", new string('A', 49) })
-            await Dotnet(root, "new", template, "--module", invalid, "-o", output);
-        Assert.False(Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any());
+        const string registration = "crm-dbcontext-registration";
+        foreach (var item in new[] { template, registration })
+        {
+            await RunDotnet(root, 102, "new", item, "-o", output);
+            foreach (var invalid in new[] { "9Bad", "Bad.Name", "NUL", "Customers", "Audit", "MESSAGING", "Wolverine", "Public", new string('A', 49) })
+                await Dotnet(root, "new", item, "--module", invalid, "-o", output);
+            Assert.False(Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any());
+        }
 
         string[] generate = ["new", template, "--module", "StockItems2", "-o", output];
         await Dotnet(root, generate);
@@ -142,6 +146,33 @@ public sealed class ModuleTemplateTests
         Assert.Equal(Path.Combine(mapped, "StockLedgerDbContext.cs"), context);
         var bytes = await File.ReadAllBytesAsync(context);
         await RunDotnet(root, 73, [.. args, "--entity", "StockItem", "--table", "other_items"]);
+
+        var before = Directory.EnumerateFiles(module, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes);
+        string[] helper = ["new", registration, "--module", "StockLedger", "-o", mapped];
+        await Dotnet(root, helper);
+        var added = Assert.Single(Directory.EnumerateFiles(module, "*", SearchOption.AllDirectories).Except(before.Keys));
+        Assert.Equal(Path.Combine(mapped, "StockLedgerPersistenceExtensions.cs"), added);
+        before.Add(added, await File.ReadAllBytesAsync(added));
+        await RunDotnet(root, 73, helper);
+        foreach (var (path, contents) in before)
+            Assert.Equal(contents, await File.ReadAllBytesAsync(path));
+
+        // Only the scratch fixture opts in. Leave the generated IModule untouched.
+        await File.WriteAllTextAsync(Path.Combine(module, "StockLedgerProbeModule.cs"), """
+            using Microsoft.AspNetCore.Routing;
+            using Microsoft.Extensions.Configuration;
+            using Microsoft.Extensions.DependencyInjection;
+            using OpenNexus.Modules.StockLedger.Persistence;
+            using OpenNexus.Platform.Core.Modules;
+
+            public sealed class StockLedgerProbeModule : IModule
+            {
+                public string Id => "stockledger";
+                public void RegisterServices(IServiceCollection services, IConfiguration configuration) =>
+                    services.AddStockLedgerPersistence(configuration);
+                public void MapEndpoints(IEndpointRouteBuilder endpoints) { }
+            }
+            """);
         Assert.Equal(bytes, await File.ReadAllBytesAsync(context));
         Assert.Equal(original, await File.ReadAllBytesAsync(file));
     }
