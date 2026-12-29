@@ -17,13 +17,13 @@ cleanup() {
 }
 trap cleanup EXIT
 git archive HEAD global.json Directory.Build.props Directory.Packages.props .config/dotnet-tools.json \
-    src/Platform/OpenNexus.Platform.{Core,Domain,Persistence} templates/crm-{module,dbcontext} | tar -x -C "$root"
+    src/Platform/OpenNexus.Platform.{Core,Domain,Persistence} templates/crm-{module,dbcontext,dbcontext-registration} | tar -x -C "$root"
 mkdir "$root/Probe"
 cp tests/StockLedgerMigration/Program.cs.txt "$root/Probe/Program.cs"
 cd "$root"
 export HOME="$root" DOTNET_CLI_HOME="$root" DOTNET_CLI_TELEMETRY_OPTOUT=1
 dotnet tool restore
-dotnet new install "$root/templates/crm-module" "$root/templates/crm-dbcontext"
+dotnet new install "$root"/templates/crm-{module,dbcontext,dbcontext-registration}
 module=src/Modules/StockLedger
 dotnet new crm-module -n StockLedger -o "$module"
 dotnet reference add src/Platform/OpenNexus.Platform.Persistence/OpenNexus.Platform.Persistence.csproj \
@@ -39,6 +39,28 @@ public sealed class StockItem : OpenNexus.Platform.Domain.TenantEntity
 CS
 dotnet new crm-dbcontext --module StockLedger --entity StockItem --table stock_items -o "$module/Persistence"
 test -f "$module/Persistence/StockLedgerDbContext.cs"
+dotnet new crm-dbcontext-registration --module StockLedger -o "$module/Persistence"
+test -f "$module/Persistence/StockLedgerPersistenceExtensions.cs"
+# Only the scratch module opts in. The first discovery pass leaves the helper unused.
+cat > "$module/StockLedgerModule.cs" <<'CS'
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using OpenNexus.Modules.StockLedger.Persistence;
+using OpenNexus.Platform.Core.Modules;
+
+namespace OpenNexus.Modules.StockLedger;
+public sealed class StockLedgerModule : IModule
+{
+    public string Id => "stockledger";
+    public void RegisterServices(IServiceCollection services, IConfiguration configuration)
+    {
+        if (configuration["Probe:OptIn"] == "yes")
+            services.AddStockLedgerPersistence(configuration);
+    }
+    public void MapEndpoints(IEndpointRouteBuilder endpoints) { }
+}
+CS
 cat > Probe/Probe.csproj <<'XML'
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
