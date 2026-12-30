@@ -2,10 +2,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using OpenNexus.Modules.StockLedger.Domain;
 using OpenNexus.Modules.StockLedger.Persistence;
-using OpenNexus.Platform.Core.Events;
 using OpenNexus.Platform.Core.Modules;
 using OpenNexus.Platform.Core.MultiTenancy;
 using OpenNexus.Platform.Persistence.Operations;
@@ -18,24 +19,60 @@ using var config = new ConfigurationManager { ["ConnectionStrings:Postgres"] = c
 await using (var disabled = new ServiceCollection().AddModules(config).BuildServiceProvider())
 {
     if (disabled.GetRequiredService<ModuleRegistry>().Modules.Single().Id != "stockledger" ||
-        disabled.GetService<StockLedgerDbContext>() != null)
+        disabled.GetService<StockLedgerDbContext>() != null ||
+        disabled.GetService<IOptions<HealthCheckServiceOptions>>()?.Value.Registrations.Count > 0)
         throw new InvalidOperationException("Unexpected discovery or implicit persistence registration.");
 }
 
 config["Probe:OptIn"] = "yes";
 var services = new ServiceCollection().AddModules(config);
 services.AddScoped<ITenantContext, Scope>();
-services.AddScoped<IAuditActor, ProbeActor>();
+services.AddLogging();
 services.AddDbContext<OperationsDbContext>(options => options.UseNpgsql(connection,
     pg => pg.MigrationsHistoryTable("__EFMigrationsHistory", "messaging")));
 await using var provider = services.BuildServiceProvider(validateScopes: true);
+
+async Task CheckReady(string? expectedFailure)
+{
+    var report = await provider.GetRequiredService<HealthCheckService>().CheckHealthAsync(r => r.Tags.Contains("ready"));
+    if (report.Entries.Count != 2) throw new InvalidOperationException("Unexpected ready registrations.");
+    Verify("emptyledger-postgres", "No compiled database migrations.");
+    Verify("stockledger-postgres", expectedFailure);
+
+    void Verify(string name, string? failure)
+    {
+        var entry = report.Entries[name];
+        if (entry.Status != (failure == null ? HealthStatus.Healthy : HealthStatus.Unhealthy) ||
+            entry.Description != failure || entry.Exception != null || entry.Data.Count != 0)
+            throw new InvalidOperationException($"Unexpected health result for {name}.");
+        Console.WriteLine($"{name}: {entry.Status} {failure}");
+    }
+}
+
+if (args is ["stopped"] or ["restarted"])
+{
+    await CheckReady(args[0] == "stopped" ? "PostgreSQL is unavailable." : null);
+    return;
+}
+
 await using var setup = provider.CreateAsyncScope();
+var registration = provider.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations
+    .Single(r => r.Name == "stockledger-postgres");
+var cancelled = new CancellationToken(canceled: true);
+try
+{
+    await registration.Factory(setup.ServiceProvider).CheckHealthAsync(new() { Registration = registration }, cancelled);
+    throw new InvalidOperationException("Ignored cancellation.");
+}
+catch (OperationCanceledException ex) when (ex.CancellationToken == cancelled) { }
+
 var ops = setup.ServiceProvider.GetRequiredService<OperationsDbContext>();
 await using var db = new NpgsqlConnection(connection);
 await db.OpenAsync();
 if (db.PostgreSqlVersion != new Version(17, 12))
     throw new InvalidOperationException($"Expected PostgreSQL 17.12, got {db.PostgreSqlVersion}.");
 await ops.Database.MigrateAsync();
+await CheckReady("Database migrations are pending.");
 
 var items = new[]
 {
@@ -84,6 +121,7 @@ for (var pass = 1; pass <= 2; pass++)
         }
     }
 
+    await CheckReady(null);
     var tables = await Snapshot("""
         SELECT string_agg(schemaname || '.' || tablename, ',' ORDER BY schemaname, tablename COLLATE "C")
         FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
@@ -127,11 +165,6 @@ sealed class Scope : ITenantContext
         if (TenantId.HasValue) throw new InvalidOperationException("Tenant already bound.");
         TenantId = tenant;
     }
-}
-
-sealed class ProbeActor : IAuditActor
-{
-    public AuditActor Current { get; } = AuditActor.System;
 }
 
 public sealed class LedgerFactory : IDesignTimeDbContextFactory<StockLedgerDbContext>
