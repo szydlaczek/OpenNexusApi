@@ -17,13 +17,13 @@ cleanup() {
 }
 trap cleanup EXIT
 git archive HEAD global.json Directory.Build.props Directory.Packages.props .config/dotnet-tools.json \
-    src/Platform/OpenNexus.Platform.{Core,Domain,Persistence} templates/crm-{module,dbcontext,dbcontext-registration} | tar -x -C "$root"
+    src/Platform/OpenNexus.Platform.{Core,Domain,Persistence} templates/crm-{module,dbcontext,dbcontext-registration,dbcontext-healthcheck} | tar -x -C "$root"
 mkdir "$root/Probe"
 cp tests/StockLedgerMigration/Program.cs.txt "$root/Probe/Program.cs"
 cd "$root"
 export HOME="$root" DOTNET_CLI_HOME="$root" DOTNET_CLI_TELEMETRY_OPTOUT=1
 dotnet tool restore
-dotnet new install "$root"/templates/crm-{module,dbcontext,dbcontext-registration}
+dotnet new install "$root"/templates/crm-{module,dbcontext,dbcontext-registration,dbcontext-healthcheck}
 module=src/Modules/StockLedger
 dotnet new crm-module -n StockLedger -o "$module"
 dotnet reference add src/Platform/OpenNexus.Platform.Persistence/OpenNexus.Platform.Persistence.csproj \
@@ -41,11 +41,17 @@ dotnet new crm-dbcontext --module StockLedger --entity StockItem --table stock_i
 test -f "$module/Persistence/StockLedgerDbContext.cs"
 dotnet new crm-dbcontext-registration --module StockLedger -o "$module/Persistence"
 test -f "$module/Persistence/StockLedgerPersistenceExtensions.cs"
+dotnet new crm-dbcontext-healthcheck --module StockLedger -o "$module/Persistence"
+# Same database and assembly, separate context with no compiled migrations.
+for item in crm-dbcontext crm-dbcontext-registration crm-dbcontext-healthcheck; do
+    dotnet new "$item" --module EmptyLedger -o "$module/Empty"
+done
 # Only the scratch module opts in. The first discovery pass leaves the helper unused.
 cat > "$module/StockLedgerModule.cs" <<'CS'
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using OpenNexus.Modules.EmptyLedger.Persistence;
 using OpenNexus.Modules.StockLedger.Persistence;
 using OpenNexus.Platform.Core.Modules;
 
@@ -56,7 +62,13 @@ public sealed class StockLedgerModule : IModule
     public void RegisterServices(IServiceCollection services, IConfiguration configuration)
     {
         if (configuration["Probe:OptIn"] == "yes")
+        {
             services.AddStockLedgerPersistence(configuration);
+            services.AddEmptyLedgerPersistence(configuration);
+            services.AddHealthChecks()
+                .AddCheck<StockLedgerDatabaseHealthCheck>("stockledger-postgres", tags: ["ready"])
+                .AddCheck<EmptyLedgerDatabaseHealthCheck>("emptyledger-postgres", tags: ["ready"]);
+        }
     }
     public void MapEndpoints(IEndpointRouteBuilder endpoints) { }
 }
@@ -82,3 +94,7 @@ initdb -D data -U postgres --no-locale -E UTF8 --auth-local=trust --auth-host=re
 printf "listen_addresses = ''\nport = 5432\nunix_socket_directories = '.'\n" >> data/postgresql.conf
 pg_ctl -D "$root/data" -l "$root/server.log" -w start
 dotnet Probe/bin/Release/net10.0/Probe.dll
+pg_ctl -D "$root/data" -m fast -w stop
+dotnet Probe/bin/Release/net10.0/Probe.dll stopped
+pg_ctl -D "$root/data" -l "$root/server.log" -w start
+dotnet Probe/bin/Release/net10.0/Probe.dll restarted

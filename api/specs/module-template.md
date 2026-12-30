@@ -47,6 +47,22 @@ After separate review, import `OpenNexus.Modules.StockLedger.Persistence` and ca
 
 The offline probe calls [AddModules](../src/Platform/OpenNexus.Platform.Core/Modules/ModuleExtensions.cs) with a scratch-only `IModule` that explicitly uses the helper. The generated module stays empty. The probe checks configuration failures, scoped lifetimes, the configured provider with a closed connection, history SQL and distinct tenant parameters across two scopes sharing one EF model. This checks registration only. Database access and real host integration remain separate.
 
+## Database health check starter
+
+From `api` in the isolated CLI home install [crm-dbcontext-healthcheck](../templates/crm-dbcontext-healthcheck/.template.config/template.json) with `dotnet new install "$PWD/templates/crm-dbcontext-healthcheck"`. From the scratch module with an existing context run
+
+```sh
+dotnet new crm-dbcontext-healthcheck --module StockLedger -o Persistence
+```
+
+The same module restrictions as `crm-dbcontext` apply. Expect only `Persistence/StockLedgerDatabaseHealthCheck.cs`. Never force an overwrite. Generation makes no registrations. After separate review, inside the module's `RegisterServices` alongside the scoped context registration, use
+
+```csharp
+services.AddHealthChecks().AddCheck<StockLedgerDatabaseHealthCheck>("stockledger-postgres", tags: ["ready"]);
+```
+
+The check requires compiled migrations, connectivity and no pending migrations. Missing migrations, unavailable storage and failed checks return fixed unhealthy results without exception details. Cancellation propagates. The check needs no bound tenant or user, reads no business rows and never applies migrations. Success cannot rule out schema drift or establish identity provider availability, grants or whole-application readiness.
+
 ## Entity metadata starter
 
 The optional [crm-metadata template](../templates/crm-metadata/.template.config/template.json) emits one static factory in the module namespace. Pass the exact module name and a singular entity name using the naming rules above. The lowercase identifier joins the two names with a dot. Check for collisions before integration. The initial label is the entity name.
@@ -132,6 +148,8 @@ The script copies templates, build settings, the tool manifest and Platform proj
 Release builds bracket `dotnet ef migrations add InitialStockLedger`. The script checks for pending model changes, applies the real Operations migrations with history in `messaging` and executes the module's idempotent SQL twice. After the first execution, two scoped tenants insert distinct items. After both writes and again after replay, each tenant reads exactly its own version-17 item through a fresh scope using the generated query filter.
 
 Both passes check the six expected tables, exact migration IDs and two audit entries paired to Outbox events by event ID. Tenant identity comes from the corresponding audit row. Ordered snapshots must preserve both full items, both histories and both audit/Outbox pairs across replay.
+
+The scratch module registers two checks only with opt-in. The scoped health service runs without a bound tenant or audit actor. The empty context always reports missing compiled migrations. StockLedger reports pending migrations before its SQL, healthy after each pass, unavailable when the private server stops and healthy again after restart. Stop and restart use fresh probe processes. The probe checks fixed descriptions, empty result data, absent exceptions and direct propagation of a pre-cancelled token.
 
 Verified on PostgreSQL 17.12 with SDK 10.0.115 and EF CLI 10.0.15. This covers a first migration and replay on a clean database. Upgrades of existing installations, rollback and business authorization remain untested.
 
