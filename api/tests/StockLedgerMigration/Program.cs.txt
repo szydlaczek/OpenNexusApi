@@ -71,7 +71,8 @@ await using var db = new NpgsqlConnection(connection);
 await db.OpenAsync();
 if (db.PostgreSqlVersion != new Version(17, 12))
     throw new InvalidOperationException($"Expected PostgreSQL 17.12, got {db.PostgreSqlVersion}.");
-await ops.Database.MigrateAsync();
+var upgrading = args is ["upgrade"];
+if (!upgrading) await ops.Database.MigrateAsync();
 await CheckReady("Database migrations are pending.");
 
 var items = new[]
@@ -86,11 +87,20 @@ StockLedgerDbContext Resolve(IServiceProvider scoped, Guid tenant)
 }
 
 var ledger = Resolve(setup.ServiceProvider, items[0].Tenant);
-var migration = ledger.Database.GetMigrations().Single();
-var sql = await File.ReadAllTextAsync("ledger.sql");
-if (!sql.Contains("CREATE TABLE stockledger.stock_items") || !sql.Contains("stockledger.\"__EFMigrationsHistory\"") ||
-    sql.Contains("messaging") || sql.Contains("audit"))
-    throw new InvalidOperationException("Unexpected migration SQL.");
+var migrations = ledger.Database.GetMigrations().ToArray();
+if (migrations.Length != (upgrading ? 2 : 1) || !migrations[0].EndsWith("_InitialStockLedger") ||
+    (upgrading && !migrations[1].EndsWith("_AddSortHint")))
+    throw new InvalidOperationException("Unexpected compiled migrations.");
+
+async Task<string> Script(string file, string expected)
+{
+    var sql = await File.ReadAllTextAsync(file);
+    if (!sql.Contains(expected) || !sql.Contains("stockledger.\"__EFMigrationsHistory\"") ||
+        sql.Contains("messaging", StringComparison.OrdinalIgnoreCase) || sql.Contains("audit", StringComparison.OrdinalIgnoreCase) ||
+        sql.Contains("DROP TABLE", StringComparison.OrdinalIgnoreCase))
+        throw new InvalidOperationException($"Unexpected migration SQL in {file}.");
+    return sql;
+}
 
 async Task<string> Snapshot(string query)
 {
@@ -102,15 +112,23 @@ const string operations = """
     """;
 var original = await Snapshot(operations);
 if (string.IsNullOrEmpty(original) || !(await ops.Database.GetAppliedMigrationsAsync()).SequenceEqual(ops.Database.GetMigrations()) ||
-    (await ledger.Database.GetAppliedMigrationsAsync()).Any())
-    throw new InvalidOperationException("Expected only Operations migrations.");
+    !(await ledger.Database.GetAppliedMigrationsAsync()).SequenceEqual(migrations.Take(upgrading ? 1 : 0)))
+    throw new InvalidOperationException("Unexpected starting history.");
 
-string? beforeReplay = null;
-for (var pass = 1; pass <= 2; pass++)
+var forward = upgrading
+    ? await Script("upgrade.sql", "ALTER TABLE stockledger.stock_items ADD \"SortHint\" integer NOT NULL DEFAULT 7")
+    : await Script("ledger.sql", "CREATE TABLE stockledger.stock_items");
+var reverse = upgrading ? await Script("downgrade.sql", "ALTER TABLE stockledger.stock_items DROP COLUMN \"SortHint\"") : null;
+var baseline = upgrading ? await File.ReadAllTextAsync("baseline.json") : null;
+string? upgradedHistory = null;
+(string Stage, string Sql, bool HasColumn)[] steps = upgrading
+    ? [("upgrade", forward, true), ("upgrade replay", forward, true), ("downgrade", reverse!, false), ("re-upgrade", forward, true)]
+    : [("initial", forward, false), ("initial replay", forward, false)];
+foreach (var (stage, sql, hasColumn) in steps)
 {
     await using var script = new NpgsqlCommand(sql, db);
     await script.ExecuteNonQueryAsync();
-    if (pass == 1)
+    if (stage == "initial")
     {
         foreach (var (tenant, id) in items)
         {
@@ -119,21 +137,48 @@ for (var pass = 1; pass <= 2; pass++)
             context.Add(new StockItem(tenant, id));
             await context.SaveChangesAsync();
         }
+        // Synthetic receipt fixtures only. No subscriber or transport runs here.
+        await ops.Database.ExecuteSqlRawAsync("""
+            INSERT INTO messaging.receipts ("EventId", "ReceivedAt")
+            SELECT "EventId", TIMESTAMPTZ '2026-01-01 00:00:00+00' FROM messaging.outbox
+            """);
     }
 
-    await CheckReady(null);
+    await CheckReady(upgrading && !hasColumn ? "Database migrations are pending." : null);
+    var columns = await Snapshot("""
+        SELECT count(*)::text FROM information_schema.columns
+        WHERE table_schema = 'stockledger' AND table_name = 'stock_items' AND column_name = 'SortHint'
+        """);
+    if (columns != (hasColumn ? "1" : "0") ||
+        !(await ledger.Database.GetAppliedMigrationsAsync()).SequenceEqual(migrations.Take(hasColumn ? 2 : 1)))
+        throw new InvalidOperationException($"Unexpected column or migration history after {stage}.");
+    if (hasColumn)
+    {
+        var history = await Snapshot("""
+            SELECT json_agg(h ORDER BY "MigrationId")::text FROM stockledger."__EFMigrationsHistory" h
+            """);
+        upgradedHistory ??= history;
+        if (history != upgradedHistory) throw new InvalidOperationException($"History changed after {stage}.");
+    }
+
     var tables = await Snapshot("""
         SELECT string_agg(schemaname || '.' || tablename, ',' ORDER BY schemaname, tablename COLLATE "C")
         FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
         """);
     var state = await Snapshot("""
         SELECT json_build_array(
-            (SELECT json_agg(i ORDER BY "TenantId", "Id") FROM stockledger.stock_items i),
-            (SELECT json_agg(h ORDER BY "MigrationId") FROM stockledger."__EFMigrationsHistory" h),
+            (SELECT json_agg(to_jsonb(i) - 'SortHint' ORDER BY "TenantId", "Id") FROM stockledger.stock_items i),
+            (SELECT json_agg(h ORDER BY "MigrationId") FROM stockledger."__EFMigrationsHistory" h WHERE "MigrationId" LIKE '%InitialStockLedger'),
+            (SELECT json_agg(m ORDER BY "MigrationId") FROM messaging."__EFMigrationsHistory" m),
+            (SELECT json_agg(r ORDER BY "EventId") FROM messaging.receipts r),
             (SELECT json_agg(a ORDER BY "Id") FROM audit.entries a),
             (SELECT json_agg(o ORDER BY "EventId") FROM messaging.outbox o))::text
         """);
-    beforeReplay ??= state;
+    if (baseline == null)
+    {
+        baseline = state;
+        await File.WriteAllTextAsync("baseline.json", state);
+    }
     var audits = await ops.Audit.AsNoTracking().ToArrayAsync();
     var events = await ops.Outbox.AsNoTracking().ToArrayAsync();
     foreach (var (tenant, id) in items)
@@ -141,20 +186,24 @@ for (var pass = 1; pass <= 2; pass++)
         await using var read = provider.CreateAsyncScope();
         var context = Resolve(read.ServiceProvider, tenant);
         // No explicit predicate. The generated filter must hide the other persisted row.
-        var row = await context.Set<StockItem>().AsNoTracking().SingleAsync();
+        var query = context.Set<StockItem>().AsNoTracking();
+        // The second model still knows SortHint when the database is downgraded.
+        var row = await query.Select(i => new { i.Id, i.TenantId, i.Version }).SingleAsync();
+        if (hasColumn && await query.Select(i => EF.Property<int>(i, "SortHint")).SingleAsync() != 7)
+            throw new InvalidOperationException($"Unexpected default after {stage}.");
         var audit = audits.Single(a => a.TenantId == tenant && a.EntityId == id);
         if (row.Id != id || row.TenantId != tenant || row.Version != 17 ||
             audit.Operation != "Created" || !events.Any(e => e.EventId == audit.Id))
-            throw new InvalidOperationException($"Unexpected tenant data or effects on pass {pass}.");
+            throw new InvalidOperationException($"Unexpected tenant data or effects after {stage}.");
     }
     const string expectedTables = "audit.entries,messaging.__EFMigrationsHistory,messaging.outbox," +
         "messaging.receipts,stockledger.__EFMigrationsHistory,stockledger.stock_items";
-    if (state != beforeReplay || tables != expectedTables ||
-        (await ledger.Database.GetAppliedMigrationsAsync()).Single() != migration || await Snapshot(operations) != original ||
+    if (state != baseline || tables != expectedTables ||
+        await ops.Receipts.CountAsync() != 2 || await Snapshot(operations) != original ||
         await Snapshot("SELECT count(*)::text FROM stockledger.stock_items") != "2" ||
         audits.Length != 2 || events.Length != 2)
-        throw new InvalidOperationException($"Unexpected state on pass {pass}.");
-    Console.WriteLine($"Pass {pass}: {migration}, {tables}, two tenants, two version-17 items, two linked audit/Outbox pairs");
+        throw new InvalidOperationException($"Unexpected state after {stage}.");
+    Console.WriteLine($"{stage}: {migrations[hasColumn ? 1 : 0]}, {tables}, two tenants, two version-17 items, two linked audit/Outbox pairs");
 }
 
 sealed class Scope : ITenantContext
