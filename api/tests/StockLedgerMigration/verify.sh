@@ -98,3 +98,13 @@ pg_ctl -D "$root/data" -m fast -w stop
 dotnet Probe/bin/Release/net10.0/Probe.dll stopped
 pg_ctl -D "$root/data" -l "$root/server.log" -w start
 dotnet Probe/bin/Release/net10.0/Probe.dll restarted
+
+# Change only the scratch EF model after verifying the initial build and its data.
+sed -i '/entity.HasKey(row => row.Id);/a\        entity.Property<int>("SortHint").HasDefaultValue(7);' "$module/Persistence/StockLedgerDbContext.cs"
+dotnet build Probe -c Release --no-restore
+dotnet ef migrations add AddSortHint -o Persistence/Migrations "${ef[@]}"
+dotnet build Probe -c Release --no-restore
+dotnet ef migrations has-pending-model-changes "${ef[@]}"
+dotnet ef migrations script InitialStockLedger AddSortHint --idempotent -o upgrade.sql "${ef[@]}"
+dotnet ef migrations script AddSortHint InitialStockLedger -o downgrade.sql "${ef[@]}"
+dotnet Probe/bin/Release/net10.0/Probe.dll upgrade
