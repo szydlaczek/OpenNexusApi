@@ -26,37 +26,8 @@ using OpenNexus.Platform.Core.Metadata;
 using OpenNexus.Platform.Core.MultiTenancy;
 using OpenNexus.Platform.Core.Security;
 using Wolverine;
-
-// Inspect the generated module without starting an HTTP listener.
-var module = new StockItems2Module();
-var builder = WebApplication.CreateBuilder();
-var registrations = new ServiceCollection();
-module.RegisterServices(registrations, builder.Configuration);
-if (registrations.Count != 0) throw new InvalidOperationException("Unexpected generated service registration.");
-await using (var app = builder.Build())
-{
-    module.MapEndpoints(app);
-    if (((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).Any())
-        throw new InvalidOperationException("Unexpected generated endpoint.");
-}
-
-// Inspect the generated context offline using Npgsql without a connection string.
-var optionsBuilder = new DbContextOptionsBuilder<StockItems2DbContext>()
-    .UseNpgsql(pg => pg.MigrationsHistoryTable("__EFMigrationsHistory", module.Id));
-using (var db = new StockItems2DbContext(optionsBuilder.Options, new AccessProbe(Guid.NewGuid(), true), actor: null))
-{
-    var model = db.GetService<IDesignTimeModel>().Model;
-    var tables = model.GetRelationalModel().Tables.ToArray();
-    string[] expected = ["audit.entries", "messaging.outbox", "messaging.receipts"];
-    if (model.GetDefaultSchema() != "stockitems2" ||
-        !tables.Select(t => $"{t.Schema}.{t.Name}").Order().SequenceEqual(expected) ||
-        tables.Any(t => !t.IsExcludedFromMigrations))
-        throw new InvalidOperationException("Unexpected module schema or shared table ownership.");
-
-    var history = db.GetService<IHistoryRepository>().GetCreateScript();
-    if (!history.Contains("stockitems2.\"__EFMigrationsHistory\"", StringComparison.Ordinal))
-        throw new InvalidOperationException("Unexpected history table schema.");
-}
+using Archive = OpenNexus.Modules.StockArchive;
+using ArchiveQuery = OpenNexus.Modules.StockArchive.Features.GetStockDetails.GetStockDetailsQuery;
 
 // Only the scratch StockLedger module calls the generated helper.
 foreach (var value in new string?[] { null, "   " })
@@ -82,6 +53,46 @@ if (services.Any(d => d.ServiceType == typeof(ITenantContext) || d.ServiceType =
 
 services.AddScoped<ITenantContext>(_ => new AccessProbe(Guid.NewGuid(), true));
 using var provider = services.BuildServiceProvider(validateScopes: true);
+
+// Inspect the two generated modules separately from the StockLedger fixture.
+var modules = provider.GetRequiredService<ModuleRegistry>().Modules;
+var module = modules.OfType<StockItems2Module>().Single();
+var archive = modules.OfType<Archive.StockArchiveModule>().Single();
+if (modules.Count != 3 || module.Id != "stockitems2" || archive.Id != "stockarchive" ||
+    modules.OfType<StockLedgerProbeModule>().Single().Id != "stockledger")
+    throw new InvalidOperationException("Unexpected module discovery.");
+
+await using (var app = WebApplication.CreateBuilder().Build())
+{
+    foreach (IModule generated in new IModule[] { module, archive })
+    {
+        var registrations = new ServiceCollection();
+        generated.RegisterServices(registrations, config);
+        if (registrations.Count != 0) throw new InvalidOperationException("Unexpected generated service registration.");
+        generated.MapEndpoints(app);
+    }
+    if (((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).Any())
+        throw new InvalidOperationException("Unexpected generated endpoint.");
+}
+
+// Inspect the generated context offline using Npgsql without a connection string.
+var optionsBuilder = new DbContextOptionsBuilder<StockItems2DbContext>()
+    .UseNpgsql(pg => pg.MigrationsHistoryTable("__EFMigrationsHistory", module.Id));
+using (var db = new StockItems2DbContext(optionsBuilder.Options, new AccessProbe(Guid.NewGuid(), true), actor: null))
+{
+    var model = db.GetService<IDesignTimeModel>().Model;
+    var tables = model.GetRelationalModel().Tables.ToArray();
+    string[] expected = ["audit.entries", "messaging.outbox", "messaging.receipts"];
+    if (model.GetDefaultSchema() != "stockitems2" ||
+        !tables.Select(t => $"{t.Schema}.{t.Name}").Order().SequenceEqual(expected) ||
+        tables.Any(t => !t.IsExcludedFromMigrations))
+        throw new InvalidOperationException("Unexpected module schema or shared table ownership.");
+
+    var history = db.GetService<IHistoryRepository>().GetCreateScript();
+    if (!history.Contains("stockitems2.\"__EFMigrationsHistory\"", StringComparison.Ordinal))
+        throw new InvalidOperationException("Unexpected history table schema.");
+}
+
 IModel? cached = null;
 Guid? previous = null;
 for (var index = 0; index < 2; index++)
@@ -122,11 +133,28 @@ var details = GetStockDetailsQuery.RequiredPermission;
 var bins = ListStockBinsQuery.RequiredPermission;
 var item = StockItemMetadata.Create(details);
 var bin = StockBinMetadata.Create(bins);
-var registry = new EntityMetadataRegistry([item, bin], new PermissionCatalog([details, bins]));
+var archived = ArchiveQuery.RequiredPermission;
+var combined = new PermissionCatalog([details, bins, archived]);
+if (details.Name != "stockitems2.getstockdetails" || archived.Name != "stockarchive.getstockdetails" ||
+    combined.ApiKeyPermissions.Count != 0 ||
+    new GetStockDetailsQuery().Access != new RequestAccess(true, details.Name, true) ||
+    new ArchiveQuery().Access != new RequestAccess(true, archived.Name, true))
+    throw new InvalidOperationException("Unexpected cross-module read declarations.");
+
+try
+{
+    _ = new PermissionCatalog([details, archived with { Name = details.Name }]);
+    throw new InvalidOperationException("Duplicate permission accepted.");
+}
+catch (InvalidOperationException ex) when (ex.Message == "Permission names must be unique across modules.") { }
+
+var registry = new EntityMetadataRegistry([item, bin, Archive.StockItemMetadata.Create(archived)], combined);
 if (registry.Find("stockitems2.stockitem") is not { Label: "StockItem", Fields.Count: 0, Operations.Count: 0 } stockItem ||
     stockItem.Module != module.Id || stockItem.ReadPermission != details.Name ||
     registry.Find("stockitems2.stockbin") is not { Label: "StockBin", Fields.Count: 0, Operations.Count: 0 } stockBin ||
-    stockBin.Module != module.Id || stockBin.ReadPermission != bins.Name)
+    stockBin.Module != module.Id || stockBin.ReadPermission != bins.Name ||
+    registry.Find("stockarchive.stockitem") is not { Label: "StockItem", Fields.Count: 0, Operations.Count: 0 } archivedItem ||
+    archivedItem.Module != archive.Id || archivedItem.ReadPermission != archived.Name)
     throw new InvalidOperationException("Unexpected generated metadata.");
 
 ExpectMissingRead([item], new PermissionCatalog([]));

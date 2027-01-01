@@ -79,7 +79,16 @@ public sealed class ModuleTemplateTests
 
         await GenerateItems(root, module, "crm-metadata", ["StockItem", "StockBin"], "Metadata");
 
-        // Running the probe builds the generated project through its project reference.
+        var archive = Path.Combine(root, "src", "Modules", "StockArchive");
+        await Dotnet(root, "new", "crm-module", "-n", "StockArchive", "-o", archive);
+        await Dotnet(root, "reference", "add", "src/Platform/OpenNexus.Platform.Application/OpenNexus.Platform.Application.csproj",
+            "--project", Path.Combine(archive, "OpenNexus.Modules.StockArchive.csproj"));
+        await Dotnet(root, "new", "crm-read", "--module", "StockArchive", "-n", "GetStockDetails", "--guarded",
+            "-o", Path.Combine(archive, "Features", "GetStockDetails"));
+        await Dotnet(root, "new", "crm-metadata", "--module", "StockArchive", "-n", "StockItem",
+            "-o", Path.Combine(archive, "Metadata", "StockItem"));
+
+        // Running the probe builds both generated projects through their project references.
         // Keep the probe host and Wolverine discovery out of the API test process.
         var probe = Directory.CreateDirectory(Path.Combine(root, "ReadProbe")).FullName;
         foreach (var file in new[] { "ReadProbe.csproj", "Program.cs" })

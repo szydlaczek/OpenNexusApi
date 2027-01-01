@@ -161,9 +161,13 @@ Verified on disposable PostgreSQL 17.12 with SDK 10.0.115 and EF CLI 10.0.15. Th
 
 One sample build includes two `crm-read --guarded` operations, `GetStockDetails` and `ListStockBins`. The architecture test checks each file path, namespace, query and response type, and the exact `Handle(query, CancellationToken)` signature returning `ValueTask<TResponse>`. Both permission definitions and access declarations must match their respective keys, `stockitems2.getstockdetails` and `stockitems2.liststockbins`. One temporary catalog must accept both distinct keys with no API-key eligibility. Both queries run through the scoped bus in the same generated module.
 
+### GEN-02 cross-module consistency
+
+The same isolated probe references generated StockItems2 and StockArchive projects. Both contain a guarded `GetStockDetails` and a `StockItem` descriptor. `AddModules` must discover each exactly once alongside the scratch StockLedger registration fixture. Neither generated module may register services, grants or endpoints. A shared catalog and registry must keep both human-only permissions and both entity types distinct under `stockitems2` and `stockarchive`. Substituting the first permission name into the second definition must trigger the catalog's duplicate-name error. All five Release architecture tests passed. The combined registry resolved `stockitems2.stockitem` and `stockarchive.stockitem` with their respective `stockitems2.getstockdetails` and `stockarchive.getstockdetails` permissions. This covers compiled declarations and discovery. Wolverine dispatch remains limited to StockItems2.
+
 ### GEN-02 scoped dispatch
 
-The test copies the probe into the temporary tree. Its console host pins discovery to the compiled module and uses the platform [request policy](../src/Platform/OpenNexus.Platform.Application/ApplicationRequestPolicy.cs). Each scoped bus invokes a generated query or command with its exact response type. Synthetic principals, tenant contexts and membership responses isolate the test from JWT validation and Directory. No broker, database or HTTP listener is needed. The module must map zero endpoints.
+The test copies the probe into the temporary tree. Its console host pins Wolverine discovery to StockItems2 and uses the platform [request policy](../src/Platform/OpenNexus.Platform.Application/ApplicationRequestPolicy.cs). Each scoped bus invokes a generated query or command with its exact response type. Synthetic principals, tenant contexts and membership responses isolate the test from JWT validation and Directory. No broker, database or HTTP listener is needed. The module must map zero endpoints.
 
 For the default query and command with valid input, the expected outcomes are below.
 
