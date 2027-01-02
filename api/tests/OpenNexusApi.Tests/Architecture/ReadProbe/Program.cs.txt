@@ -25,6 +25,7 @@ using OpenNexus.Platform.Core.Modules;
 using OpenNexus.Platform.Core.Metadata;
 using OpenNexus.Platform.Core.MultiTenancy;
 using OpenNexus.Platform.Core.Security;
+using OpenNexus.Platform.Domain;
 using Wolverine;
 using Archive = OpenNexus.Modules.StockArchive;
 using ArchiveQuery = OpenNexus.Modules.StockArchive.Features.GetStockDetails.GetStockDetailsQuery;
@@ -93,12 +94,35 @@ using (var db = new StockItems2DbContext(optionsBuilder.Options, new AccessProbe
         throw new InvalidOperationException("Unexpected history table schema.");
 }
 
+var rootType = typeof(StockItem);
+var constructors = rootType.GetConstructors(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+if (!rootType.IsSealed || rootType.BaseType != typeof(TenantEntity) || !typeof(IAggregateRoot).IsAssignableFrom(rootType) ||
+    rootType.Assembly.GetName().Name != "OpenNexus.Modules.StockItems2.Domain" ||
+    rootType.Assembly.GetReferencedAssemblies().Any(a => a.Name != "OpenNexus.Platform.Domain" && !a.Name!.StartsWith("System.")) ||
+    rootType.GetConstructors().Length != 0 || constructors.Length != 2 || constructors.Any(c => !c.IsPrivate) ||
+    !constructors.Any(c => c.GetParameters().Length == 0) ||
+    !constructors.Any(c => c.GetParameters() is [{ ParameterType: var type }] && type == typeof(Guid)) ||
+    rootType.GetProperty(nameof(StockItem.Version)) is not { PropertyType: var versionType, SetMethod.IsPrivate: true } ||
+    versionType != typeof(long))
+    throw new InvalidOperationException("Unexpected tenant aggregate contract.");
+try
+{
+    _ = StockItem.Create(Guid.Empty);
+    throw new InvalidOperationException("Empty tenant accepted.");
+}
+catch (DomainException ex) when (ex.Code == "invalid_tenant_id" && ex.Failure == DomainFailure.InvalidValue) { }
+
+Guid? previousId = null;
 IModel? cached = null;
 Guid? previous = null;
 for (var index = 0; index < 2; index++)
 {
     using var scope = provider.CreateScope();
     var tenant = scope.ServiceProvider.GetRequiredService<ITenantContext>().RequiredTenantId;
+    var created = StockItem.Create(tenant);
+    if (created.Id == Guid.Empty || created.Id == previousId || created.TenantId != tenant || created.Version != 1)
+        throw new InvalidOperationException("Unexpected tenant aggregate identity or initial version.");
+    previousId = created.Id;
     var db = scope.ServiceProvider.GetRequiredService<StockLedgerDbContext>();
     if (tenant == previous || !ReferenceEquals(db, scope.ServiceProvider.GetRequiredService<StockLedgerDbContext>()) ||
         !db.Database.IsNpgsql() || db.Database.GetConnectionString() != connection ||

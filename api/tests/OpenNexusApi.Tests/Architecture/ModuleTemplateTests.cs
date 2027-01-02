@@ -67,7 +67,7 @@ public sealed class ModuleTemplateTests
             Path.Combine(api, "templates", "crm-command"), Path.Combine(api, "templates", "crm-metadata"),
             Path.Combine(api, "templates", "crm-read-test"), Path.Combine(api, "templates", "crm-command-test"),
             Path.Combine(api, "templates", "crm-dbcontext"), Path.Combine(api, "templates", "crm-dbcontext-registration"),
-            Path.Combine(api, "templates", "crm-dbcontext-healthcheck"));
+            Path.Combine(api, "templates", "crm-dbcontext-healthcheck"), Path.Combine(api, "templates", "crm-tenant-entity"));
         await Dotnet(root, "reference", "add", "src/Platform/OpenNexus.Platform.Application/OpenNexus.Platform.Application.csproj",
             "src/Platform/OpenNexus.Platform.Persistence/OpenNexus.Platform.Persistence.csproj", "--project", projectFile);
         await GenerateContext(root, module);
@@ -112,6 +112,30 @@ public sealed class ModuleTemplateTests
         await VerifyDenialTests(api, root, projectFile);
     }
 
+    private static async Task GenerateTenantEntity(string root, string module)
+    {
+        var output = Path.Combine(module, "Domain");
+        var before = Directory.EnumerateFiles(module, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes);
+        string[] args = ["new", "crm-tenant-entity", "-o", output];
+        await RunDotnet(root, 102, [.. args, "--module", "StockLedger"]);
+        await RunDotnet(root, 102, [.. args, "--entity", "StockItem"]);
+        foreach (var invalid in new[] { "Bad.Name", "Customers", "Messaging", "Public", "NUL", new string('A', 49) })
+            await Dotnet(root, [.. args, "--module", invalid, "--entity", "StockItem"]);
+        foreach (var invalid in new[] { "9Bad", "Bad.Name", "CON", "Contacts", "Domain", "TenantEntity", "IAggregateRoot",
+            "Create", "Version", "Guid", "Id", "TenantId", "CreatedAt", "UpdatedAt", new string('A', 49) })
+            await Dotnet(root, [.. args, "--module", "StockLedger", "--entity", invalid]);
+        Assert.Empty(Directory.EnumerateFiles(module, "*", SearchOption.AllDirectories).Except(before.Keys));
+
+        string[] generate = [.. args, "--module", "StockLedger", "--entity", "StockItem"];
+        await Dotnet(root, generate);
+        var file = Assert.Single(Directory.EnumerateFiles(module, "*", SearchOption.AllDirectories).Except(before.Keys));
+        Assert.Equal(Path.Combine(output, "StockItem.cs"), file);
+        before.Add(file, await File.ReadAllBytesAsync(file));
+        await RunDotnet(root, 73, generate);
+        foreach (var (path, contents) in before)
+            Assert.Equal(contents, await File.ReadAllBytesAsync(path));
+    }
+
     private static async Task GenerateContext(string root, string module)
     {
         var output = Path.Combine(module, "Persistence");
@@ -144,13 +168,7 @@ public sealed class ModuleTemplateTests
             await Dotnet(root, [.. args, "--entity", entity, "--table", table]);
         Assert.False(Directory.Exists(mapped) && Directory.EnumerateFileSystemEntries(mapped).Any());
 
-        await File.WriteAllTextAsync(Path.Combine(module, "Domain", "StockItem.cs"), """
-            namespace OpenNexus.Modules.StockLedger.Domain;
-            public sealed class StockItem : OpenNexus.Platform.Domain.TenantEntity
-            {
-                public long Version { get; private set; }
-            }
-            """);
+        await GenerateTenantEntity(root, module);
         string[] mapping = [.. args, "--entity", "StockItem", "--table", "stock_items"];
         await Dotnet(root, mapping);
         var context = Assert.Single(Directory.EnumerateFiles(mapped, "*", SearchOption.AllDirectories));
