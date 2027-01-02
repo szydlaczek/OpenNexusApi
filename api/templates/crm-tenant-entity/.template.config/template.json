@@ -1,0 +1,51 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "OpenNexus",
+  "identity": "OpenNexus.Templates.TenantEntity.v1",
+  "name": "OpenNexus tenant aggregate starter",
+  "shortName": "crm-tenant-entity",
+  "description": "Generate one tenant aggregate in an existing isolated Domain project.",
+  "tags": {
+    "language": "C#",
+    "type": "item"
+  },
+  "preferNameDirectory": false,
+  "symbols": {
+    "module": {
+      "type": "parameter",
+      "datatype": "text",
+      "isRequired": true,
+      "replaces": "__MODULE__",
+      "description": "Name of the isolated crm-module project area."
+    },
+    "ValidModule": {
+      "type": "generated",
+      "generator": "regexMatch",
+      "parameters": {
+        "source": "module",
+        "pattern": "\\A(?!(?i:activities|contacts|customers|directory|integrations|metadata|sales|audit|messaging|wolverine|public|con|prn|aux|nul|com[0-9]|lpt[0-9])\\z)[A-Z][A-Za-z0-9]{0,47}\\z"
+      }
+    },
+    "entity": {
+      "type": "parameter",
+      "datatype": "text",
+      "replaces": "__ENTITY__",
+      "description": "Name of the new tenant aggregate.",
+      "isRequired": true,
+      "fileRename": "__ENTITY__"
+    },
+    "ValidEntity": {
+      "type": "generated",
+      "generator": "regexMatch",
+      "parameters": {
+        "source": "entity",
+        "pattern": "\\A(?!(?i:activities|contacts|customers|directory|integrations|metadata|sales|con|prn|aux|nul|com[0-9]|lpt[0-9]|tenantentity|dbcontext|domain|persistence|entity|iaggregateroot|domainexception|domainrules|domainfailure|guid|create|version|id|tenantid|createdat|updatedat)\\z)[A-Z][A-Za-z0-9]{0,47}\\z"
+      }
+    }
+  },
+  "sources": [
+    {
+      "condition": "(ValidModule && ValidEntity)"
+    }
+  ]
+}
